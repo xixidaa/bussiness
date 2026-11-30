@@ -78,7 +78,9 @@ async function navigate(page, view) {
       assert.equal(userResponse.status(), 200, await userResponse.text());
       await page.locator('.login-card .el-input input').nth(0).fill(userId);
       await page.locator('.login-card .el-input input').nth(1).fill(password);
+      const loginResponse = page.waitForResponse((response) => response.url().endsWith('/api/users/login') && response.request().method() === 'POST');
       await page.locator('.login-button').click();
+      const { data: session } = await (await loginResponse).json();
       await page.locator('.app-shell').waitFor();
       await page.locator('.topbar-actions').getByRole('button', { name: '新建收款', exact: true }).click();
       await page.locator('.entry-form').waitFor();
@@ -106,10 +108,10 @@ async function navigate(page, view) {
       await screenshot(page, width, 'append-confirm');
       await page.locator('.el-message-box').getByRole('button', { name: '返回修改', exact: true }).click();
       const singleURL = `${baseURL}/api/receipts/single?granularity=day&channel=cash&period=${period}`;
-      const before = await context.request.get(singleURL, { headers: { 'X-User-Id': userId } });
+      const before = await context.request.get(singleURL, { headers: { Authorization: `Bearer ${session.token}` } });
       assert.equal((await before.json()).data[0].amount, 125.50, '取消累计不得写入数据');
       await save(page, '.continue-entry-button', { period, channel: 'cash', granularity: 'day' }, true);
-      const after = await context.request.get(singleURL, { headers: { 'X-User-Id': userId } });
+      const after = await context.request.get(singleURL, { headers: { Authorization: `Bearer ${session.token}` } });
       const accumulated = (await after.json()).data[0];
       assert.equal(accumulated.amount, 150, '确认后应累计本次金额');
       assert.equal(accumulated.people, 6, '确认后应累计本次人数');
@@ -216,7 +218,7 @@ async function navigate(page, view) {
       await page.locator('.import-confirmation').waitFor();
       assert.ok((await page.locator('.import-reconciliation').innerText()).includes('25.00'), '应显示同日同渠道的25元差额');
       assert.ok(await page.getByRole('button', { name: '确认导入通过校验的数据', exact: true }).isDisabled(), '未经确认的冲突记录不得写入');
-      const afterPreview = await context.request.get(singleURL, { headers: { 'X-User-Id': userId } });
+      const afterPreview = await context.request.get(singleURL, { headers: { Authorization: `Bearer ${session.token}` } });
       assert.equal((await afterPreview.json()).data[0].amount, 150, '预校验不得改变已保存金额');
       await screenshot(page, width, 'import');
       assert.equal(errors.length, 0, `页面异常：${errors.join('; ')}`);

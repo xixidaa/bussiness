@@ -1,4 +1,6 @@
-import { appendToReceipt, applyImportPlan, buildImportPlan, importPreviewToken } from '../../shared/import-reconciliation.js';
+import { appendToReceipt, applyImportPlan, buildImportPlan, importPreviewToken, nextReceiptUpdatedAt } from '../../shared/import-reconciliation.js';
+
+import { ensureSessions, findSessionUser, issueSession, revokeSession } from './sessions.js';
 
 const DEFAULT_USER = {
   id: 'admin',
@@ -34,7 +36,7 @@ const INDEX_SQL = [
 const databaseInitializations = new WeakMap();
 
 function json(data = null, message = 'success', code = 0, status = 200) {
-  return Response.json({ code, message, data }, { status });
+  return Response.json({ code, message, data }, { status, headers: { 'Cache-Control': 'no-store' } });
 }
 
 function fail(status, message) {
@@ -371,7 +373,7 @@ function validateImportPayload(body) {
   return { errors, values };
 }
 
-async function ensureSchema(db) {
+async function ensureSchema(db, initialPassword) {
   for (const statement of TABLE_SQL) {
     await db.prepare(statement).run();
   }
@@ -383,7 +385,7 @@ async function ensureSchema(db) {
     await db.prepare(statement).run();
   }
 
-  await ensureDefaultUser(db);
+  await ensureDefaultUser(db, initialPassword);
 }
 
 async function tableColumns(db, tableName) {
@@ -462,19 +464,24 @@ async function migrateReceiptsTable(db) {
   await db.prepare('ALTER TABLE receipts_migrating RENAME TO receipts').run();
 }
 
-async function ensureDefaultUser(db) {
+async function ensureDefaultUser(db, initialPassword) {
+  if (!initialPassword || initialPassword === DEFAULT_PASSWORD) return;
   const now = new Date().toISOString();
-  const password = await hashPassword(DEFAULT_PASSWORD, DEFAULT_PASSWORD_SALT);
+  const password = await hashPassword(initialPassword);
+  const legacy = await hashPassword(DEFAULT_PASSWORD, DEFAULT_PASSWORD_SALT);
   await db.prepare(
-    `INSERT OR IGNORE INTO users (id, name, role, passwordHash, passwordSalt, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).bind(DEFAULT_USER.id, DEFAULT_USER.name, DEFAULT_USER.role, password.passwordHash, password.passwordSalt, now, now).run();
+    `INSERT INTO users (id, name, role, passwordHash, passwordSalt, createdAt, updatedAt)
+     VALUES (?, ?, ?, ?, ?, ?, ?)
+     ON CONFLICT(id) DO UPDATE SET passwordHash = excluded.passwordHash, passwordSalt = excluded.passwordSalt, updatedAt = excluded.updatedAt
+     WHERE users.passwordHash = ? AND users.passwordSalt = ?`
+  ).bind(DEFAULT_USER.id, DEFAULT_USER.name, DEFAULT_USER.role, password.passwordHash, password.passwordSalt, now, now, legacy.passwordHash, legacy.passwordSalt).run();
 }
 
-export async function ensureDatabase(db) {
+export async function ensureDatabase(db, initialPassword) {
   if (!databaseInitializations.has(db)) {
     databaseInitializations.set(db, (async () => {
-      await ensureSchema(db);
+      await ensureSchema(db, initialPassword);
+      await ensureSessions(db);
       await db.prepare('CREATE TABLE IF NOT EXISTS receipt_revision (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL)').run();
       await db.prepare('INSERT OR IGNORE INTO receipt_revision (id, revision) VALUES (1, 0)').run();
       await db.prepare('CREATE TABLE IF NOT EXISTS receipt_write_guards (id TEXT PRIMARY KEY, valid INTEGER NOT NULL CHECK (valid = 1))').run();
@@ -538,13 +545,8 @@ async function readUsers(db, includeSecrets = false) {
 }
 
 async function requireCurrentUser(db, request) {
-  const url = new URL(request.url);
-  const userId = normalizeUserId(request.headers.get('x-user-id') || url.searchParams.get('userId'));
-  if (!userId) return { response: fail(401, '请先登录') };
-
-  const users = await readUsers(db);
-  if (!users.some((item) => item.id === userId)) return { response: fail(401, '登录用户不存在') };
-  return { userId };
+  const user = await findSessionUser(db, request);
+  return user ? { userId: user.id } : { response: fail(401, '请先登录') };
 }
 
 function attachDerivedMonthFlags(receipts) {
@@ -577,8 +579,21 @@ export async function handleHealth() {
   return json({ status: 'running' });
 }
 
-export async function handleUsersList(db) {
+export async function handleUsersList(db, request) {
+  const user = await findSessionUser(db, request);
+  if (!user) return fail(401, '请先登录');
+  if (user.role !== 'admin') return fail(403, '仅管理员可以查看用户列表');
   return json(await readUsers(db));
+}
+
+export async function handleUsersMe(db, request) {
+  const user = await findSessionUser(db, request);
+  return user ? json(user) : fail(401, '请先登录');
+}
+
+export async function handleUsersLogout(db, request) {
+  await revokeSession(db, request);
+  return json();
 }
 
 export async function handleUsersLogin(db, request) {
@@ -591,14 +606,14 @@ export async function handleUsersLogin(db, request) {
   const user =
     users.find((item) => item.id === account || item.name === account) ||
     (['admin', '\u7ba1\u7406\u5458'].includes(account) ? users.find((item) => item.id === DEFAULT_USER.id) : null);
-  if (!user) return fail(401, '账号或密码不正确');
+  if (!user || (user.id === DEFAULT_USER.id && password === DEFAULT_PASSWORD)) return fail(401, '账号或密码不正确');
 
   const expected = await hashPassword(password, user.passwordSalt || '');
   if (!user.passwordHash || expected.passwordHash !== user.passwordHash) {
     return fail(401, '账号或密码不正确');
   }
 
-  return json(sanitizeUser(user), '登录成功');
+  return json({ ...sanitizeUser(user), ...await issueSession(db, user.id) }, '登录成功');
 }
 
 export async function handleUsersCreate(db, request) {
@@ -608,6 +623,7 @@ export async function handleUsersCreate(db, request) {
   const password = normalizePassword(body?.password);
 
   if (!name) return fail(400, '用户名称不能为空');
+  if (id.toLowerCase() === DEFAULT_USER.id || ['admin', DEFAULT_USER.name].includes(name.toLowerCase())) return fail(400, '该账号名称为系统保留');
   if (password.length < 6) return fail(400, '密码至少 6 位');
 
   const users = await readUsers(db);
@@ -799,6 +815,9 @@ export async function handleUpdate(db, request, id) {
   const receipts = userReceipts(allReceipts, userId);
   const index = receipts.findIndex((item) => item.id === id);
   if (index === -1) return fail(404, '数据不存在');
+  if (body.expectedUpdatedAt !== undefined && body.expectedUpdatedAt !== receipts[index].updatedAt) {
+    return fail(409, '记录已更新，请重新核对');
+  }
 
   const duplicated = receipts.find(
     (item) =>
@@ -816,7 +835,7 @@ export async function handleUpdate(db, request, id) {
   receipts[index] = {
     ...receipts[index],
     ...value,
-    updatedAt: new Date().toISOString()
+    updatedAt: nextReceiptUpdatedAt(receipts[index].updatedAt)
   };
 
   await writeReceipts(db, mergeUserReceipts(allReceipts, userId, receipts), expectedRevision);

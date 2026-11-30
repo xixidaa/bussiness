@@ -1,7 +1,8 @@
 import express from 'express';
 import { nanoid } from 'nanoid';
-import { readReceipts, readUsers, writeReceipts, withReceiptMutation } from '../storage.js';
-import { appendToReceipt, applyImportPlan, buildImportPlan, importPreviewToken } from '../../../shared/import-reconciliation.js';
+import { readReceipts, writeReceipts, withReceiptMutation } from '../storage.js';
+import { requireSession } from '../sessions.js';
+import { appendToReceipt, applyImportPlan, buildImportPlan, importPreviewToken, nextReceiptUpdatedAt } from '../../../shared/import-reconciliation.js';
 
 const router = express.Router();
 
@@ -23,23 +24,10 @@ function normalizeUserId(value) {
 }
 
 function getCurrentUserId(req) {
-  return req.authUserId;
+  return req.authUser.id;
 }
 
-router.use(async (req, res, next) => {
-  try {
-    const userId = normalizeUserId(req.get('x-user-id') || req.query.userId);
-    if (!userId) return fail(res, 401, '请先登录');
-
-    const users = await readUsers();
-    if (!users.some((item) => item.id === userId)) return fail(res, 401, '登录用户不存在');
-
-    req.authUserId = userId;
-    next();
-  } catch (error) {
-    next(error);
-  }
-});
+router.use(requireSession);
 
 function normalizeChannel(value) {
   return CHANNELS.has(value) ? value : null;
@@ -556,6 +544,9 @@ router.put('/:id', async (req, res, next) => {
     const receipts = allReceipts.filter((item) => item.userId === userId);
     const index = receipts.findIndex((item) => item.id === req.params.id);
     if (index === -1) return fail(res, 404, '数据不存在');
+    if (req.body.expectedUpdatedAt !== undefined && req.body.expectedUpdatedAt !== receipts[index].updatedAt) {
+      return fail(res, 409, '记录已更新，请重新核对');
+    }
 
     const duplicated = receipts.find(
       (item) =>
@@ -576,7 +567,7 @@ router.put('/:id', async (req, res, next) => {
     receipts[index] = {
       ...receipts[index],
       ...value,
-      updatedAt: new Date().toISOString()
+      updatedAt: nextReceiptUpdatedAt(receipts[index].updatedAt)
     };
 
     await writeReceipts(mergeUserReceipts(allReceipts, userId, receipts));

@@ -9,18 +9,21 @@ if (process.env.QA_ISOLATED_ENV !== '1' || !process.env.QA_MONGODB_URI) {
 }
 const base = process.env.QA_API_URL || 'http://127.0.0.1:3001/api';
 const userId = `api-qa-${Date.now().toString(36)}`;
-const headers = { 'Content-Type': 'application/json', 'X-User-Id': userId };
+const headers = { 'Content-Type': 'application/json' };
 let assertions = 0;
 async function call(method, route, data, status = 200) {
   const response = await fetch(`${base}${route}`, { method, headers, body: data === undefined ? undefined : JSON.stringify(data) });
   const result = await response.json();
-  assert.equal(response.status, status, JSON.stringify(result));
+  assert.equal(response.status, status, result.message);
   assertions++;
   return result.data;
 }
 const entry = (period, amount, extra = {}) => ({ granularity: 'day', channel: 'cash', period, amount, people: 2, remark: '', attachmentStatus: 'none', ...extra });
 (async () => {
-  await call('POST', '/users', { id: userId, name: userId, password: 'Api-QA-Isolated-2026' });
+  const password = 'Api-QA-Isolated-2026';
+  await call('POST', '/users', { id: userId, name: userId, password });
+  const { token } = await call('POST', '/users/login', { account: userId, password });
+  headers.Authorization = `Bearer ${token}`;
   const original = await call('POST', '/receipts', entry('2026-04-12', 125.50));
   await call('POST', '/receipts', entry('2026-04-12', 24.50), 409);
   await call('POST', '/receipts', entry('2026-04-12', 24.50, { appendToExisting: true, existingId: original.id, expectedUpdatedAt: 'stale' }), 409);
@@ -70,7 +73,11 @@ const entry = (period, amount, extra = {}) => ({ granularity: 'day', channel: 'c
     assert.equal(defaultAdminReceipts, 0, '空库启动不能插入演示收款'); assertions++;
     const salt = 'isolated-qa-only';
     const hash = createHash('sha256').update(`${salt}:Custom-Admin-QA-2026`).digest('hex');
-    await db.collection('users').updateOne({ id: 'admin' }, { $set: { passwordSalt: salt, passwordHash: hash } });
+    const now = new Date().toISOString();
+    await db.collection('users').updateOne({ id: 'admin' }, {
+      $setOnInsert: { id: 'admin', name: '管理员', role: 'admin', createdAt: now },
+      $set: { passwordSalt: salt, passwordHash: hash, updatedAt: now }
+    }, { upsert: true });
     const boot = spawnSync(process.execPath, ['--input-type=module', '-e', "const s=await import('./server/src/storage.js');await s.ensureDataFile();await s.closeStorage();"], {
       cwd: process.cwd(), env: { ...process.env, MONGODB_URI: process.env.QA_MONGODB_URI }, encoding: 'utf8', timeout: 30000
     });

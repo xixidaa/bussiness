@@ -3,6 +3,8 @@ import { nanoid } from 'nanoid';
 import { createHash, randomBytes } from 'crypto';
 import { createUser, readUsers, readUsersWithSecrets } from '../storage.js';
 
+import { issueSession, requireSession, revokeSession } from '../sessions.js';
+
 const router = express.Router();
 
 const ok = (res, data = null, message = 'success') => res.json({ code: 0, message, data });
@@ -34,8 +36,9 @@ function hashPassword(password, salt = randomBytes(12).toString('hex')) {
   };
 }
 
-router.get('/', async (req, res, next) => {
+router.get('/', requireSession, async (req, res, next) => {
   try {
+    if (req.authUser.role !== 'admin') return fail(res, 403, '仅管理员可以查看用户列表');
     ok(res, await readUsers());
   } catch (error) {
     next(error);
@@ -52,14 +55,25 @@ router.post('/login', async (req, res, next) => {
     const user =
       users.find((item) => item.id === account || item.name === account) ||
       (['admin', '\u7ba1\u7406\u5458'].includes(account) ? users.find((item) => item.id === 'admin') : null);
-    if (!user) return fail(res, 401, '账号或密码不正确');
+    if (!user || (user.id === 'admin' && password === 'admin123')) return fail(res, 401, '账号或密码不正确');
 
     const expected = hashPassword(password, user.passwordSalt || '').passwordHash;
     if (!user.passwordHash || expected !== user.passwordHash) {
       return fail(res, 401, '账号或密码不正确');
     }
 
-    ok(res, sanitizeUser(user), '登录成功');
+    ok(res, { ...sanitizeUser(user), ...await issueSession(user.id) }, '登录成功');
+  } catch (error) {
+    next(error);
+  }
+});
+
+router.get('/me', requireSession, (req, res) => ok(res, req.authUser));
+
+router.post('/logout', async (req, res, next) => {
+  try {
+    await revokeSession(req);
+    ok(res);
   } catch (error) {
     next(error);
   }
@@ -72,6 +86,7 @@ router.post('/', async (req, res, next) => {
     const password = normalizePassword(req.body?.password);
 
     if (!name) return fail(res, 400, '用户名称不能为空');
+    if (id.toLowerCase() === 'admin' || ['admin', '管理员'].includes(name.toLowerCase())) return fail(res, 400, '该账号名称为系统保留');
     if (password.length < 6) return fail(res, 400, '密码至少 6 位');
 
     const users = await readUsers();

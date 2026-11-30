@@ -1,7 +1,7 @@
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { promises as fs } from 'fs';
-import { createHash } from 'crypto';
+import { createHash, randomBytes } from 'crypto';
 import { AsyncLocalStorage } from 'node:async_hooks';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server-core';
@@ -62,6 +62,12 @@ const userSchema = new mongoose.Schema(
 
 const Receipt = mongoose.models.Receipt || mongoose.model('Receipt', receiptSchema);
 const User = mongoose.models.User || mongoose.model('User', userSchema);
+const sessionSchema = new mongoose.Schema({
+  tokenHash: { type: String, required: true, unique: true },
+  userId: { type: String, required: true },
+  expiresAt: { type: Date, required: true, expires: 0 }
+}, { collection: 'user_sessions', versionKey: false });
+const UserSession = mongoose.models.UserSession || mongoose.model('UserSession', sessionSchema);
 
 let seeded = false;
 let memoryServerPromise;
@@ -93,21 +99,21 @@ async function resolveMongoUri() {
 async function seedIfNeeded() {
   if (seeded) return;
   const now = new Date().toISOString();
-  await User.updateOne(
-    { id: DEFAULT_USER.id },
-    {
-      $setOnInsert: {
-        id: DEFAULT_USER.id,
-        createdAt: now,
-        name: DEFAULT_USER.name,
-        role: DEFAULT_USER.role,
-        passwordHash: DEFAULT_PASSWORD_HASH,
-        passwordSalt: DEFAULT_PASSWORD_SALT,
-        updatedAt: now
-      }
-    },
-    { upsert: true }
-  );
+  const initialPassword = process.env.INITIAL_ADMIN_PASSWORD;
+  if (initialPassword && initialPassword !== 'admin123') {
+    const passwordSalt = randomBytes(12).toString('hex');
+    const passwordHash = createHash('sha256').update(`${passwordSalt}:${initialPassword}`).digest('hex');
+    const fields = { passwordHash, passwordSalt, updatedAt: now };
+    await User.updateOne(
+      { id: DEFAULT_USER.id },
+      { $setOnInsert: { ...DEFAULT_USER, ...fields, createdAt: now } },
+      { upsert: true }
+    );
+    await User.updateOne(
+      { id: DEFAULT_USER.id, passwordHash: DEFAULT_PASSWORD_HASH, passwordSalt: DEFAULT_PASSWORD_SALT },
+      { $set: fields }
+    );
+  }
   await Receipt.updateMany(
     {
       $or: [
@@ -200,6 +206,20 @@ export async function createUser(user) {
   await ensureDataFile();
   await User.create(user);
   return user;
+}
+
+export async function createSession(session) {
+  await UserSession.create(session);
+}
+
+export async function findSessionUser(tokenHash) {
+  const session = await UserSession.findOne({ tokenHash, expiresAt: { $gt: new Date() } }).lean();
+  if (!session) return null;
+  return User.findOne({ id: session.userId }, '-_id -passwordHash -passwordSalt').lean();
+}
+
+export async function deleteSession(tokenHash) {
+  await UserSession.deleteOne({ tokenHash });
 }
 
 export async function closeStorage() {

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { appendToReceipt, applyImportPlan, buildImportPlan, importPreviewToken } from '../shared/import-reconciliation.js';
-import { ensureDatabase, handleCreate, handleImport, handleUsersLogin, withErrorHandling } from '../functions/_shared/receipts.js';
+import { ensureDatabase, handleCreate, handleImport, handleList, handleSummary, handleTrend, handleUpdate, handleUsersCreate, handleUsersLogin, handleUsersLogout, handleUsersMe, withErrorHandling } from '../functions/_shared/receipts.js';
 
 // 真正的隔离 SQLite 事务适配器；不连接已有 MongoDB 或 D1 数据。
 class D1TestDatabase {
@@ -38,14 +38,21 @@ class D1TestDatabase {
 
 const row = (period = '2026-09-20', amount = 100, channel = 'wechat') => ({ granularity: 'day', period, channel, amount, people: 2, remark: '', entryMode: 'import', attachmentStatus: 'none' });
 const existing = (payload = row()) => ({ id: 'original', userId: 'admin', ...payload, createdAt: '2026-09-20T01:00:00.000Z', updatedAt: '2026-09-20T01:00:00.000Z' });
-const request = (payload, userId = 'admin') => new Request('https://test.local/api/receipts/import', { method: 'POST', headers: { 'content-type': 'application/json', 'x-user-id': userId }, body: JSON.stringify(payload) });
-const invoke = async (handler, db, payload) => (await withErrorHandling(() => handler(db, request(payload)))).json();
+const adminPassword = 'Isolated-Admin-Session-Test';
+const request = (payload, token, route = '/api/receipts/import', extraHeaders = {}) => new Request(`https://test.local${route}`, {
+  method: payload === undefined ? 'GET' : 'POST',
+  headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}), ...extraHeaders },
+  body: payload === undefined ? undefined : JSON.stringify(payload)
+});
+const invoke = async (handler, db, payload) => (await withErrorHandling(() => handler(db, request(payload, db.adminToken)))).json();
 const insert = (db, receipt) => db.sqlite.prepare('INSERT INTO receipts (id,userId,channel,granularity,period,date,amount,people,entryMode,remark,attachmentStatus,createdAt,updatedAt) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)').run(receipt.id,receipt.userId,receipt.channel,receipt.granularity,receipt.period,receipt.granularity === 'month' ? `${receipt.period}-01` : receipt.period,receipt.amount,receipt.people,receipt.entryMode,receipt.remark,receipt.attachmentStatus,receipt.createdAt,receipt.updatedAt);
 
 async function setup(t) {
   const db = new D1TestDatabase();
   t.after(() => db.close());
-  await ensureDatabase(db);
+  await ensureDatabase(db, adminPassword);
+  const login = await invoke(handleUsersLogin, db, { account: 'admin', password: adminPassword });
+  db.adminToken = login.data.token;
   return db;
 }
 
@@ -192,4 +199,47 @@ test('历史月汇总已有同月日明细时，明确累计月金额仍拒绝�
   assert.equal(result.code, 409);
   assert.equal(db.receipts().find((item) => item.id === monthly.id).amount, 500);
   assert.equal(db.receipts().length, 2);
+});
+
+test('D1 会话强制账号隔离，支持注销、过期和管理员初始化', async (t) => {
+  const db = await setup(t);
+  insert(db, existing(row(undefined, 560)));
+  const create = await invoke(handleUsersCreate, db, { name: '体验账号', id: 'reviewer', password: 'Isolated-User-Session-Test' });
+  assert.equal(create.code, 0);
+  const login = await invoke(handleUsersLogin, db, { account: 'reviewer', password: 'Isolated-User-Session-Test' });
+  const token = login.data.token;
+  const rivalHeaders = { 'x-user-id': 'admin' };
+  const list = (value) => handleList(db, request(undefined, value, '/api/receipts?userId=admin', rivalHeaders));
+  assert.equal((await list(null)).status, 401);
+  assert.deepEqual((await (await list(token)).json()).data, []);
+
+  const me = await (await handleUsersMe(db, request(undefined, token))).json();
+  assert.equal(me.data.id, 'reviewer');
+  assert.equal(Object.hasOwn(me.data, 'passwordHash'), false);
+  const save = await handleCreate(db, request({ ...row(undefined, 100), userId: 'admin' }, token));
+  assert.equal(save.status, 200);
+  const own = (await save.json()).data;
+  assert.equal(own.userId, 'reviewer');
+  assert.equal((await handleUpdate(db, request(row(), token), 'original')).status, 404);
+  assert.equal((await handleUpdate(db, request({ ...row(), expectedUpdatedAt: 'stale' }, token), own.id)).status, 409);
+
+  const month = await (await handleSummary(db, request(undefined, token, '/api/receipts/summary?dimension=month&period=2026-09'))).json();
+  const days = await (await handleTrend(db, request(undefined, token, '/api/receipts/trend?dimension=day&parentPeriod=2026-09'))).json();
+  assert.equal(month.data.summary.total.amount, 100);
+  assert.equal(days.data[0].summary.total.amount, 100);
+  assert.equal(db.receipts().find((item) => item.id === 'original').amount, 560);
+
+  await handleUsersLogout(db, request({}, token));
+  assert.equal((await list(token)).status, 401);
+  db.sqlite.prepare('UPDATE user_sessions SET expiresAt = 0').run();
+  assert.equal((await list(db.adminToken)).status, 401);
+});
+
+test('D1 新库缺少初始化配置时不会创建默认账号', async (t) => {
+  const db = new D1TestDatabase();
+  t.after(() => db.close());
+  await ensureDatabase(db);
+  assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS count FROM users').get().count, 0);
+  const result = await invoke(handleUsersCreate, db, { id: 'admin', name: '冒用测试', password: 'Isolated-User-Session-Test' });
+  assert.equal(result.code, 400);
 });

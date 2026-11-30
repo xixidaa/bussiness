@@ -79,7 +79,7 @@
 
       <nav class="nav-list" aria-label="主导航">
         <button
-          v-for="item in navItems"
+          v-for="item in availableNavItems"
           :key="item.value"
           type="button"
           class="nav-item"
@@ -90,7 +90,7 @@
           <span>{{ item.label }}</span>
           <small>{{ item.shortLabel }}</small>
         </button>
-        <el-dropdown class="mobile-nav-more" trigger="click" placement="bottom-end" @command="switchView">
+        <el-dropdown v-if="secondaryNavItems.length" class="mobile-nav-more" trigger="click" placement="bottom-end" @command="switchView">
           <button
             type="button"
             class="nav-item"
@@ -142,7 +142,7 @@
             </el-dropdown-menu>
           </template>
         </el-dropdown>
-        <el-button class="logout-button" aria-label="注销" title="注销" @click="logout">
+        <el-button class="logout-button" aria-label="注销" title="注销" :loading="logoutLoading" @click="logout">
           <el-icon><SwitchButton /></el-icon>
           <span class="logout-label">注销</span>
         </el-button>
@@ -728,7 +728,7 @@
           </section>
         </section>
 
-        <section v-if="activeView === 'users'" class="page-stack">
+        <section v-if="activeView === 'users' && currentUserRole === 'admin'" class="page-stack">
           <section class="panel">
             <div class="panel-heading table-heading">
               <div>
@@ -806,7 +806,7 @@
           </section>
         </section>
 
-        <section v-if="activeView === 'logs'" class="page-stack">
+        <section v-if="activeView === 'logs' && currentUserRole === 'admin'" class="page-stack">
           <section class="panel compact-panel">
             <div class="filter-row">
               <div class="field">
@@ -933,6 +933,9 @@
         <el-form-item label="用户名称">
           <el-input v-model="userForm.name" maxlength="24" placeholder="请输入用户名称" />
         </el-form-item>
+        <el-form-item label="初始密码">
+          <el-input v-model="userForm.password" type="password" show-password autocomplete="new-password" />
+        </el-form-item>
       </el-form>
       <template #footer>
         <el-button @click="userDialogVisible = false">取消</el-button>
@@ -964,7 +967,7 @@ import {
   User,
   Warning
 } from '@element-plus/icons-vue';
-import { receiptApi, setActiveUserId, userApi } from './api';
+import { hasSessionToken, onSessionExpired, receiptApi, setSessionToken, userApi } from './api';
 import { buildDashboardScope, dashboardChange, dashboardChannelRows, dashboardExportData, dashboardPeriodSequence, dashboardSourceRecords, emptyDashboardSummary, zeroExpectedChannels } from './utils/dashboard.js';
 import ImportReconciliation from './components/ImportReconciliation.vue';
 import ReceiptEntryForm from './components/ReceiptEntryForm.vue';
@@ -1001,7 +1004,7 @@ const navItems = [
   { value: 'settings', label: '系统配置', shortLabel: '配置', kicker: 'Settings', title: '系统配置', desc: '配置渠道、门店、统计口径和导入字段。', icon: Setting, secondary: true }
 ];
 
-const secondaryNavItems = navItems.filter((item) => item.secondary);
+
 
 const analyticsGranularityOptions = [
   { label: '年', value: 'year' },
@@ -1038,8 +1041,9 @@ const authModeOptions = [
 
 const activeView = ref('dashboard');
 const savedUserId = localStorage.getItem(USER_STORAGE_KEY) || '';
-const isLoggedIn = ref(Boolean(savedUserId));
-const currentUserId = ref(savedUserId);
+const isLoggedIn = ref(false);
+const currentUserId = ref('');
+const currentUserRole = ref('');
 const users = ref([]);
 const records = ref([]);
 const trendRows = ref([]);
@@ -1155,7 +1159,7 @@ const importWizard = reactive({
   rawRows: []
 });
 
-const userForm = reactive({ name: '' });
+const userForm = reactive({ name: '', password: '' });
 const authMode = ref('login');
 const authForm = reactive({ account: '', password: '', confirmPassword: '' });
 const editingId = ref('');
@@ -1166,7 +1170,10 @@ const logFilters = reactive({
   keyword: ''
 });
 
-const activeMeta = computed(() => navItems.find((item) => item.value === activeView.value) || navItems[0]);
+const adminViews = ['users', 'logs'];
+const availableNavItems = computed(() => navItems.filter((item) => !adminViews.includes(item.value) || currentUserRole.value === 'admin'));
+const secondaryNavItems = computed(() => availableNavItems.value.filter((item) => item.secondary));
+const activeMeta = computed(() => availableNavItems.value.find((item) => item.value === activeView.value) || navItems[0]);
 const currentUser = computed(() => users.value.find((item) => item.id === currentUserId.value));
 const currentUserLabel = computed(() => (currentUser.value ? `当前用户：${userDisplayName(currentUser.value)}` : '当前用户'));
 const currentUserInitial = computed(() => userInitial(currentUser.value));
@@ -1691,21 +1698,33 @@ function isPeriodInRange(granularity, period) {
 }
 
 async function loadUsers() {
+  if (currentUserRole.value !== 'admin') return;
+  const userId = currentUserId.value;
   try {
     const list = await userApi.list();
-    users.value = Array.isArray(list) ? list : [];
+    if (userId === currentUserId.value) users.value = list;
   } catch (error) {
-    users.value = [{ id: DEFAULT_USER_ID, name: '管理员', role: 'admin' }];
+    console.error('加载用户失败', error);
     ElMessage.error(error.message || '加载用户失败');
   }
+}
 
-  const firstEnabledId = users.value.find((item) => userProfile(item.id).status !== 'disabled')?.id || DEFAULT_USER_ID;
-  if (isLoggedIn.value) {
-    if (!users.value.some((item) => item.id === currentUserId.value && userProfile(item.id).status !== 'disabled')) {
-      currentUserId.value = firstEnabledId;
-    }
-    setActiveUserId(currentUserId.value);
+async function activateUser(user) {
+  currentUserId.value = user.id;
+  currentUserRole.value = user.role;
+  users.value = [user];
+  isLoggedIn.value = true;
+  analyticsInitialLoad.value = true;
+  recordsInitialLoad.value = true;
+  analyticsFallbackNotice.value = '';
+  recordFallbackNotice.value = '';
+  if (user.id === savedUserId) {
+    makeEntrySession(user.id, readJson(DRAFT_KEY, null));
+    localStorage.removeItem(DRAFT_KEY);
+    localStorage.removeItem(USER_STORAGE_KEY);
   }
+  if (adminViews.includes(activeView.value) && user.role !== 'admin') switchView('dashboard');
+  await Promise.all([loadUsers(), refreshAll()]);
 }
 
 async function login() {
@@ -1716,20 +1735,15 @@ async function login() {
 
   loginLoading.value = true;
   try {
-    const user = await userApi.login({
+    const { token, expiresAt, ...user } = await userApi.login({
       account: authForm.account.trim(),
       password: authForm.password
     });
-    currentUserId.value = user.id;
-    isLoggedIn.value = true;
-    analyticsInitialLoad.value = true;
-    recordsInitialLoad.value = true;
-    analyticsFallbackNotice.value = '';
-    recordFallbackNotice.value = '';
-    setActiveUserId(user.id);
-    localStorage.setItem(USER_STORAGE_KEY, user.id);
+    setSessionToken(token);
+    await activateUser(user);
+    if (!isLoggedIn.value) return;
+    authForm.password = '';
     addOperationLog('登录', `用户 ${user.name} 登录系统`);
-    await refreshAll();
     ElMessage.success('登录成功');
   } catch (error) {
     ElMessage.error(error.message || '登录失败');
@@ -1755,21 +1769,17 @@ async function register() {
 
   loginLoading.value = true;
   try {
-    const user = await userApi.create({ name, password: authForm.password });
-    await loadUsers();
-    currentUserId.value = user.id;
-    isLoggedIn.value = true;
-    analyticsInitialLoad.value = true;
-    recordsInitialLoad.value = true;
-    analyticsFallbackNotice.value = '';
-    recordFallbackNotice.value = '';
-    setActiveUserId(user.id);
-    localStorage.setItem(USER_STORAGE_KEY, user.id);
+    const created = await userApi.create({ name, password: authForm.password });
+    const { token, expiresAt, ...user } = await userApi.login({ account: created.id, password: authForm.password });
+    setSessionToken(token);
+    await activateUser(user);
+    if (!isLoggedIn.value) return;
+    authForm.password = '';
+    authForm.confirmPassword = '';
     userProfile(user.id).role = 'clerk';
     userProfile(user.id).status = 'enabled';
     saveUserProfiles();
     addOperationLog('注册', `用户 ${user.name} 注册并登录系统`);
-    await refreshAll();
     ElMessage.success('注册成功');
   } catch (error) {
     ElMessage.error(error.message || '注册失败');
@@ -1778,38 +1788,65 @@ async function register() {
   }
 }
 
-function logout() {
-  if (saving.value) return ElMessage.warning('收款正在保存，请稍后注销');
-  addOperationLog('注销', `用户 ${users.value.find((item) => item.id === currentUserId.value)?.name || currentUserId.value} 注销系统`);
+function clearSession() {
+  setSessionToken(null);
+  ++analyticsRequestSequence;
+  ++recordsRequestSequence;
+  currentUserRole.value = '';
+  users.value = [];
   isLoggedIn.value = false;
   currentUserId.value = '';
   authMode.value = 'login';
   authForm.password = '';
   authForm.confirmPassword = '';
-  setActiveUserId('');
-  localStorage.removeItem(USER_STORAGE_KEY);
   records.value = [];
   trendRows.value = [];
+  previousMonthTrendRows.value = [];
+  yearCompareSummaries.value = [];
+  analyticsSourceRecords.value = [];
+  dashboardScope.value = buildDashboardScope(analytics, []);
+  assignSummary(summary, emptyDashboardSummary());
+  assignSummary(compareSummary, emptyDashboardSummary());
+  assignSummary(coreSummary.year, emptyDashboardSummary());
   selectedRows.value = [];
+  importWizard.rawRows = [];
+  importPlan.value = null;
+  importConfirmed.value = false;
+  ++importCheckSequence;
+  userDialogVisible.value = false;
   trendChart?.dispose();
   mixChart?.dispose();
   trendChart = null;
   mixChart = null;
-  ElMessage.success('已注销');
+}
+
+const logoutLoading = ref(false);
+
+async function logout() {
+  if (saving.value || importing.value) {
+    ElMessage.warning('收款正在处理，请稍后注销');
+    return false;
+  }
+  if (logoutLoading.value) return false;
+  logoutLoading.value = true;
+  try {
+    await userApi.logout();
+    if (currentUser.value) addOperationLog('注销', `用户 ${currentUser.value.name} 注销系统`);
+    clearSession();
+    ElMessage.success('已注销');
+    return true;
+  } catch (error) {
+    console.error('注销失败', error);
+    ElMessage.error(error.message || '注销失败');
+    return false;
+  } finally {
+    logoutLoading.value = false;
+  }
 }
 
 async function handleUserChange(userId) {
-  if (saving.value) return ElMessage.warning('收款正在保存，请稍后切换用户');
-  if (!userId) return;
-  currentUserId.value = userId;
-  analyticsInitialLoad.value = true;
-  recordsInitialLoad.value = true;
-  analyticsFallbackNotice.value = '';
-  recordFallbackNotice.value = '';
-  setActiveUserId(currentUserId.value);
-  localStorage.setItem(USER_STORAGE_KEY, currentUserId.value);
-  addOperationLog('登录/切换', `切换到用户 ${users.value.find((item) => item.id === currentUserId.value)?.name || currentUserId.value}`);
-  await refreshAll();
+  if (userId === currentUserId.value) return;
+  if (await logout()) authForm.account = userId;
 }
 
 async function createUser() {
@@ -1819,15 +1856,18 @@ async function createUser() {
     return;
   }
 
+  if (userForm.password.length < 6) return ElMessage.warning('密码至少 6 位');
+
   userSaving.value = true;
   try {
-    const user = await userApi.create({ name, password: '123456' });
+    const user = await userApi.create({ name, password: userForm.password });
     userProfile(user.id).role = 'clerk';
     userProfile(user.id).status = 'enabled';
     saveUserProfiles();
     await loadUsers();
     userDialogVisible.value = false;
     userForm.name = '';
+    userForm.password = '';
     addOperationLog('新增用户', `新增用户 ${user.name}`);
     ElMessage.success('新增用户成功');
   } catch (error) {
@@ -1839,6 +1879,7 @@ async function createUser() {
 
 function openUserDialog() {
   userForm.name = '';
+  userForm.password = '';
   userDialogVisible.value = true;
 }
 
@@ -1970,15 +2011,19 @@ async function submitForm(continueAfterSave) {
   if (saving.value) return;
   saving.value = true;
   const recordId = editingId.value;
+  const userId = currentUserId.value;
+  const isCurrentUser = () => isLoggedIn.value && userId === currentUserId.value;
   const payload = receiptPayload(form);
   try {
     await formRef.value.validate();
+    if (!isCurrentUser()) return;
     if (recordId) {
       await receiptApi.update(recordId, payload);
       addOperationLog('编辑收款', `${channelText(payload.channel)} ${payload.period} ${money(payload.amount)}`);
       ElMessage.success('修改成功');
     } else {
       const existing = await receiptApi.single({ granularity: payload.granularity, period: payload.period, channel: payload.channel });
+      if (!isCurrentUser()) return;
       if (existing.length > 0) {
         const current = existing[0];
         const total = Math.round((Number(current.amount) + payload.amount) * 100) / 100;
@@ -1986,6 +2031,7 @@ async function submitForm(continueAfterSave) {
           `${payload.period} · ${channelText(payload.channel)}已有汇总：${money(current.amount)} / ${current.people} 人。本次新增：${money(payload.amount)} / ${payload.people} 人。确认后累计为${money(total)} / ${Number(current.people) + payload.people} 人，仍为一条汇总记录。取消可返回修改。`,
           '确认累计到现有汇总', { type: 'warning', confirmButtonText: '确认累计', cancelButtonText: '返回修改' }
         );
+        if (!isCurrentUser()) return;
         await receiptApi.create({ ...payload, appendToExisting: true, existingId: current.id, expectedUpdatedAt: current.updatedAt });
         addOperationLog('累计收款', `${channelText(payload.channel)} ${payload.period} 新增${money(payload.amount)}，累计${money(total)}`);
         ElMessage.success('已累计到现有汇总');
@@ -1995,6 +2041,7 @@ async function submitForm(continueAfterSave) {
         ElMessage.success('新增成功');
       }
     }
+    if (!isCurrentUser()) return;
     if (!recordId || continueAfterSave) {
       Object.assign(form, entrySession.saved(payload));
       editingId.value = '';
@@ -2470,23 +2517,27 @@ watch(
 onMounted(async () => {
   const hashView = window.location.hash.replace('#', '');
   if (navItems.some((item) => item.value === hashView)) activeView.value = hashView;
-  if (savedUserId) {
-    entrySession = makeEntrySession(savedUserId, readJson(DRAFT_KEY, null));
-    localStorage.removeItem(DRAFT_KEY);
-    resetFormForCreate();
-  }
-  await loadUsers();
-  if (isLoggedIn.value) {
-    setActiveUserId(currentUserId.value);
-    await refreshAll();
-  } else {
-    setActiveUserId('');
+  onSessionExpired(() => {
+    clearSession();
+    ElMessage.warning('登录已过期，请重新登录');
+  });
+  if (hasSessionToken()) {
+    loginLoading.value = true;
+    try {
+      await activateUser(await userApi.me());
+    } catch (error) {
+      console.error('恢复会话失败', error);
+      ElMessage.error(error.message || '恢复会话失败');
+    } finally {
+      loginLoading.value = false;
+    }
   }
   window.addEventListener('resize', resizeCharts);
   window.addEventListener('scroll', hideChartTooltips, { capture: true, passive: true });
 });
 
 onBeforeUnmount(() => {
+  onSessionExpired(null);
   window.removeEventListener('resize', resizeCharts);
   window.removeEventListener('scroll', hideChartTooltips, true);
   trendChart?.dispose();

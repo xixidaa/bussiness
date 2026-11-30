@@ -10,6 +10,7 @@ test('Mongo隔离验证整批校验、失败补偿、读取隔离和序列锁', 
   const testDatabase = `receipt_import_test_${randomUUID().replaceAll('-', '')}`;
   uri.pathname = `/${testDatabase}`;
   process.env.MONGODB_URI = uri.toString();
+  process.env.INITIAL_ADMIN_PASSWORD = 'Isolated-Mongo-Session-Test';
   const storage = await import('../server/src/storage.js');
   const { default: mongoose } = await import('../server/node_modules/mongoose/index.js');
   await storage.ensureDataFile();
@@ -74,11 +75,23 @@ test('Mongo隔离验证整批校验、失败补偿、读取隔离和序列锁', 
   const { default: receiptsRouter } = await import('../server/src/routes/receipts.js');
   const app = express();
   app.use(express.json());
+  const { default: userRouter } = await import('../server/src/routes/users.js');
   app.use('/receipts', receiptsRouter);
+  app.use('/users', userRouter);
   const server = app.listen(0, '127.0.0.1');
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
-  const post = async (body) => (await fetch(`http://127.0.0.1:${server.address().port}/receipts`, { method: 'POST', headers: { 'content-type': 'application/json', 'x-user-id': 'admin' }, body: JSON.stringify(body) })).json();
+  const origin = `http://127.0.0.1:${server.address().port}`;
+  const login = await fetch(`${origin}/users/login`, {
+    method: 'POST', headers: { 'content-type': 'application/json' },
+    body: JSON.stringify({ account: 'admin', password: process.env.INITIAL_ADMIN_PASSWORD })
+  });
+  assert.equal(login.status, 200);
+  const { data: session } = await login.json();
+  const post = async (body) => (await fetch(`${origin}/receipts`, {
+    method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${session.token}` },
+    body: JSON.stringify(body)
+  })).json();
   const monthly = await post({ channel: 'alipay', granularity: 'month', period: '2026-08', amount: 500, people: 20 });
   assert.equal(monthly.code, 0);
   assert.equal((await post({ channel: 'alipay', granularity: 'day', period: '2026-08-20', amount: 50, people: 2 })).code, 0);

@@ -71,12 +71,16 @@ export function applyImportPlan(values, receipts, plan, userId, makeId, now) {
   return next;
 }
 
+export function nextReceiptUpdatedAt(previous, now = new Date().toISOString()) {
+  return new Date(Math.max(new Date(now).getTime(), new Date(previous).getTime() + 1)).toISOString();
+}
+
 // 同日期、同渠道继续录入时，只有确认过原记录快照才能累加。
 export function appendToReceipt(existing, value, confirmation, now = new Date().toISOString()) {
   if (confirmation.appendToExisting !== true) return { error: '相同渠道与周期的数据已存在，请确认累计或直接编辑' };
   if (confirmation.existingId !== existing.id || confirmation.expectedUpdatedAt !== existing.updatedAt) return { error: '原记录已变化，请重新核对后确认累计' };
   const remark = [existing.remark, value.remark && value.remark !== existing.remark ? value.remark : ''].filter(Boolean).join('；').slice(0, 200);
-  const updatedAt = new Date(Math.max(new Date(now).getTime(), new Date(existing.updatedAt).getTime() + 1)).toISOString();
+  const updatedAt = nextReceiptUpdatedAt(existing.updatedAt, now);
   return { value: {
     ...existing,
     amount: (cents(existing.amount) + cents(value.amount)) / 100,
