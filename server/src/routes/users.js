@@ -1,6 +1,7 @@
 import express from 'express';
 import { nanoid } from 'nanoid';
 import { createHash, randomBytes } from 'crypto';
+import { DEFAULT_ADMIN, findUserByAccount, isReservedAdminAccount } from '../../../shared/user-account.js';
 import { createUser, readUsers, readUsersWithSecrets } from '../storage.js';
 
 import { issueSession, requireSession, revokeSession } from '../sessions.js';
@@ -51,11 +52,8 @@ router.post('/login', async (req, res, next) => {
     const password = normalizePassword(req.body?.password);
     if (!account || !password) return fail(res, 400, '请输入账号和密码');
 
-    const users = await readUsersWithSecrets();
-    const user =
-      users.find((item) => item.id === account || item.name === account) ||
-      (['admin', '\u7ba1\u7406\u5458'].includes(account) ? users.find((item) => item.id === 'admin') : null);
-    if (!user || (user.id === 'admin' && password === 'admin123')) return fail(res, 401, '账号或密码不正确');
+    const user = findUserByAccount(await readUsersWithSecrets(), account);
+    if (!user || (user.id === DEFAULT_ADMIN.id && password === 'admin123')) return fail(res, 401, '账号或密码不正确');
 
     const expected = hashPassword(password, user.passwordSalt || '').passwordHash;
     if (!user.passwordHash || expected !== user.passwordHash) {
@@ -86,7 +84,7 @@ router.post('/', async (req, res, next) => {
     const password = normalizePassword(req.body?.password);
 
     if (!name) return fail(res, 400, '用户名称不能为空');
-    if (id.toLowerCase() === 'admin' || ['admin', '管理员'].includes(name.toLowerCase())) return fail(res, 400, '该账号名称为系统保留');
+    if (isReservedAdminAccount(id, name)) return fail(res, 400, '该账号名称为系统保留');
     if (password.length < 6) return fail(res, 400, '密码至少 6 位');
 
     const users = await readUsers();

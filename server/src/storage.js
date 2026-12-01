@@ -6,11 +6,9 @@ import { AsyncLocalStorage } from 'node:async_hooks';
 import mongoose from 'mongoose';
 import { MongoMemoryServer } from 'mongodb-memory-server-core';
 
-export const DEFAULT_USER = {
-  id: 'admin',
-  name: '管理员',
-  role: 'admin'
-};
+import { DEFAULT_ADMIN as DEFAULT_USER } from '../../shared/user-account.js';
+
+export { DEFAULT_USER };
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);

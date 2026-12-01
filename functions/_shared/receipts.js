@@ -1,12 +1,7 @@
 import { appendToReceipt, applyImportPlan, buildImportPlan, importPreviewToken, nextReceiptUpdatedAt } from '../../shared/import-reconciliation.js';
 
+import { DEFAULT_ADMIN as DEFAULT_USER, findUserByAccount, isReservedAdminAccount } from '../../shared/user-account.js';
 import { ensureSessions, findSessionUser, issueSession, revokeSession } from './sessions.js';
-
-const DEFAULT_USER = {
-  id: 'admin',
-  name: '\u7ba1\u7406\u5458',
-  role: 'admin'
-};
 
 const DEFAULT_PASSWORD = 'admin123';
 const DEFAULT_PASSWORD_SALT = 'merchant-ledger-default-admin';
@@ -605,10 +600,7 @@ export async function handleUsersLogin(db, request) {
   const password = normalizePassword(body?.password);
   if (!account || !password) return fail(400, '请输入账号和密码');
 
-  const users = await readUsers(db, true);
-  const user =
-    users.find((item) => item.id === account || item.name === account) ||
-    (['admin', '\u7ba1\u7406\u5458'].includes(account) ? users.find((item) => item.id === DEFAULT_USER.id) : null);
+  const user = findUserByAccount(await readUsers(db, true), account);
   if (!user || (user.id === DEFAULT_USER.id && password === DEFAULT_PASSWORD)) return fail(401, '账号或密码不正确');
 
   const expected = await hashPassword(password, user.passwordSalt || '');
@@ -626,7 +618,7 @@ export async function handleUsersCreate(db, request) {
   const password = normalizePassword(body?.password);
 
   if (!name) return fail(400, '用户名称不能为空');
-  if (id.toLowerCase() === DEFAULT_USER.id || ['admin', DEFAULT_USER.name].includes(name.toLowerCase())) return fail(400, '该账号名称为系统保留');
+  if (isReservedAdminAccount(id, name)) return fail(400, '该账号名称为系统保留');
   if (password.length < 6) return fail(400, '密码至少 6 位');
 
   const users = await readUsers(db);

@@ -82,12 +82,15 @@ test('Mongo隔离验证整批校验、失败补偿、读取隔离和序列锁', 
   await new Promise((resolve) => server.once('listening', resolve));
   t.after(() => new Promise((resolve) => server.close(resolve)));
   const origin = `http://127.0.0.1:${server.address().port}`;
-  const login = await fetch(`${origin}/users/login`, {
+  const login = (account) => fetch(`${origin}/users/login`, {
     method: 'POST', headers: { 'content-type': 'application/json' },
-    body: JSON.stringify({ account: 'admin', password: process.env.INITIAL_ADMIN_PASSWORD })
+    body: JSON.stringify({ account, password: process.env.INITIAL_ADMIN_PASSWORD })
   });
-  assert.equal(login.status, 200);
-  const { data: session } = await login.json();
+  const adminLogin = await login('admin');
+  assert.equal(adminLogin.status, 200);
+  const { data: session } = await adminLogin.json();
+  assert.equal(session.name, 'admin');
+  assert.equal((await login('管理员')).status, 401);
   const post = async (body) => (await fetch(`${origin}/receipts`, {
     method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${session.token}` },
     body: JSON.stringify(body)

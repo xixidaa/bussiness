@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { appendToReceipt, applyImportPlan, buildImportPlan, importPreviewToken } from '../shared/import-reconciliation.js';
 import { ensureDatabase, handleCreate, handleImport, handleList, handleSummary, handleTrend, handleUpdate, handleUsersCreate, handleUsersLogin, handleUsersLogout, handleUsersMe, withErrorHandling } from '../functions/_shared/receipts.js';
@@ -298,6 +299,55 @@ test('历史月汇总已有同月日明细时，明确累计月金额仍拒绝�
   assert.equal(result.code, 409);
   assert.equal(db.receipts().find((item) => item.id === monthly.id).amount, 500);
   assert.equal(db.receipts().length, 2);
+});
+
+test('D1 默认管理员改名可重跑，保留密码、会话和历史台账', async (t) => {
+  const db = await setup(t);
+  insert(db, existing(row(undefined, 560)));
+  const admin = db.sqlite.prepare("SELECT * FROM users WHERE id = 'admin'");
+  const setName = db.sqlite.prepare('UPDATE users SET name = ? WHERE id = ?');
+  const renameSql = readFileSync(new URL('../scripts/rename-default-admin-d1.sql', import.meta.url), 'utf8');
+  const migrate = () => db.sqlite.prepare(renameSql).run().changes;
+  const summary = async () => (await (await handleSummary(db, request(undefined, db.adminToken,
+    '/api/receipts/summary?dimension=month&period=2026-09'))).json()).data;
+
+  assert.equal(admin.get().name, 'admin');
+  assert.equal(migrate(), 0);
+  setName.run('管理员', 'admin');
+  assert.equal((await invoke(handleUsersLogin, db, { account: '管理员', password: adminPassword })).code, 401);
+  assert.equal((await invoke(handleUsersCreate, db, { id: 'staff-1', name: '管理员', password: adminPassword })).code, 400);
+  assert.equal((await invoke(handleUsersCreate, db, { id: 'staff-1', name: '业务员', password: adminPassword })).code, 0);
+
+  setName.run('ADMIN', 'staff-1');
+  assert.equal(migrate(), 0);
+  assert.equal(admin.get().name, '管理员');
+  setName.run('业务员', 'staff-1');
+  db.sqlite.prepare("UPDATE users SET role = 'user' WHERE id = 'admin'").run();
+  assert.equal(migrate(), 0);
+  db.sqlite.prepare("UPDATE users SET role = 'admin', updatedAt = '2026-01-01T00:00:00.000Z' WHERE id = 'admin'").run();
+
+  const { name: beforeName, updatedAt: beforeUpdatedAt, ...beforeUser } = admin.get();
+  const beforeReceipts = db.receipts();
+  const beforeSummary = await summary();
+  const beforeSessions = db.sqlite.prepare('SELECT * FROM user_sessions').all();
+  assert.equal(beforeName, '管理员');
+  assert.equal(migrate(), 1);
+  const { name, updatedAt, ...afterUser } = admin.get();
+  assert.equal(name, 'admin');
+  assert.notEqual(updatedAt, beforeUpdatedAt);
+  assert.deepEqual(afterUser, beforeUser);
+  assert.equal(migrate(), 0);
+  assert.equal(admin.get().updatedAt, updatedAt);
+  assert.deepEqual(db.receipts(), beforeReceipts);
+  assert.deepEqual(await summary(), beforeSummary);
+  assert.deepEqual(db.sqlite.prepare('SELECT * FROM user_sessions').all(), beforeSessions);
+
+  const me = await invoke(handleUsersMe, db);
+  assert.deepEqual([me.data.id, me.data.name, me.data.role], ['admin', 'admin', 'admin']);
+  const login = await invoke(handleUsersLogin, db, { userId: ' admin ', password: adminPassword });
+  assert.equal(login.data.name, 'admin');
+  assert.equal((await invoke(handleUsersLogin, db, { account: '管理员', password: adminPassword })).code, 401);
+  assert.equal((await invoke(handleUsersLogin, db, { account: '业务员', password: adminPassword })).data.id, 'staff-1');
 });
 
 test('D1 会话强制账号隔离，支持注销、过期和管理员初始化', async (t) => {
