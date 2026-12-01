@@ -1,0 +1,295 @@
+<script setup>
+import { computed, reactive, ref, shallowRef, watch } from 'vue';
+import { useDialog, useToast } from '@wot-ui/ui';
+import { createEntrySession, receiptPayload } from '../../../client/src/utils/entry-session.js';
+import ReceiptPeriodPicker from './ReceiptPeriodPicker.vue';
+import ReceiptSelectPicker from './ReceiptSelectPicker.vue';
+import { receiptApi, sessionUser, storage } from '../services/merchant.js';
+import { channels, money, todayPeriod } from '../services/period.js';
+
+defineOptions({ options: { styleIsolation: 'shared' } });
+
+const props = defineProps({
+  userId: { type: String, required: true },
+  record: { type: Object, default: null }
+});
+const emit = defineEmits(['saved', 'view-ledger']);
+
+const today = todayPeriod();
+const granularities = [{ value: 'day', payload: '日度' }, { value: 'month', payload: '月度' }];
+const dialogSelector = props.record ? 'receipt-edit-dialog' : 'receipt-create-dialog';
+const dialog = useDialog(dialogSelector);
+const toast = useToast('receipt-create-toast');
+const entrySession = createEntrySession({
+  storage, userId: props.userId, defaults: { granularity: 'day', period: today, channel: 'wechat' }
+});
+const restored = props.record ? null : entrySession.restore();
+const form = reactive(props.record ? { ...props.record } : restored.form);
+const draftRestored = ref(restored?.restored === true);
+const saving = ref(false);
+const error = ref('');
+const fieldError = ref(null);
+const pendingWrite = shallowRef(null);
+const requiresReview = ref(false);
+const busy = computed(() => saving.value || Boolean(pendingWrite.value) || requiresReview.value);
+
+if (!props.record) watch(form, () => entrySession.saveDraft(form));
+
+function changeGranularity(granularity) {
+  if (busy.value || granularity === form.granularity) return;
+  updateField('period', entrySession.changeGranularity(granularity, form.period));
+  form.granularity = granularity;
+}
+
+function confirmAppend(record, payload) {
+  const total = Math.round((record.amount + payload.amount) * 100) / 100;
+  return dialog.confirm({
+    title: '确认累计到现有汇总',
+    msg: `原有 ¥${money(record.amount)} / ${record.people} 人，本次 ¥${money(payload.amount)} / ${payload.people} 人。确认后累计为 ¥${money(total)} / ${record.people + payload.people} 人。`,
+    confirmButtonProps: { text: '确认累计' }
+  }).then(() => true, () => false);
+}
+
+function updateField(key, value) {
+  form[key] = value;
+  if (fieldError.value?.key === key) fieldError.value = null;
+}
+
+function validate() {
+  const periodDate = form.granularity === 'month' ? `${form.period}-01` : form.period;
+  if (periodDate < '2020-01-01' || periodDate > today) {
+    return { key: 'period', message: '请选择有效的收款日期' };
+  }
+  if (!Number.isFinite(Number(form.amount)) || Number(form.amount) <= 0) {
+    return { key: 'amount', message: '金额必须大于 0' };
+  }
+  if (form.people === null || !Number.isInteger(Number(form.people)) || Number(form.people) < 0) {
+    return { key: 'people', message: '请输入收款人数，无人次时填写 0' };
+  }
+  return null;
+}
+
+async function prepareWrite() {
+  error.value = '';
+  fieldError.value = validate();
+  if (fieldError.value) return null;
+  const payload = receiptPayload(form);
+  if (props.record) {
+    return { id: props.record.id, payload: { ...payload, expectedUpdatedAt: props.record.updatedAt } };
+  }
+
+  const { channel, granularity, period } = payload;
+  const { data, error: lookupError } = await receiptApi.single({ channel, granularity, period });
+  if (lookupError) {
+    error.value = lookupError;
+    return null;
+  }
+  if (data.length === 0) return { payload };
+  const [record] = data;
+  if (!await confirmAppend(record, payload)) return null;
+  return { payload: { ...payload, appendToExisting: true, existingId: record.id, expectedUpdatedAt: record.updatedAt } };
+}
+
+async function submit() {
+  if (saving.value || requiresReview.value) return;
+  saving.value = true;
+  try {
+    const retrying = Boolean(pendingWrite.value);
+    const write = pendingWrite.value || await prepareWrite();
+    if (!write || sessionUser.value?.id !== props.userId) return;
+    const result = write.id
+      ? await receiptApi.update(write.id, write.payload)
+      : await receiptApi.create(write.payload);
+    if (sessionUser.value?.id !== props.userId) return;
+    if (result.error) {
+      if (result.status === 0 || result.status >= 500) {
+        pendingWrite.value = write;
+        error.value = '保存结果待确认。重试将使用同一份提交内容。';
+      } else {
+        pendingWrite.value = null;
+        requiresReview.value = (retrying && [404, 409].includes(result.status)) || Boolean(write.id && [404, 409].includes(result.status));
+        error.value = requiresReview.value ? '请到台账核对最新记录后再处理。' : result.error;
+      }
+      return;
+    }
+
+    pendingWrite.value = null;
+    error.value = '';
+    draftRestored.value = false;
+    if (props.record) emit('saved', result.data);
+    else {
+      Object.assign(form, entrySession.saved(write.payload));
+      toast.success('已保存');
+    }
+  } finally {
+    saving.value = false;
+  }
+}
+
+async function clearEntry() {
+  if (busy.value) return;
+  const confirmed = await dialog.confirm({ title: '确认清空当前填写内容吗？' }).then(() => true, () => false);
+  if (!confirmed || busy.value || sessionUser.value?.id !== props.userId) return;
+  Object.assign(form, entrySession.clear());
+  fieldError.value = null;
+  draftRestored.value = false;
+  error.value = '';
+}
+
+function viewLedger() {
+  emit('view-ledger', form);
+}
+
+function resumeAfterReview() {
+  requiresReview.value = false;
+  error.value = '';
+}
+</script>
+
+<template>
+  <view class="receipt-editor">
+    <wd-dialog :selector="dialogSelector" />
+    <wd-toast v-if="!record" selector="receipt-create-toast" />
+
+    <view class="entry-mode">
+      <wd-segmented custom-class="receipt-segmented" :options="granularities" :value="form.granularity" :disabled="busy" @change="changeGranularity($event.value)">
+        <template #label="{ option }">{{ option.payload }}</template>
+      </wd-segmented>
+    </view>
+    <view v-if="draftRestored" class="entry-draft">已恢复草稿</view>
+
+    <view class="panel entry-card">
+      <view class="entry-pickers receipt-control-grid">
+        <view class="entry-field" :class="{ 'has-error': fieldError?.key === 'period' }">
+          <text class="field-label">收款日期</text>
+          <receipt-period-picker :model-value="form.period" :precision="form.granularity" :today="today" :disabled="busy"
+            title="收款日期" @update:model-value="updateField('period', $event)" />
+          <text v-if="fieldError?.key === 'period'" class="entry-error error" role="alert">{{ fieldError.message }}</text>
+        </view>
+        <view class="entry-field">
+          <text class="field-label">收款渠道</text>
+          <receipt-select-picker v-model="form.channel" :options="channels" :disabled="busy" title="收款渠道" />
+        </view>
+      </view>
+
+      <view class="entry-field entry-amount" :class="{ 'has-error': fieldError?.key === 'amount' }">
+        <text class="field-label">收款金额</text>
+        <wd-input type="digit" :disabled="busy" :error="fieldError?.key === 'amount'" :model-value="form.amount ?? ''"
+          placeholder="0.00" custom-class="receipt-input" @update:model-value="updateField('amount', $event === '' ? null : $event)">
+          <template #prefix><text class="entry-currency">¥</text></template>
+        </wd-input>
+        <text v-if="fieldError?.key === 'amount'" class="entry-error error" role="alert">{{ fieldError.message }}</text>
+      </view>
+
+      <view class="entry-field" :class="{ 'has-error': fieldError?.key === 'people' }">
+        <text class="field-label">收款人数</text>
+        <wd-input type="number" :disabled="busy" :error="fieldError?.key === 'people'" :model-value="form.people ?? ''"
+          placeholder="0" custom-class="receipt-input" @update:model-value="updateField('people', $event === '' ? null : $event)">
+          <template #suffix><text class="entry-unit">人</text></template>
+        </wd-input>
+        <text v-if="fieldError?.key === 'people'" class="entry-error error" role="alert">{{ fieldError.message }}</text>
+      </view>
+
+      <view class="entry-field">
+        <text class="field-label">备注</text>
+        <wd-textarea v-model="form.remark" custom-class="receipt-input" :disabled="busy" :maxlength="200" auto-height
+          placeholder="可填写活动、退款、异常波动等说明" />
+      </view>
+    </view>
+
+    <view v-if="error" class="entry-alert error" role="alert">{{ error }}</view>
+    <view v-if="pendingWrite" class="entry-actions">
+      <wd-button type="info" variant="plain" custom-class="entry-secondary" :round="false" block :disabled="saving" @click="viewLedger">
+        查看台账
+      </wd-button>
+      <wd-button custom-class="entry-primary" :round="false" block :loading="saving" :disabled="saving" @click="submit">
+        重试保存
+      </wd-button>
+    </view>
+    <view v-else-if="requiresReview" class="entry-actions" :class="{ 'is-single': record }">
+      <wd-button v-if="!record" type="info" variant="plain" custom-class="entry-secondary" :round="false" block @click="resumeAfterReview">
+        返回修改
+      </wd-button>
+      <wd-button custom-class="entry-primary" :round="false" block @click="viewLedger">查看台账</wd-button>
+    </view>
+    <view v-else class="entry-actions" :class="{ 'is-single': record }">
+      <wd-button v-if="!record" type="info" variant="plain" custom-class="entry-secondary" :round="false" block :disabled="saving" @click="clearEntry">
+        清空
+      </wd-button>
+      <wd-button custom-class="entry-primary" :round="false" block :loading="saving" :disabled="saving" @click="submit">保存</wd-button>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+.receipt-editor {
+  .entry-mode { margin-bottom: var(--receipt-control-gap); }
+  .entry-draft {
+    margin: 0 0 14rpx 4rpx;
+    color: #0f625a;
+    font-size: 25rpx;
+  }
+  .entry-card {
+    display: flex;
+    flex-direction: column;
+    gap: 22rpx;
+  }
+  .entry-field { min-width: 0; }
+  .entry-amount {
+    :deep(.receipt-input) {
+      border-color: #c6dfd5;
+      --receipt-control-font-size: 18px;
+      --wot-input-bg: #eaf5f0;
+      --wot-input-inner-color: #0f625a;
+      --wot-input-inner-placeholder-color: #55736c;
+    }
+    :deep(.wd-input__inner) { font-weight: 700; font-variant-numeric: tabular-nums; }
+  }
+  .entry-currency { color: #0f625a; font-size: var(--receipt-control-font-size); font-weight: 600; }
+  .entry-unit { margin-left: 10rpx; color: #526473; font-size: var(--receipt-control-font-size); }
+  .entry-error { display: block; margin-top: 8rpx; font-size: 25rpx; line-height: 1.45; }
+
+  .entry-field.has-error :deep(.receipt-input),
+  .entry-field.has-error :deep(.picker-trigger) {
+    border-color: #c47585;
+    background: #fff3f5;
+  }
+
+  .entry-alert {
+    margin: 0 0 16rpx;
+    padding: 15rpx 20rpx;
+    border: 1rpx solid #eac4ce;
+    border-radius: 16rpx;
+    background: #fff3f5;
+    font-size: 26rpx;
+    line-height: 1.5;
+  }
+  .entry-actions {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 2.3fr);
+    gap: 16rpx;
+
+    &.is-single { grid-template-columns: minmax(0, 1fr); }
+
+    :deep(.entry-primary), :deep(.entry-secondary) {
+      width: 100%;
+      min-height: 48px;
+      padding: 0 16rpx;
+      border-radius: 16rpx;
+      font-size: 29rpx;
+      font-weight: 600;
+      --wot-button-radius-main: 16rpx;
+    }
+    :deep(.entry-primary) {
+      background-color: var(--wot-primary-6, #0f766e);
+      color: #fff;
+    }
+    :deep(.entry-primary.wd-button--active) { background-color: var(--wot-primary-7, #0f625a); }
+    :deep(.entry-secondary) {
+      --wot-button-info-plain-bg: #fffdf8;
+      --wot-button-info-color: #435b63;
+      --wot-button-info-plain-border: #ccd9d4;
+    }
+  }
+}
+</style>

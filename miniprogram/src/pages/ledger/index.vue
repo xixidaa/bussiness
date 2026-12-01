@@ -1,0 +1,333 @@
+<script setup>
+import { computed, nextTick, reactive, ref, shallowRef } from 'vue';
+import { onPullDownRefresh, onShow } from '@dcloudio/uni-app';
+import { useToast } from '@wot-ui/ui';
+import ReceiptPeriodPicker from '../../components/ReceiptPeriodPicker.vue';
+import ReceiptSelectPicker from '../../components/ReceiptSelectPicker.vue';
+import { filterLedgerRows, ledgerQuery, parseLedgerFilters } from '../../services/ledger.js';
+import { receiptApi, requireUser, sessionUser } from '../../services/merchant.js';
+import { channels, channelLabel, formatMoney, takeLedgerFilter, todayPeriod } from '../../services/period.js';
+
+const today = ref(todayPeriod());
+const granularities = [{ value: 'day', payload: '日记录' }, { value: 'month', payload: '月记录' }];
+const channelOptions = [{ value: 'all', label: '全部渠道' }, ...channels];
+const tagColors = {
+  wechat: { text: '#17623a', background: '#e2f2e8' },
+  alipay: { text: '#1c52ad', background: '#e8efff' },
+  cash: { text: '#87490e', background: '#fcefdc' },
+  other: { text: '#6433ae', background: '#f1eafe' }
+};
+const blankFilters = () => ({ dateMode: 'single', start: '', end: '', remark: '', min: '', max: '' });
+const toast = useToast('receipt-ledger-toast');
+const granularity = ref('day');
+const parentPeriod = ref(today.value.slice(0, 7));
+const channel = ref('all');
+const draft = reactive(blankFilters());
+const applied = shallowRef(blankFilters());
+const advancedOpen = ref(false);
+const filterError = ref('');
+const sourceRows = shallowRef(null);
+const sourceOwner = ref(null);
+const loading = ref(false);
+const error = ref('');
+const limit = ref(20);
+const filters = computed(() => parseLedgerFilters(applied.value));
+const query = computed(() => ledgerQuery({
+  granularity: granularity.value, parentPeriod: parentPeriod.value, channel: channel.value, ...filters.value
+}));
+const isDaily = computed(() => granularity.value === 'day');
+const dateModes = computed(() => [
+  { value: 'single', payload: isDaily.value ? '指定日期' : '指定月份' },
+  { value: 'range', payload: isDaily.value ? '日期区间' : '月份区间' }
+]);
+const dateScope = computed(() => {
+  const { start, end } = filters.value;
+  if (start && end) return start === end ? start : `${start} 至 ${end}`;
+  if (start) return `${start} 起`;
+  return end ? `截至 ${end}` : '';
+});
+const filterCount = computed(() => {
+  const { remark, min, max } = filters.value;
+  return [Boolean(dateScope.value), Boolean(remark), min !== null || max !== null].filter(Boolean).length;
+});
+const filtered = computed(() => sourceRows.value && sourceOwner.value === sessionUser.value?.id
+  ? filterLedgerRows(sourceRows.value, filters.value) : null);
+const visible = computed(() => filtered.value?.records.slice(0, limit.value));
+let sequence = 0;
+let activeQuery = '';
+
+async function load() {
+  const version = ++sequence;
+  const params = query.value;
+  const queryKey = JSON.stringify(params);
+  if (activeQuery !== queryKey) sourceRows.value = null;
+  activeQuery = queryKey;
+  loading.value = true;
+  error.value = '';
+  try {
+    const session = await requireUser();
+    if (version !== sequence) return;
+    if (!session.data) {
+      if (session.status !== 401) error.value = session.error;
+      return;
+    }
+
+    const result = await receiptApi.list(params);
+    if (version !== sequence || sessionUser.value?.id !== session.data.id) return;
+    if (result.error) error.value = result.error;
+    else {
+      sourceOwner.value = session.data.id;
+      sourceRows.value = result.data;
+      limit.value = 20;
+    }
+  } catch (failure) {
+    if (version !== sequence) return;
+    console.error('加载收款台账失败', failure);
+    error.value = '加载台账失败，请重试';
+  } finally {
+    if (version === sequence) loading.value = false;
+  }
+}
+
+function applyFilter() {
+  limit.value = 20;
+  if (activeQuery !== JSON.stringify(query.value) || (!loading.value && (!filtered.value || error.value))) load();
+}
+
+function changeGranularity(value) {
+  if (value === granularity.value) return;
+  const month = today.value.slice(5, 7);
+  parentPeriod.value = value === 'day' ? `${parentPeriod.value}-${month}` : parentPeriod.value.slice(0, 4);
+  granularity.value = value;
+  applied.value = { ...applied.value, start: '', end: '' };
+  Object.assign(draft, applied.value);
+  filterError.value = '';
+  applyFilter();
+}
+
+function changePeriod(value) {
+  parentPeriod.value = value;
+  applyFilter();
+}
+
+function changeChannel(value) {
+  channel.value = value;
+  applyFilter();
+}
+
+function toggleAdvanced() {
+  if (!advancedOpen.value) Object.assign(draft, applied.value);
+  filterError.value = '';
+  advancedOpen.value = !advancedOpen.value;
+}
+
+function applyAdvanced() {
+  const next = parseLedgerFilters(draft);
+  if (next.error) {
+    filterError.value = next.error;
+    return;
+  }
+  applied.value = { ...draft };
+  filterError.value = '';
+  advancedOpen.value = false;
+  applyFilter();
+}
+
+function resetAdvanced() {
+  applied.value = blankFilters();
+  Object.assign(draft, applied.value);
+  filterError.value = '';
+  advancedOpen.value = false;
+  applyFilter();
+}
+
+function edit({ id, granularity, period, channel }) {
+  uni.navigateTo({ url: `/pages/entry/edit?id=${encodeURIComponent(id)}&granularity=${granularity}&period=${period}&channel=${channel}` });
+}
+
+onShow(() => {
+  today.value = todayPeriod();
+  const filter = takeLedgerFilter();
+  if (filter) {
+    granularity.value = filter.granularity;
+    parentPeriod.value = filter.parentPeriod;
+    channel.value = filter.channel;
+    applied.value = blankFilters();
+    advancedOpen.value = false;
+    sourceRows.value = null;
+    if (filter.saved) nextTick(() => {
+      if (sessionUser.value) toast.success('已保存');
+    });
+  }
+  load();
+});
+onPullDownRefresh(async () => {
+  try { await load(); }
+  finally { uni.stopPullDownRefresh(); }
+});
+</script>
+
+<template>
+  <view class="screen ledger">
+    <wd-toast selector="receipt-ledger-toast" />
+    <wd-card custom-class="wot-panel">
+      <view class="filter-heading">
+        <wd-segmented custom-class="receipt-segmented" :options="granularities" :value="granularity" @change="changeGranularity($event.value)">
+          <template #label="{ option }">{{ option.payload }}</template>
+        </wd-segmented>
+        <wd-button custom-class="filter-toggle" :variant="advancedOpen || filterCount ? 'base' : 'soft'" :round="false" @click="toggleAdvanced">
+          {{ advancedOpen ? '收起筛选' : filterCount ? `筛选 ${filterCount}` : '筛选' }}
+        </wd-button>
+      </view>
+      <view class="filter-controls receipt-control-grid" :class="{ 'has-date-scope': dateScope }">
+        <receipt-period-picker v-if="!dateScope" :model-value="parentPeriod" :precision="isDaily ? 'month' : 'year'"
+          :today="today" :title="isDaily ? '选择月份' : '选择年份'" @update:model-value="changePeriod" />
+        <receipt-select-picker :model-value="channel" :options="channelOptions" title="收款渠道" @update:model-value="changeChannel" />
+      </view>
+      <text v-if="dateScope" class="date-scope">{{ dateScope }}</text>
+      <view v-if="advancedOpen" class="advanced-filters">
+        <wd-segmented custom-class="receipt-segmented" :options="dateModes" :value="draft.dateMode" @change="draft.dateMode = $event.value">
+          <template #label="{ option }">{{ option.payload }}</template>
+        </wd-segmented>
+        <view v-if="draft.dateMode === 'single'">
+          <receipt-period-picker v-model="draft.start" :precision="granularity" :today="today"
+            :title="isDaily ? '选择指定日期' : '选择指定月份'" />
+        </view>
+        <view v-else class="receipt-control-grid">
+          <view>
+            <text class="field-label">{{ isDaily ? '开始日期' : '开始月份' }}</text>
+            <receipt-period-picker v-model="draft.start" :precision="granularity" :today="today" title="选择起始时间" />
+          </view>
+          <view>
+            <text class="field-label">{{ isDaily ? '结束日期' : '结束月份' }}</text>
+            <receipt-period-picker v-model="draft.end" :precision="granularity" :today="today" title="选择结束时间" />
+          </view>
+        </view>
+        <view>
+          <text class="field-label">备注关键词</text>
+          <wd-input v-model="draft.remark" custom-class="receipt-input" placeholder="搜索备注" confirm-type="search"
+            :maxlength="200" @confirm="applyAdvanced" />
+        </view>
+        <view>
+          <text class="field-label">金额范围</text>
+          <view class="receipt-control-grid">
+            <wd-input v-model="draft.min" type="digit" custom-class="receipt-input" placeholder="最低金额" />
+            <wd-input v-model="draft.max" type="digit" custom-class="receipt-input" placeholder="最高金额" />
+          </view>
+        </view>
+        <text v-if="filterError" class="error">{{ filterError }}</text>
+        <view class="actions">
+          <wd-button variant="soft" :round="false" block @click="resetAdvanced">重置</wd-button>
+          <wd-button :round="false" block @click="applyAdvanced">应用筛选</wd-button>
+        </view>
+      </view>
+    </wd-card>
+    <wd-card v-if="error" custom-class="wot-panel">
+      <view class="error notice">{{ error }}</view>
+      <wd-button variant="soft" :round="false" block :disabled="loading" @click="load">重试</wd-button>
+    </wd-card>
+    <view v-if="loading" class="loading-notice muted notice">
+      <wd-loading size="16" /><text>正在加载台账…</text>
+    </view>
+    <template v-if="filtered && !error">
+      <view class="panel filter-totals">
+        <view class="record-heading">
+          <text class="record-label">筛选合计</text>
+          <text class="muted">{{ filtered.records.length }} 条记录</text>
+        </view>
+        <view class="filter-metrics">
+          <view><text class="muted">收款金额</text><text class="filter-metric amount">{{ formatMoney(filtered.amount) }}</text></view>
+          <view><text class="muted">录入人数</text><text class="filter-metric">{{ filtered.people }} 人</text></view>
+        </view>
+      </view>
+      <view v-if="!visible.length && !loading" class="panel muted">当前筛选范围暂无收款记录</view>
+      <view v-for="row in visible" :key="row.id" class="record">
+        <wd-card custom-class="wot-panel">
+          <view class="record-heading">
+            <view class="record-identity">
+              <text class="record-label">{{ row.period }}</text>
+              <wd-tag size="small" :round="false" :color="tagColors[row.channel].text"
+                :bg-color="tagColors[row.channel].background">{{ channelLabel[row.channel] }}</wd-tag>
+            </view>
+            <text class="amount">{{ formatMoney(row.amount) }}</text>
+          </view>
+          <view class="record-details">
+            <text class="muted">录入人数 {{ row.people }} 人</text>
+            <wd-button size="small" variant="soft" :round="false" @click="edit(row)">编辑</wd-button>
+          </view>
+          <view v-if="row.isOverridden" class="muted"><text>该月统计按日明细汇总</text></view>
+          <view v-if="row.remark" class="remark">{{ row.remark }}</view>
+        </wd-card>
+      </view>
+      <wd-button v-if="visible.length < filtered.records.length" variant="soft" :round="false" block @click="limit += 20">加载更多</wd-button>
+    </template>
+  </view>
+</template>
+
+<style scoped lang="scss">
+.ledger {
+  .filter-heading {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) max-content;
+    align-items: center;
+    gap: var(--receipt-control-gap);
+
+    :deep(.filter-toggle) {
+      width: calc(4em + 2 * var(--receipt-control-padding));
+      min-height: var(--receipt-control-height);
+      padding: 0 var(--receipt-control-padding);
+      font-size: var(--receipt-control-font-size);
+      --wot-button-radius-main: var(--receipt-control-radius);
+    }
+  }
+  .filter-controls {
+    margin-top: var(--receipt-control-gap);
+
+    &.has-date-scope { grid-template-columns: minmax(0, 1fr); }
+  }
+  .date-scope {
+    display: block;
+    margin-top: 12rpx;
+    color: #0f625a;
+    font-size: 25rpx;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+  }
+  .advanced-filters {
+    display: flex;
+    flex-direction: column;
+    gap: 16rpx;
+    margin-top: 20rpx;
+    padding-top: 20rpx;
+    border-top: 1rpx solid #dce5e2;
+  }
+  .filter-totals {
+    background: #e6f2ed;
+    border-color: #d4e7e0;
+    font-size: 25rpx;
+  }
+  .filter-metrics {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 12rpx;
+    margin-top: 14rpx;
+  }
+  .filter-metric {
+    display: block;
+    margin-top: 4rpx;
+    font-size: 33rpx;
+    font-weight: 700;
+    text-align: left;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  .record { margin-bottom: 20rpx; }
+  .record-heading, .record-details { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; }
+  .record-identity { display: flex; align-items: center; flex-wrap: wrap; gap: 8rpx 12rpx; }
+  .record-label { font-weight: 600; white-space: nowrap; }
+  .record-details { margin-top: 10rpx; }
+  .amount { font-weight: 700; color: #0f625a; }
+  .record-heading .amount { text-align: right; overflow-wrap: anywhere; }
+  .remark { margin-top: 12rpx; overflow-wrap: anywhere; }
+}
+</style>

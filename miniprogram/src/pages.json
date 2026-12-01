@@ -1,0 +1,45 @@
+{
+  "easycom": {
+    "autoscan": true,
+    "custom": {
+      "^wd-(.*)": "@wot-ui/ui/components/wd-$1/wd-$1.vue"
+    }
+  },
+  "pages": [
+    { "path": "pages/login/index", "style": { "navigationBarTitleText": "收款台账" } },
+    { "path": "pages/dashboard/index", "style": { "navigationBarTitleText": "经营看板", "enablePullDownRefresh": true } },
+    { "path": "pages/entry/index", "style": { "navigationBarTitleText": "新建收款" } },
+    { "path": "pages/ledger/index", "style": { "navigationBarTitleText": "收款台账", "enablePullDownRefresh": true } },
+    { "path": "pages/entry/edit", "style": { "navigationBarTitleText": "编辑收款" } }
+  ],
+  "globalStyle": {
+    "navigationBarBackgroundColor": "#10243a",
+    "navigationBarTextStyle": "white",
+    "backgroundColor": "#eef3f1"
+  },
+  "tabBar": {
+    "color": "#667789",
+    "selectedColor": "#0f766e",
+    "backgroundColor": "#fffdf8",
+    "list": [
+      {
+        "pagePath": "pages/dashboard/index",
+        "text": "看板",
+        "iconPath": "static/tabbar/dashboard.png",
+        "selectedIconPath": "static/tabbar/dashboard-selected.png"
+      },
+      {
+        "pagePath": "pages/entry/index",
+        "text": "录入",
+        "iconPath": "static/tabbar/entry.png",
+        "selectedIconPath": "static/tabbar/entry-selected.png"
+      },
+      {
+        "pagePath": "pages/ledger/index",
+        "text": "台账",
+        "iconPath": "static/tabbar/ledger.png",
+        "selectedIconPath": "static/tabbar/ledger-selected.png"
+      }
+    ]
+  }
+}

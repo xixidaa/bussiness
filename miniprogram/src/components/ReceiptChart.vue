@@ -1,0 +1,208 @@
+<script setup>
+import { getCurrentInstance, nextTick, onBeforeUnmount, onMounted, watch } from 'vue';
+
+const props = defineProps({
+  labels: { type: Array, default: () => [] },
+  series: { type: Array, default: () => [] },
+  slices: { type: Array, default: () => [] },
+  mode: { type: String, default: 'trend' },
+  bars: { type: Boolean, default: false },
+  area: { type: Boolean, default: true },
+  selectable: { type: Boolean, default: true },
+  selectedIndex: { type: Number, default: -1 }
+});
+const emit = defineEmits(['select']);
+const instance = getCurrentInstance().proxy;
+const padding = { left: 41, right: 9, top: 12, bottom: 26 };
+let frame;
+let disposed = false;
+
+function labelValue(value) {
+  if (value >= 100000000) return `${Number((value / 100000000).toPrecision(2))}亿`;
+  if (value >= 10000) return `${Number((value / 10000).toPrecision(2))}万`;
+  return String(Number(value.toFixed(2)));
+}
+
+function drawTrend({ ctx, width, height }) {
+  const count = props.labels.length;
+  if (!count) return;
+  const plotWidth = width - padding.left - padding.right;
+  const plotHeight = height - padding.top - padding.bottom;
+  const bottom = height - padding.bottom;
+  const values = props.series.flatMap(({ points }) => points.map(({ value }) => value));
+  const maximum = Math.max(3, ...values.filter(Number.isFinite));
+  const scale = 10 ** Math.floor(Math.log10(maximum / 3));
+  const step = [1, 2, 2.5, 5, 10].find((candidate) => candidate * scale >= maximum / 3) * scale;
+  const interval = plotWidth / count;
+  const x = (index) => padding.left + interval * (index + 0.5);
+  const y = (value) => bottom - value / (step * 3) * plotHeight;
+
+  ctx.font = '10px sans-serif';
+  ctx.lineWidth = 1;
+  ctx.fillStyle = '#667789';
+  ctx.strokeStyle = '#e3ebe8';
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  for (let index = 0; index <= 3; index++) {
+    const level = index * step;
+    const lineY = y(level);
+    ctx.beginPath();
+    ctx.moveTo(padding.left, lineY);
+    ctx.lineTo(width - padding.right, lineY);
+    ctx.stroke();
+    ctx.fillText(labelValue(level), padding.left - 6, lineY);
+  }
+
+  const indices = new Set(Array.from({ length: Math.min(5, count) }, (_, index) =>
+    count === 1 ? 0 : Math.round(index * (count - 1) / (Math.min(5, count) - 1))));
+  ctx.textAlign = 'center';
+  for (const index of indices) ctx.fillText(props.labels[index], x(index), bottom + 15);
+
+  if (props.selectedIndex >= 0 && props.selectedIndex < count) {
+    ctx.strokeStyle = '#a3b8b3';
+    ctx.setLineDash([3, 3]);
+    ctx.beginPath();
+    ctx.moveTo(x(props.selectedIndex), padding.top);
+    ctx.lineTo(x(props.selectedIndex), bottom);
+    ctx.stroke();
+    ctx.setLineDash([]);
+  }
+
+  props.series.forEach(({ points, color }, seriesIndex) => {
+    ctx.fillStyle = color;
+    ctx.strokeStyle = color;
+    if (props.bars) {
+      const barWidth = Math.min(30, interval * 0.68 / props.series.length);
+      const offset = (seriesIndex - (props.series.length - 1) / 2) * barWidth;
+      points.forEach((point, index) => {
+        if (!Number.isFinite(point.value)) return;
+        ctx.fillStyle = point.color ?? color;
+        const barTop = y(point.value);
+        ctx.fillRect(x(index) + offset - barWidth / 2, barTop, barWidth - 2, bottom - barTop);
+      });
+      return;
+    }
+
+    if (props.area && seriesIndex === 0 && points.every(({ value }) => Number.isFinite(value))) {
+      const fill = ctx.createLinearGradient(0, padding.top, 0, bottom);
+      fill.addColorStop(0, 'rgba(15,118,110,0.19)');
+      fill.addColorStop(1, 'rgba(15,118,110,0.02)');
+      ctx.fillStyle = fill;
+      ctx.beginPath();
+      ctx.moveTo(x(0), bottom);
+      points.forEach(({ value }, index) => ctx.lineTo(x(index), y(value)));
+      ctx.lineTo(x(count - 1), bottom);
+      ctx.closePath();
+      ctx.fill();
+    }
+
+    ctx.lineWidth = seriesIndex === 0 ? 2.5 : 1.7;
+    ctx.lineJoin = 'round';
+    ctx.beginPath();
+    points.forEach(({ value }, index) => {
+      if (!Number.isFinite(value)) return;
+      if (Number.isFinite(points[index - 1]?.value)) ctx.lineTo(x(index), y(value));
+      else ctx.moveTo(x(index), y(value));
+    });
+    ctx.stroke();
+
+    ctx.fillStyle = color;
+    points.forEach(({ value, hasData }, index) => {
+      if (!Number.isFinite(value) || (index !== props.selectedIndex && (count > 12 || !hasData))) return;
+      ctx.beginPath();
+      ctx.arc(x(index), y(value), index === props.selectedIndex ? 4 : 2.3, 0, Math.PI * 2);
+      ctx.fill();
+    });
+  });
+}
+
+function drawShare({ ctx, width, height }) {
+  const x = width / 2;
+  const y = height / 2;
+  const radius = Math.min(width, height) * 0.38;
+  const total = props.slices.reduce((sum, item) => sum + item.value, 0);
+  const turn = Math.PI * 2;
+  let angle = -Math.PI / 2;
+
+  ctx.lineWidth = Math.max(8, radius * 0.27);
+  ctx.strokeStyle = '#e3ebe8';
+  ctx.beginPath();
+  ctx.arc(x, y, radius, 0, turn);
+  ctx.stroke();
+
+  for (const item of props.slices) {
+    if (item.value <= 0) continue;
+    const end = angle + (item.value / total) * turn;
+    ctx.strokeStyle = item.color;
+    ctx.beginPath();
+    ctx.arc(x, y, radius, angle, end);
+    ctx.stroke();
+    angle = end;
+  }
+}
+
+function render() {
+  if (!frame) return;
+  frame.ctx.clearRect(0, 0, frame.width, frame.height);
+  if (props.mode === 'share') drawShare(frame);
+  else drawTrend(frame);
+}
+
+async function measure() {
+  await nextTick();
+  if (disposed) return;
+  uni.createSelectorQuery().in(instance).select('#receipt-plot').fields({ node: true, size: true }, (result) => {
+    if (disposed) return;
+    if (!result?.node || !result.width || !result.height) {
+      console.error('初始化看板图表失败', props.mode);
+      return;
+    }
+    const { node, width, height } = result;
+    const ratio = uni.getWindowInfo().pixelRatio;
+    node.width = Math.round(width * ratio);
+    node.height = Math.round(height * ratio);
+    const ctx = node.getContext('2d');
+    ctx.scale(ratio, ratio);
+    frame = { ctx, width, height };
+    render();
+  }).exec();
+}
+
+onMounted(() => {
+  measure();
+  uni.onWindowResize(measure);
+});
+
+onBeforeUnmount(() => {
+  disposed = true;
+  frame = null;
+  uni.offWindowResize(measure);
+});
+
+watch(() => [props.labels, props.series, props.slices, props.bars, props.area, props.selectedIndex], render);
+</script>
+
+<template>
+  <view class="receipt-chart" :class="{ 'receipt-chart--share': mode === 'share' }">
+    <canvas id="receipt-plot" type="2d" class="receipt-chart__canvas" />
+    <view v-if="mode === 'trend' && selectable" class="receipt-chart__targets">
+      <view v-for="(label, index) in labels" :key="index" class="receipt-chart__target" :aria-label="label" @tap="emit('select', index)" />
+    </view>
+  </view>
+</template>
+
+<style scoped>
+.receipt-chart { position: relative; height: 318rpx; }
+.receipt-chart--share { height: 202rpx; }
+.receipt-chart__canvas { display: block; width: 100%; height: 100%; }
+.receipt-chart__targets {
+  position: absolute;
+  z-index: 1;
+  top: 0;
+  right: 9px;
+  bottom: 0;
+  left: 41px;
+  display: flex;
+}
+.receipt-chart__target { flex: 1; }
+</style>

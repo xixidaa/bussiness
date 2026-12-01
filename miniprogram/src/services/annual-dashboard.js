@@ -1,0 +1,150 @@
+import {
+  dashboardChange, shiftDashboardPeriod, sumDashboardRows
+} from '../../../client/src/utils/dashboard.js';
+import { dateWindow, monthPeriod, periodStatus } from './dashboard-month.js';
+
+const yearColors = [
+  '#0f766e', '#2563eb', '#b45309', '#7c3aed', '#be3455', '#036678', '#4d7c0f', '#92400e'
+];
+const DAY_REQUEST_LIMIT = 4;
+const pad = (value) => String(value).padStart(2, '0');
+const previousYear = (year) => String(Number(year) - 1);
+
+export function yearColor(year) {
+  const offset = Number(year) - 2020;
+  return yearColors[offset] ?? `hsl(${(offset * 137.5) % 360}, 60%, 36%)`;
+}
+
+function yearSummary(year, months) {
+  return {
+    period: year,
+    summary: sumDashboardRows(months),
+    incompleteChannels: months[months.length - 1]?.incompleteChannels ?? []
+  };
+}
+
+export async function loadAnnualDashboard(selection, trendRequest) {
+  const years = [...new Set(selection.years)].sort();
+  const comparedYears = [...new Set(years.flatMap((year) => [year, previousYear(year)]))];
+  const currentYear = selection.today.slice(0, 4);
+  const includesCurrentYear = years.includes(currentYear);
+  const cutoff = includesCurrentYear ? selection.today.slice(5) : '12-31';
+  const [month, day] = cutoff.split('-').map(Number);
+  const yesterday = shiftDashboardPeriod(selection.today, -1, 'day');
+  const annualCutoff = includesCurrentYear && yesterday.slice(0, 4) === currentYear ? yesterday.slice(5) : null;
+  const annualPair = [currentYear, previousYear(currentYear)];
+  const [annualMonth, annualDay] = annualCutoff ? annualCutoff.split('-').map(Number) : [];
+  const annualWindows = annualCutoff ? annualPair.map((year) => dateWindow(year, annualMonth, annualDay)) : [];
+  const monthly = await trendRequest({ dimension: 'month' });
+  if (monthly.error) return monthly;
+
+  const monthlyByPeriod = new Map(monthly.data.map(({ period, summary }) => [period, summary]));
+  const windows = comparedYears.map((year) => dateWindow(year, month, day));
+  const parts = [...new Set([...windows, ...annualWindows]
+    .filter(({ period, needsDays }) => needsDays && monthlyByPeriod.has(period))
+    .map(({ period }) => period))];
+  const dailyByPeriod = new Map();
+  for (let offset = 0; offset < parts.length; offset += DAY_REQUEST_LIMIT) {
+    const batch = parts.slice(offset, offset + DAY_REQUEST_LIMIT);
+    const results = await Promise.all(batch.map((parentPeriod) => trendRequest({ dimension: 'day', parentPeriod })));
+    const failure = results.find((result) => result.error);
+    if (failure) return failure;
+    for (const [index, result] of results.entries()) dailyByPeriod.set(batch[index], result.data);
+  }
+
+  function monthsFor({ year, month, period, end, needsDays }) {
+    const cutoffDays = needsDays ? dailyByPeriod.get(period) : undefined;
+    return Array.from({ length: month }, (_, index) => {
+      const key = `${year}-${pad(index + 1)}`;
+      return monthPeriod(key, monthlyByPeriod.get(key), key === period ? cutoffDays : undefined, end);
+    });
+  }
+
+  const byYear = new Map(windows.map((window) => {
+    const { year } = window;
+    const months = monthsFor(window);
+    const annual = yearSummary(year, months);
+    const fullAnnual = cutoff === '12-31' ? annual : yearSummary(year, monthsFor(dateWindow(year, 12, 31)));
+    return [year, { months, annual, fullAnnual }];
+  }));
+  // 上年可能同时出现在历史全年柱和本年同期基期，分别保存两套结果。
+  const currentAnnualPair = annualPair.map((year, index) =>
+    yearSummary(year, annualWindows.length ? monthsFor(annualWindows[index]) : []));
+
+  return { data: { years, byYear, cutoff, currentYear, annualCutoff, currentAnnualPair } };
+}
+
+function comparePeriod(current, previous, key, metric) {
+  const status = periodStatus(current, key);
+  const previousStatus = periodStatus(previous, key);
+  const value = status === 'present' ? current.summary[key][metric] : null;
+  const yoy = status === 'present' && previousStatus === 'present'
+    ? dashboardChange(value, previous.summary[key][metric]).percent
+    : null;
+  return { period: current.period, status, previousStatus, hasData: status === 'present', value, yoy };
+}
+
+export function annualTrend({ years, byYear, currentYear, currentAnnualPair }, { metric, channel, yearView }) {
+  const key = channel === 'all' ? 'total' : channel;
+  if (yearView === 'annual') {
+    const points = years.map((year) => {
+      const [current, previous] = year === currentYear
+        ? currentAnnualPair
+        : [byYear.get(year).fullAnnual, byYear.get(previousYear(year)).fullAnnual];
+      return { ...comparePeriod(current, previous, key, metric), color: yearColor(year) };
+    });
+    return {
+      title: '各年汇总对比',
+      labels: years,
+      series: [{ key: 'annual', color: '#0f766e', points }],
+      bars: true
+    };
+  }
+
+  const series = years.map((year) => {
+    const { months } = byYear.get(year);
+    const previous = byYear.get(previousYear(year)).months;
+    return {
+      key: year,
+      label: `${year} 年`,
+      color: yearColor(year),
+      points: months.map((row, index) => comparePeriod(row, previous[index], key, metric))
+    };
+  });
+
+  const count = series[0].points.length;
+  const hasComparison = (index) => series.some(({ points }) => points[index].yoy !== null);
+  const hasRecords = (index) => series.some(({ points }) => points[index].status === 'present');
+  const indexes = Array.from({ length: count }, (_, index) => count - 1 - index);
+  const preferredIndex = indexes.find(hasComparison) ?? indexes.find(hasRecords) ?? (count - 1);
+  return {
+    title: '各年月对比',
+    labels: Array.from({ length: count }, (_, index) => `${index + 1}月`),
+    series,
+    preferredIndex,
+    bars: false
+  };
+}
+
+export function annualChannelAnalysis({ byYear }, year, channel, channels) {
+  const current = byYear.get(year).annual;
+  const previous = byYear.get(previousYear(year)).annual;
+  const key = channel === 'all' ? 'total' : channel;
+  const status = periodStatus(current, key);
+  const total = status === 'present' ? current.summary[key].amount : 0;
+  const rows = channels.filter((item) => channel === 'all' || item.value === channel).map((item) => {
+    const point = comparePeriod(current, previous, item.value, 'amount');
+    const value = current.summary[item.value].amount;
+    return {
+      key: item.value,
+      label: item.label,
+      color: item.color,
+      value,
+      percent: total ? Number((value / total * 100).toFixed(1)) : null,
+      yoy: point.yoy,
+      status: point.status,
+      previousStatus: point.previousStatus
+    };
+  });
+  return { total, status, rows };
+}
