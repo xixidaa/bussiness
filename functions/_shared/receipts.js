@@ -33,7 +33,7 @@ const INDEX_SQL = [
   'CREATE INDEX IF NOT EXISTS idx_receipts_channel_period ON receipts (channel, period)'
 ];
 
-const databaseInitializations = new WeakMap();
+const initializedDatabases = new WeakSet();
 
 function json(data = null, message = 'success', code = 0, status = 200) {
   return Response.json({ code, message, data }, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -55,8 +55,9 @@ export async function withErrorHandling(task) {
   try {
     return await task();
   } catch (error) {
-    if (String(error.message).includes('CHECK constraint failed')) return fail(409, '台账已变化，本批次未写入，请重新核对后再确认');
-    return fail(500, error?.message || 'Internal server error');
+    if (String(error?.message).includes('CHECK constraint failed')) return fail(409, '台账已变化，本批次未写入，请重新核对后再确认');
+    console.error('台账接口处理失败', error);
+    return fail(500, '台账服务暂时不可用，请稍后重试');
   }
 }
 
@@ -416,52 +417,55 @@ async function migrateUsersTable(db) {
   const columns = await tableColumns(db, 'users');
   if (columns.length === 0) return;
 
-  if (!columns.includes('passwordHash')) {
-    await db.prepare('ALTER TABLE users ADD COLUMN passwordHash TEXT NOT NULL DEFAULT ""').run();
-  }
-  if (!columns.includes('passwordSalt')) {
-    await db.prepare('ALTER TABLE users ADD COLUMN passwordSalt TEXT NOT NULL DEFAULT ""').run();
+  for (const column of ['passwordHash', 'passwordSalt']) {
+    if (columns.includes(column)) continue;
+    try {
+      await db.prepare(`ALTER TABLE users ADD COLUMN ${column} TEXT NOT NULL DEFAULT ""`).run();
+    } catch (error) {
+      // 并发初始化可能已经补齐该列。
+      if (!(await tableColumns(db, 'users')).includes(column)) throw error;
+    }
   }
 }
 
+async function hasCurrentReceiptsSchema(db, columns) {
+  return ['userId', 'entryMode', 'remark', 'attachmentStatus'].every((column) => columns.includes(column))
+    && await hasUserScopedUniqueIndex(db);
+}
+
 async function migrateReceiptsTable(db) {
+  const definitionQuery = "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'receipts'";
+  const { results } = await db.prepare(definitionQuery).run();
   const columns = await tableColumns(db, 'receipts');
-  if (columns.length === 0) return;
+  if (!results.length || await hasCurrentReceiptsSchema(db, columns)) return;
 
-  const needsUserColumn = !columns.includes('userId');
-  const needsEntryModeColumn = !columns.includes('entryMode');
-  const needsRemarkColumn = !columns.includes('remark');
-  const needsAttachmentColumn = !columns.includes('attachmentStatus');
-  const needsScopedUniqueIndex = !(await hasUserScopedUniqueIndex(db));
-  if (
-    !needsUserColumn &&
-    !needsEntryModeColumn &&
-    !needsRemarkColumn &&
-    !needsAttachmentColumn &&
-    !needsScopedUniqueIndex
-  ) {
-    return;
+  const userIdExpression = columns.includes('userId') ? `COALESCE(NULLIF(userId, ''), '${DEFAULT_USER.id}')` : `'${DEFAULT_USER.id}'`;
+  const entryModeExpression = columns.includes('entryMode') ? "COALESCE(NULLIF(entryMode, ''), 'manual')" : "'manual'";
+  const remarkExpression = columns.includes('remark') ? "COALESCE(remark, '')" : "''";
+  const attachmentExpression = columns.includes('attachmentStatus') ? "COALESCE(NULLIF(attachmentStatus, ''), 'none')" : "'none'";
+
+  const guardId = crypto.randomUUID();
+  // 表结构校验与旧数据搬迁在同一事务内，避免并发初始化按过期结构重建台账。
+  try {
+    await db.batch([
+      db.prepare(`INSERT INTO receipt_write_guards (id, valid) VALUES (?, CASE WHEN (${definitionQuery}) = ? THEN 1 ELSE 0 END)`)
+        .bind(guardId, results[0].sql),
+      db.prepare('DROP TABLE IF EXISTS receipts_migrating'),
+      db.prepare(TABLE_SQL[1].replace('CREATE TABLE IF NOT EXISTS receipts', 'CREATE TABLE receipts_migrating')),
+      db.prepare(
+        `INSERT OR IGNORE INTO receipts_migrating
+          (id, userId, channel, granularity, period, date, amount, people, entryMode, remark, attachmentStatus, createdAt, updatedAt)
+         SELECT id, ${userIdExpression}, channel, granularity, period, date, amount, people, ${entryModeExpression}, ${remarkExpression}, ${attachmentExpression}, createdAt, updatedAt
+         FROM receipts`
+      ),
+      db.prepare('DROP TABLE receipts'),
+      db.prepare('ALTER TABLE receipts_migrating RENAME TO receipts'),
+      db.prepare('DELETE FROM receipt_write_guards WHERE id = ?').bind(guardId)
+    ]);
+  } catch (error) {
+    if (!String(error?.message).includes('CHECK constraint failed')
+      || !(await hasCurrentReceiptsSchema(db, await tableColumns(db, 'receipts')))) throw error;
   }
-
-  await db.prepare('DROP TABLE IF EXISTS receipts_migrating').run();
-  await db.prepare(TABLE_SQL[1].replace('CREATE TABLE IF NOT EXISTS receipts', 'CREATE TABLE receipts_migrating')).run();
-
-  const userIdExpression = needsUserColumn ? `'${DEFAULT_USER.id}'` : `COALESCE(NULLIF(userId, ''), '${DEFAULT_USER.id}')`;
-  const entryModeExpression = needsEntryModeColumn ? "'manual'" : "COALESCE(NULLIF(entryMode, ''), 'manual')";
-  const remarkExpression = needsRemarkColumn ? "''" : "COALESCE(remark, '')";
-  const attachmentExpression = needsAttachmentColumn ? "'none'" : "COALESCE(NULLIF(attachmentStatus, ''), 'none')";
-
-  await db
-    .prepare(
-      `INSERT OR IGNORE INTO receipts_migrating
-        (id, userId, channel, granularity, period, date, amount, people, entryMode, remark, attachmentStatus, createdAt, updatedAt)
-       SELECT id, ${userIdExpression}, channel, granularity, period, date, amount, people, ${entryModeExpression}, ${remarkExpression}, ${attachmentExpression}, createdAt, updatedAt
-       FROM receipts`
-    )
-    .run();
-
-  await db.prepare('DROP TABLE receipts').run();
-  await db.prepare('ALTER TABLE receipts_migrating RENAME TO receipts').run();
 }
 
 async function ensureDefaultUser(db, initialPassword) {
@@ -478,19 +482,18 @@ async function ensureDefaultUser(db, initialPassword) {
 }
 
 export async function ensureDatabase(db, initialPassword) {
-  if (!databaseInitializations.has(db)) {
-    databaseInitializations.set(db, (async () => {
-      await ensureSchema(db, initialPassword);
-      await ensureSessions(db);
-      await db.prepare('CREATE TABLE IF NOT EXISTS receipt_revision (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL)').run();
-      await db.prepare('INSERT OR IGNORE INTO receipt_revision (id, revision) VALUES (1, 0)').run();
-      await db.prepare('CREATE TABLE IF NOT EXISTS receipt_write_guards (id TEXT PRIMARY KEY, valid INTEGER NOT NULL CHECK (valid = 1))').run();
-      for (const operation of ['INSERT', 'UPDATE', 'DELETE']) {
-        await db.prepare(`CREATE TRIGGER IF NOT EXISTS receipt_revision_${operation.toLowerCase()} AFTER ${operation} ON receipts BEGIN UPDATE receipt_revision SET revision = revision + 1 WHERE id = 1; END`).run();
-      }
-    })());
+  if (initializedDatabases.has(db)) return;
+
+  // D1 操作留在发起它的请求中，跨请求只记录已经完成的初始化。
+  await db.prepare('CREATE TABLE IF NOT EXISTS receipt_write_guards (id TEXT PRIMARY KEY, valid INTEGER NOT NULL CHECK (valid = 1))').run();
+  await ensureSchema(db, initialPassword);
+  await ensureSessions(db);
+  await db.prepare('CREATE TABLE IF NOT EXISTS receipt_revision (id INTEGER PRIMARY KEY CHECK (id = 1), revision INTEGER NOT NULL)').run();
+  await db.prepare('INSERT OR IGNORE INTO receipt_revision (id, revision) VALUES (1, 0)').run();
+  for (const operation of ['INSERT', 'UPDATE', 'DELETE']) {
+    await db.prepare(`CREATE TRIGGER IF NOT EXISTS receipt_revision_${operation.toLowerCase()} AFTER ${operation} ON receipts BEGIN UPDATE receipt_revision SET revision = revision + 1 WHERE id = 1; END`).run();
   }
-  await databaseInitializations.get(db);
+  initializedDatabases.add(db);
 }
 
 async function receiptRevision(db) {

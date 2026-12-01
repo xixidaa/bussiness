@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { DatabaseSync } from 'node:sqlite';
 import { appendToReceipt, applyImportPlan, buildImportPlan, importPreviewToken } from '../shared/import-reconciliation.js';
 import { ensureDatabase, handleCreate, handleImport, handleList, handleSummary, handleTrend, handleUpdate, handleUsersCreate, handleUsersLogin, handleUsersLogout, handleUsersMe, withErrorHandling } from '../functions/_shared/receipts.js';
+import { onRequestGet as getTrendPage } from '../functions/api/receipts/trend.js';
 
 // 真正的隔离 SQLite 事务适配器；不连接已有 MongoDB 或 D1 数据。
 class D1TestDatabase {
@@ -84,6 +85,104 @@ test('预览token绑定用户、导入内容、现有金额和新增台账', asy
   assert.notEqual(token, await importPreviewToken('other', [row()], [existing()]));
   assert.notEqual(token, await importPreviewToken('admin', [row()], [existing(row(undefined, 150))]));
   assert.notEqual(token, await importPreviewToken('admin', [row()], [existing(), { ...existing(row('2026-09-21')), id: 'later' }]));
+});
+
+test('D1 并发趋势请求各自初始化，首个请求中断后其他请求仍能读台账', async (t) => {
+  const db = await setup(t);
+  insert(db, existing());
+  const binding = Object.create(db);
+  const release = Promise.withResolvers();
+  let initializationCalls = 0;
+  const diagnostic = t.mock.method(console, 'error', () => {});
+  binding.run = (statement) => {
+    if (statement.sql.startsWith('CREATE TABLE IF NOT EXISTS') && ++initializationCalls === 1) {
+      return release.promise.then(() => { throw new Error('模拟发起初始化的请求已结束'); });
+    }
+    return db.run(statement);
+  };
+
+  const getTrend = (dimension) => getTrendPage({
+    env: { DB: binding, INITIAL_ADMIN_PASSWORD: adminPassword },
+    request: request(undefined, db.adminToken, `/api/receipts/trend?dimension=${dimension}`)
+  });
+  const first = getTrend('month');
+  const second = getTrend('day');
+  try {
+    assert.equal(initializationCalls, 2);
+    const result = await (await second).json();
+    assert.equal(result.code, 0);
+    assert.equal(result.data[0].summary.total.amount, 100);
+  } finally {
+    release.resolve();
+    await Promise.all([first, second]);
+  }
+  const failure = await (await first).json();
+  assert.equal(failure.code, 500);
+  assert.equal(failure.message, '台账服务暂时不可用，请稍后重试');
+  assert.equal(diagnostic.mock.calls.length, 1);
+  const completedCalls = initializationCalls;
+  assert.equal((await getTrend('month')).status, 200);
+  assert.equal(initializationCalls, completedCalls);
+});
+
+function setupLegacyReceipts(t) {
+  const db = new D1TestDatabase();
+  t.after(() => db.close());
+  db.sqlite.exec(`
+    CREATE TABLE receipts (
+      id TEXT PRIMARY KEY, channel TEXT NOT NULL, granularity TEXT NOT NULL,
+      period TEXT NOT NULL, date TEXT NOT NULL, amount REAL NOT NULL, people INTEGER NOT NULL,
+      createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, UNIQUE(channel, granularity, period)
+    );
+    INSERT INTO receipts VALUES (
+      'legacy', 'wechat', 'day', '2026-09-20', '2026-09-20', 100, 2,
+      '2026-09-20T01:00:00.000Z', '2026-09-20T01:00:00.000Z'
+    );
+  `);
+  return db;
+}
+
+test('D1 并发迁移旧表时按实际表结构校验，保留已完成迁移后的新记录和归属', { timeout: 5000 }, async (t) => {
+  const db = setupLegacyReceipts(t);
+  const entered = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  const runBatch = db.batch.bind(db);
+  let migrations = 0;
+  db.batch = async (statements) => {
+    if (statements.some(({ sql }) => sql === 'DROP TABLE receipts') && ++migrations === 1) {
+      entered.resolve();
+      await release.promise;
+    }
+    return runBatch(statements);
+  };
+
+  const first = ensureDatabase(db);
+  try {
+    await entered.promise;
+    await ensureDatabase(db);
+    insert(db, { ...existing(), id: 'new-user-row', userId: 'another-user', remark: '迁移后的有效备注' });
+  } finally {
+    release.resolve();
+    await first;
+  }
+  assert.equal(migrations, 2);
+  assert.deepEqual(db.receipts().map(({ id, userId, remark }) => [id, userId, remark]), [
+    ['legacy', 'admin', ''], ['new-user-row', 'another-user', '迁移后的有效备注']
+  ]);
+  assert.equal(db.sqlite.prepare('SELECT revision FROM receipt_revision WHERE id = 1').get().revision, 1);
+});
+
+test('D1 旧表迁移中途失败时保留原始记录，同一绑定后续可以重试', async (t) => {
+  const db = setupLegacyReceipts(t);
+  db.failAt = 5;
+  await assert.rejects(ensureDatabase(db), /模拟批次中途写入失败/);
+  assert.equal(db.receipts()[0].id, 'legacy');
+  assert.equal(db.receipts()[0].amount, 100);
+  assert.equal(db.receipts()[0].userId, undefined);
+  db.failAt = -1;
+  await ensureDatabase(db);
+  assert.equal(db.receipts()[0].userId, 'admin');
+  assert.equal(db.receipts()[0].amount, 100);
 });
 
 test('D1空库不灌入演示记录，初始化保留既有管理员密码且默认密码不绕过校验', async (t) => {
