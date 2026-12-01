@@ -44,6 +44,21 @@ input {
   font: inherit;
 }
 
+.session-loading {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 100vh;
+  min-height: 100dvh;
+  color: var(--muted);
+  font-size: 14px;
+}
+
+.session-loading .el-icon {
+  color: var(--green);
+}
+
 .login-shell {
   min-height: 100vh;
   display: grid;

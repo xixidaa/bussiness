@@ -1,5 +1,10 @@
 <template>
-  <div v-if="!isLoggedIn" class="login-shell">
+  <div v-if="sessionState === 'restoring'" class="session-loading" role="status">
+    <el-icon class="is-loading" :size="18" aria-hidden="true"><Loading /></el-icon>
+    <span>正在恢复登录状态…</span>
+  </div>
+
+  <div v-else-if="!isLoggedIn" class="login-shell">
     <section class="login-backdrop" aria-label="产品概览">
       <div class="brand-block login-hero-brand">
         <span class="brand-mark">收</span>
@@ -968,6 +973,7 @@ import {
   Download,
   Edit,
   Files,
+  Loading,
   MoreFilled,
   Plus,
   Refresh,
@@ -1054,7 +1060,8 @@ const authModeOptions = [
 
 const activeView = ref('dashboard');
 const savedUserId = localStorage.getItem(USER_STORAGE_KEY) || '';
-const isLoggedIn = ref(false);
+const sessionState = ref(hasSessionToken() ? 'restoring' : 'signed-out');
+const isLoggedIn = computed(() => sessionState.value === 'signed-in');
 const currentUserId = ref('');
 const currentUserRole = ref('');
 const users = ref([]);
@@ -1763,7 +1770,6 @@ async function activateUser(user) {
   currentUserId.value = user.id;
   currentUserRole.value = user.role;
   users.value = [user];
-  isLoggedIn.value = true;
   analyticsInitialLoad.value = true;
   recordsInitialLoad.value = true;
   analyticsFallbackNotice.value = '';
@@ -1774,6 +1780,7 @@ async function activateUser(user) {
     localStorage.removeItem(USER_STORAGE_KEY);
   }
   if (adminViews.includes(activeView.value) && user.role !== 'admin') switchView('dashboard');
+  sessionState.value = 'signed-in';
   await Promise.all([loadUsers(), refreshAll()]);
 }
 
@@ -1844,7 +1851,7 @@ function clearSession() {
   ++recordsRequestSequence;
   currentUserRole.value = '';
   users.value = [];
-  isLoggedIn.value = false;
+  sessionState.value = 'signed-out';
   currentUserId.value = '';
   authMode.value = 'login';
   authForm.password = '';
@@ -2571,19 +2578,21 @@ onMounted(async () => {
     clearSession();
     ElMessage.warning('登录已过期，请重新登录');
   });
-  if (hasSessionToken()) {
+  window.addEventListener('resize', resizeCharts);
+  window.addEventListener('scroll', hideChartTooltips, { capture: true, passive: true });
+
+  if (sessionState.value === 'restoring') {
     loginLoading.value = true;
     try {
       await activateUser(await userApi.me());
     } catch (error) {
       console.error('恢复会话失败', error);
-      ElMessage.error(error.message || '恢复会话失败');
+      if (sessionState.value !== 'signed-out') ElMessage.error(error.message || '恢复会话失败');
     } finally {
+      if (sessionState.value === 'restoring') sessionState.value = 'signed-out';
       loginLoading.value = false;
     }
   }
-  window.addEventListener('resize', resizeCharts);
-  window.addEventListener('scroll', hideChartTooltips, { capture: true, passive: true });
 });
 
 onBeforeUnmount(() => {
