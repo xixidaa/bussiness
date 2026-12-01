@@ -15,6 +15,7 @@ export function createUserApi(request) {
   return {
     list: () => request('GET', '/users'),
     me: () => request('GET', '/users/me'),
+    updateStoreName: (storeName) => request('PATCH', '/users/me', { storeName }),
     login: (data) => request('POST', '/users/login', data),
     logout: () => request('POST', '/users/logout'),
     create: (data) => request('POST', '/users', data)

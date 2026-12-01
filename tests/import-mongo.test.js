@@ -91,6 +91,25 @@ test('Mongo隔离验证整批校验、失败补偿、读取隔离和序列锁', 
   const { data: session } = await adminLogin.json();
   assert.equal(session.name, 'admin');
   assert.equal((await login('管理员')).status, 401);
+  const profileUrl = `${origin}/users/me`;
+  const updateStore = (storeName, token) => fetch(profileUrl, {
+    method: 'PATCH',
+    headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+    body: JSON.stringify({ storeName })
+  });
+  const me = async () => (await (await fetch(profileUrl, {
+    headers: { authorization: `Bearer ${session.token}` }
+  })).json()).data;
+  assert.equal((await updateStore('海边门店')).status, 401);
+  assert.equal((await updateStore('  海边门店  ', session.token)).status, 200);
+  const profile = await me();
+  assert.equal(profile.id, session.id);
+  assert.equal(profile.name, 'admin');
+  assert.equal(profile.storeName, '海边门店');
+  assert.equal(Object.hasOwn(profile, 'passwordHash'), false);
+  assert.equal((await (await login('admin')).json()).data.storeName, '海边门店');
+  assert.equal((await updateStore('', session.token)).status, 200);
+  assert.equal((await me()).storeName, '');
   const post = async (body) => (await fetch(`${origin}/receipts`, {
     method: 'POST', headers: { 'content-type': 'application/json', authorization: `Bearer ${session.token}` },
     body: JSON.stringify(body)

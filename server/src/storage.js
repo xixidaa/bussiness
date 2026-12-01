@@ -47,6 +47,7 @@ const userSchema = new mongoose.Schema(
     id: { type: String, required: true, unique: true },
     name: { type: String, required: true },
     role: { type: String, required: true, default: 'user' },
+    storeName: { type: String, default: '' },
     passwordHash: { type: String, default: '' },
     passwordSalt: { type: String, default: '' },
     createdAt: { type: String, required: true },
@@ -60,6 +61,7 @@ const userSchema = new mongoose.Schema(
 
 const Receipt = mongoose.models.Receipt || mongoose.model('Receipt', receiptSchema);
 const User = mongoose.models.User || mongoose.model('User', userSchema);
+const PUBLIC_USER_PROJECTION = '-_id -passwordHash -passwordSalt';
 const sessionSchema = new mongoose.Schema({
   tokenHash: { type: String, required: true, unique: true },
   userId: { type: String, required: true },
@@ -206,6 +208,14 @@ export async function createUser(user) {
   return user;
 }
 
+export function updateUserStoreName(userId, storeName) {
+  return User.findOneAndUpdate(
+    { id: userId },
+    { $set: { storeName, updatedAt: new Date().toISOString() } },
+    { new: true }
+  ).select(PUBLIC_USER_PROJECTION).lean();
+}
+
 export async function createSession(session) {
   await UserSession.create(session);
 }
@@ -213,7 +223,7 @@ export async function createSession(session) {
 export async function findSessionUser(tokenHash) {
   const session = await UserSession.findOne({ tokenHash, expiresAt: { $gt: new Date() } }).lean();
   if (!session) return null;
-  return User.findOne({ id: session.userId }, '-_id -passwordHash -passwordSalt').lean();
+  return User.findOne({ id: session.userId }, PUBLIC_USER_PROJECTION).lean();
 }
 
 export async function deleteSession(tokenHash) {

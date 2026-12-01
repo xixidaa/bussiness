@@ -1,8 +1,14 @@
 import express from 'express';
 import { nanoid } from 'nanoid';
 import { createHash, randomBytes } from 'crypto';
-import { DEFAULT_ADMIN, findUserByAccount, isReservedAdminAccount } from '../../../shared/user-account.js';
-import { createUser, readUsers, readUsersWithSecrets } from '../storage.js';
+import {
+  DEFAULT_ADMIN,
+  findUserByAccount,
+  isReservedAdminAccount,
+  MAX_STORE_NAME_LENGTH,
+  normalizeStoreName
+} from '../../../shared/user-account.js';
+import { createUser, readUsers, readUsersWithSecrets, updateUserStoreName } from '../storage.js';
 
 import { issueSession, requireSession, revokeSession } from '../sessions.js';
 
@@ -68,6 +74,19 @@ router.post('/login', async (req, res, next) => {
 
 router.get('/me', requireSession, (req, res) => ok(res, req.authUser));
 
+router.patch('/me', requireSession, async (req, res, next) => {
+  try {
+    const storeName = normalizeStoreName(req.body?.storeName);
+    if (storeName === null) return fail(res, 400, `请输入最多 ${MAX_STORE_NAME_LENGTH} 字的单行商店名称`);
+
+    const user = await updateUserStoreName(req.authUser.id, storeName);
+    if (!user) return fail(res, 401, '请先登录');
+    ok(res, user, '商店名称已保存');
+  } catch (error) {
+    next(error);
+  }
+});
+
 router.post('/logout', async (req, res, next) => {
   try {
     await revokeSession(req);
@@ -95,6 +114,7 @@ router.post('/', async (req, res, next) => {
       id,
       name,
       role: 'user',
+      storeName: '',
       ...hashPassword(password),
       createdAt: now,
       updatedAt: now

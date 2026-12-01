@@ -1,6 +1,12 @@
 import { appendToReceipt, applyImportPlan, buildImportPlan, importPreviewToken, nextReceiptUpdatedAt } from '../../shared/import-reconciliation.js';
 
-import { DEFAULT_ADMIN as DEFAULT_USER, findUserByAccount, isReservedAdminAccount } from '../../shared/user-account.js';
+import {
+  DEFAULT_ADMIN as DEFAULT_USER,
+  findUserByAccount,
+  isReservedAdminAccount,
+  MAX_STORE_NAME_LENGTH,
+  normalizeStoreName
+} from '../../shared/user-account.js';
 import { ensureSessions, findSessionUser, issueSession, revokeSession } from './sessions.js';
 
 const DEFAULT_PASSWORD = 'admin123';
@@ -17,7 +23,7 @@ const PERIOD_PATTERNS = {
 };
 
 const TABLE_SQL = [
-  'CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, passwordHash TEXT NOT NULL DEFAULT "", passwordSalt TEXT NOT NULL DEFAULT "", createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL)',
+  'CREATE TABLE IF NOT EXISTS users (id TEXT PRIMARY KEY, name TEXT NOT NULL, role TEXT NOT NULL, storeName TEXT NOT NULL DEFAULT "", passwordHash TEXT NOT NULL DEFAULT "", passwordSalt TEXT NOT NULL DEFAULT "", createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL)',
   'CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, userId TEXT NOT NULL DEFAULT "admin", channel TEXT NOT NULL, granularity TEXT NOT NULL, period TEXT NOT NULL, date TEXT NOT NULL, amount REAL NOT NULL, people INTEGER NOT NULL, entryMode TEXT NOT NULL DEFAULT "manual", remark TEXT NOT NULL DEFAULT "", attachmentStatus TEXT NOT NULL DEFAULT "none", createdAt TEXT NOT NULL, updatedAt TEXT NOT NULL, UNIQUE(userId, channel, granularity, period))'
 ];
 
@@ -412,7 +418,7 @@ async function migrateUsersTable(db) {
   const columns = await tableColumns(db, 'users');
   if (columns.length === 0) return;
 
-  for (const column of ['passwordHash', 'passwordSalt']) {
+  for (const column of ['passwordHash', 'passwordSalt', 'storeName']) {
     if (columns.includes(column)) continue;
     try {
       await db.prepare(`ALTER TABLE users ADD COLUMN ${column} TEXT NOT NULL DEFAULT ""`).run();
@@ -589,6 +595,22 @@ export async function handleUsersMe(db, request) {
   return user ? json(user) : fail(401, '请先登录');
 }
 
+export async function handleUsersUpdateStoreName(db, request) {
+  const user = await findSessionUser(db, request);
+  if (!user) return fail(401, '请先登录');
+
+  const body = await request.json().catch(() => null);
+  const storeName = normalizeStoreName(body?.storeName);
+  if (storeName === null) return fail(400, `请输入最多 ${MAX_STORE_NAME_LENGTH} 字的单行商店名称`);
+
+  const updatedAt = new Date().toISOString();
+  const result = await db.prepare('UPDATE users SET storeName = ?, updatedAt = ? WHERE id = ?')
+    .bind(storeName, updatedAt, user.id)
+    .run();
+  if (result.meta?.changes === 0) return fail(401, '请先登录');
+  return json({ ...user, storeName, updatedAt }, '商店名称已保存');
+}
+
 export async function handleUsersLogout(db, request) {
   await revokeSession(db, request);
   return json();
@@ -636,7 +658,7 @@ export async function handleUsersCreate(db, request) {
 
   if (result.meta?.changes === 0) return fail(409, '用户已存在');
 
-  return json({ id, name, role: 'user', createdAt: now, updatedAt: now }, '新增成功');
+  return json({ id, name, role: 'user', storeName: '', createdAt: now, updatedAt: now }, '新增成功');
 }
 
 export async function handleList(db, request) {

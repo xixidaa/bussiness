@@ -18,7 +18,7 @@ export async function findSessionUser(db, request) {
   const token = readBearerToken(request.headers.get('authorization'));
   if (!token) return null;
   const { results } = await db.prepare(
-    'SELECT users.id, users.name, users.role, users.createdAt, users.updatedAt FROM user_sessions JOIN users ON users.id = user_sessions.userId WHERE tokenHash = ? AND expiresAt > ?'
+    'SELECT users.id, users.name, users.role, users.storeName, users.createdAt, users.updatedAt FROM user_sessions JOIN users ON users.id = user_sessions.userId WHERE tokenHash = ? AND expiresAt > ?'
   ).bind(await sessionTokenHash(token), Date.now()).run();
   return results[0] || null;
 }

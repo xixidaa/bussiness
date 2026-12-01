@@ -5,6 +5,8 @@ import { DatabaseSync } from 'node:sqlite';
 import { appendToReceipt, applyImportPlan, buildImportPlan, importPreviewToken } from '../shared/import-reconciliation.js';
 import { ensureDatabase, handleCreate, handleImport, handleList, handleSummary, handleTrend, handleUpdate, handleUsersCreate, handleUsersLogin, handleUsersLogout, handleUsersMe, withErrorHandling } from '../functions/_shared/receipts.js';
 import { onRequestGet as getTrendPage } from '../functions/api/receipts/trend.js';
+import { onRequestGet as getProfilePage, onRequestPatch as updateProfilePage } from '../functions/api/users/me.js';
+import { MAX_STORE_NAME_LENGTH } from '../shared/user-account.js';
 
 // 真正的隔离 SQLite 事务适配器；不连接已有 MongoDB 或 D1 数据。
 class D1TestDatabase {
@@ -382,6 +384,49 @@ test('D1 会话强制账号隔离，支持注销、过期和管理员初始化',
   assert.equal((await list(token)).status, 401);
   db.sqlite.prepare('UPDATE user_sessions SET expiresAt = 0').run();
   assert.equal((await list(db.adminToken)).status, 401);
+});
+
+test('D1 兼容旧用户表，商店名称仅保存在当前账号资料中', async (t) => {
+  const db = await setup(t);
+  insert(db, existing(row()));
+  const receiptsBefore = db.receipts();
+  const account = { id: 'staff-1', name: '业务员', password: 'Isolated-Store-Name-Test' };
+  assert.equal((await invoke(handleUsersCreate, db, account)).code, 0);
+  const login = () => invoke(handleUsersLogin, db, { account: account.name, password: account.password });
+  const { data: session } = await login();
+  db.sqlite.exec('ALTER TABLE users DROP COLUMN storeName');
+
+  const env = { DB: Object.create(db), INITIAL_ADMIN_PASSWORD: adminPassword };
+  const me = async (token) => (await getProfilePage({ env, request: request(undefined, token, '/api/users/me') })).json();
+  const setStore = (token, body) => updateProfilePage({
+    env,
+    request: new Request('https://test.local/api/users/me', {
+      method: 'PATCH',
+      headers: { 'content-type': 'application/json', ...(token ? { authorization: `Bearer ${token}` } : {}) },
+      body: JSON.stringify(body)
+    })
+  });
+
+  const before = (await me(session.token)).data;
+  assert.equal(before.storeName, '');
+  assert.equal((await setStore(null, { storeName: '海边门店' })).status, 401);
+  for (const storeName of [undefined, null, 123, '海'.repeat(MAX_STORE_NAME_LENGTH + 1), '海边\n门店']) {
+    assert.equal((await setStore(session.token, { storeName })).status, 400);
+  }
+  assert.deepEqual((await me(session.token)).data, before);
+
+  const response = await setStore(session.token, { storeName: '  海边门店  ', id: 'admin', role: 'admin' });
+  assert.equal(response.status, 200);
+  const { data: saved } = await response.json();
+  assert.deepEqual(saved, { ...before, storeName: '海边门店', updatedAt: saved.updatedAt });
+  assert.equal(Object.hasOwn(saved, 'passwordHash'), false);
+  assert.equal((await me(db.adminToken)).data.storeName, '');
+  assert.deepEqual((await me(session.token)).data, saved);
+  assert.equal((await login()).data.storeName, saved.storeName);
+
+  assert.equal((await setStore(session.token, { storeName: '  ' })).status, 200);
+  assert.equal((await me(session.token)).data.storeName, '');
+  assert.deepEqual(db.receipts(), receiptsBefore);
 });
 
 test('D1 新库缺少初始化配置时不会创建默认账号', async (t) => {

@@ -450,6 +450,10 @@ input {
   font-size: 32px;
 }
 
+.topbar h1.store-title {
+  overflow-wrap: anywhere;
+}
+
 .topbar p,
 .panel-heading p {
   margin: 8px 0 0;

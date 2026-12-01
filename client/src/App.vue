@@ -153,7 +153,7 @@
       <header class="topbar">
         <div>
           <span class="eyebrow">{{ activeMeta.kicker }}</span>
-          <h1>{{ activeMeta.title }}</h1>
+          <h1 :class="{ 'store-title': activeView === 'dashboard' && currentStoreName }">{{ activeTitle }}</h1>
           <p>{{ activeMeta.desc }}</p>
         </div>
         <div class="topbar-actions">
@@ -905,8 +905,20 @@
                 <el-input v-model="settings.importFields" @change="saveSettings" />
               </div>
               <div class="field">
-                <label>门店配置</label>
-                <el-input v-model="settings.storeName" @change="saveSettings" />
+                <label for="store-name-setting">商店名称</label>
+                <el-input
+                  id="store-name-setting"
+                  v-model="storeNameDraft"
+                  :maxlength="MAX_STORE_NAME_LENGTH"
+                  :disabled="storeNameSaving"
+                  placeholder="留空恢复默认标题"
+                  clearable
+                  @keyup.enter="saveStoreName"
+                >
+                  <template #append>
+                    <el-button :disabled="!canSaveStoreName" :loading="storeNameSaving" @click="saveStoreName">保存</el-button>
+                  </template>
+                </el-input>
               </div>
               <div class="field">
                 <label>看板默认时间范围</label>
@@ -973,6 +985,7 @@ import ImportReconciliation from './components/ImportReconciliation.vue';
 import ReceiptEntryForm from './components/ReceiptEntryForm.vue';
 import { createEntrySession, receiptPayload } from './utils/entry-session.js';
 import { createChartTooltip } from './utils/chart-tooltip.js';
+import { MAX_STORE_NAME_LENGTH } from '../../shared/user-account.js';
 
 const USER_STORAGE_KEY = 'merchant-receipt-current-user-id';
 const SETTINGS_KEY = 'merchant-receipt-settings-v2';
@@ -1069,6 +1082,8 @@ const saving = ref(false);
 const importing = ref(false);
 const loginLoading = ref(false);
 const userSaving = ref(false);
+const storeNameDraft = ref('');
+const storeNameSaving = ref(false);
 const userDialogVisible = ref(false);
 const entryInputFocused = ref(false);
 
@@ -1083,7 +1098,6 @@ const settings = reactive({
   defaultDimension: 'month',
   defaultRange: 'current',
   importFields: '收款日期, 统计粒度, 收款渠道, 收款金额, 收款人数, 备注',
-  storeName: '默认门店',
   ...readJson(SETTINGS_KEY, {})
 });
 
@@ -1175,6 +1189,19 @@ const availableNavItems = computed(() => navItems.filter((item) => !adminViews.i
 const secondaryNavItems = computed(() => availableNavItems.value.filter((item) => item.secondary));
 const activeMeta = computed(() => availableNavItems.value.find((item) => item.value === activeView.value) || navItems[0]);
 const currentUser = computed(() => users.value.find((item) => item.id === currentUserId.value));
+// 旧版浏览器本地名称没有账号归属，商店名称以登录用户资料为准。
+const currentStoreName = computed(() => currentUser.value?.storeName ?? '');
+const activeTitle = computed(() => (
+  activeView.value === 'dashboard' && currentStoreName.value ? currentStoreName.value : activeMeta.value.title
+));
+const canSaveStoreName = computed(() => (
+  isLoggedIn.value && Boolean(currentUser.value) && !loginLoading.value && !storeNameSaving.value
+  && storeNameDraft.value.trim() !== currentStoreName.value
+));
+
+watch([currentUserId, currentStoreName], ([, name]) => {
+  storeNameDraft.value = name;
+});
 const currentUserLabel = computed(() => (currentUser.value ? `当前用户：${userDisplayName(currentUser.value)}` : '当前用户'));
 const currentUserInitial = computed(() => userInitial(currentUser.value));
 const enabledChannelOptions = computed(() => channelOptions.filter((item) => settings.channels[item.value]));
@@ -1567,7 +1594,25 @@ function saveSettings() {
   // 停用渠道不悄悄替换当前录入选择；提交时提示用户主动选择。
   nextTick(renderCharts);
   settingsSavedAt.value = new Date().toLocaleTimeString('zh-CN', { hour: '2-digit', minute: '2-digit', hour12: false });
-  addOperationLog('系统配置', '更新渠道、门店或默认统计口径');
+  addOperationLog('系统配置', '更新渠道、统计口径或导入字段');
+}
+
+async function saveStoreName() {
+  if (!canSaveStoreName.value) return;
+  const userId = currentUserId.value;
+  storeNameSaving.value = true;
+  try {
+    const user = await userApi.updateStoreName(storeNameDraft.value);
+    if (currentUserId.value !== userId || user.id !== userId) return;
+    users.value = users.value.map((item) => (item.id === userId ? user : item));
+    addOperationLog('系统配置', '更新商店名称');
+    ElMessage.success('商店名称已保存');
+  } catch (error) {
+    console.error('保存商店名称失败', error);
+    if (currentUserId.value === userId) ElMessage.error(error.message || '商店名称保存失败');
+  } finally {
+    storeNameSaving.value = false;
+  }
 }
 
 function handleDefaultRangeSettingChange(nextValue) {
@@ -1700,9 +1745,14 @@ function isPeriodInRange(granularity, period) {
 async function loadUsers() {
   if (currentUserRole.value !== 'admin') return;
   const userId = currentUserId.value;
+  const profileAtRequest = currentUser.value;
   try {
     const list = await userApi.list();
-    if (userId === currentUserId.value) users.value = list;
+    if (userId !== currentUserId.value) return;
+    const profile = currentUser.value;
+    users.value = profile && profile !== profileAtRequest
+      ? list.map((item) => (item.id === userId && profile.updatedAt >= item.updatedAt ? profile : item))
+      : list;
   } catch (error) {
     console.error('加载用户失败', error);
     ElMessage.error(error.message || '加载用户失败');
