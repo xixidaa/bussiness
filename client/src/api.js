@@ -33,12 +33,23 @@ request.interceptors.response.use(
   },
   (error) => {
     const status = error.response?.status;
+    const config = error.config;
+    if (config?.method?.toUpperCase() === 'GET' && !config.receiptRetried
+      && (!status || status >= 500) && config.headers.Authorization === `Bearer ${sessionToken}`) {
+      config.receiptRetried = true;
+      return new Promise((resolve) => setTimeout(resolve, 300)).then(() => {
+        if (config.headers.Authorization === `Bearer ${sessionToken}`) return request(config);
+        return Promise.reject(error);
+      });
+    }
     if (status === 401 && sessionToken && error.config?.headers.Authorization === `Bearer ${sessionToken}`) {
       setSessionToken(null);
       sessionExpired?.();
     }
     const message = error.response?.data?.message || error.message || '网络异常';
-    return Promise.reject(new Error(message));
+    const failure = new Error(message);
+    failure.status = status || 0;
+    return Promise.reject(failure);
   }
 );
 

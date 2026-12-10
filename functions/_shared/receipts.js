@@ -485,6 +485,24 @@ async function ensureDefaultUser(db, initialPassword) {
 export async function ensureDatabase(db, initialPassword) {
   if (initializedDatabases.has(db)) return;
 
+  // 标记表仅在全部旧库迁移完成后创建。新隔离实例只需一次只读检查。
+  const marker = await db.prepare(
+    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'receipt_request_results'"
+  ).run();
+  if (marker.results?.length) {
+    if (initialPassword && initialPassword !== DEFAULT_PASSWORD) {
+      const { results } = await db.prepare('SELECT passwordHash, passwordSalt FROM users WHERE id = ?')
+        .bind(DEFAULT_USER.id).run();
+      const admin = results[0];
+      const legacy = await hashPassword(DEFAULT_PASSWORD, DEFAULT_PASSWORD_SALT);
+      if (!admin || (admin.passwordHash === legacy.passwordHash && admin.passwordSalt === legacy.passwordSalt)) {
+        await ensureDefaultUser(db, initialPassword);
+      }
+    }
+    initializedDatabases.add(db);
+    return;
+  }
+
   // D1 操作留在发起它的请求中，跨请求只记录已经完成的初始化。
   await db.prepare('CREATE TABLE IF NOT EXISTS receipt_write_guards (id TEXT PRIMARY KEY, valid INTEGER NOT NULL CHECK (valid = 1))').run();
   await ensureSchema(db, initialPassword);
@@ -494,6 +512,9 @@ export async function ensureDatabase(db, initialPassword) {
   for (const operation of ['INSERT', 'UPDATE', 'DELETE']) {
     await db.prepare(`CREATE TRIGGER IF NOT EXISTS receipt_revision_${operation.toLowerCase()} AFTER ${operation} ON receipts BEGIN UPDATE receipt_revision SET revision = revision + 1 WHERE id = 1; END`).run();
   }
+  await db.prepare(
+    'CREATE TABLE IF NOT EXISTS receipt_request_results (userId TEXT NOT NULL, requestId TEXT NOT NULL, requestHash TEXT NOT NULL, result TEXT NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY (userId, requestId))'
+  ).run();
   initializedDatabases.add(db);
 }
 
@@ -502,8 +523,30 @@ async function receiptRevision(db) {
   return Number(results[0].revision);
 }
 
-async function readReceipts(db) {
-  const { results } = await db.prepare('SELECT * FROM receipts ORDER BY period DESC, updatedAt DESC').run();
+async function readReceipts(db, { userId, channel, granularity, period, prefix, prefixes, id } = {}) {
+  const conditions = [];
+  const parameters = [];
+  for (const [column, value] of Object.entries({ userId, channel, granularity, period, id })) {
+    if (value) {
+      conditions.push(`${column} = ?`);
+      parameters.push(value);
+    }
+  }
+  if (prefix) {
+    conditions.push('period >= ? AND period < ?');
+    parameters.push(prefix, `${prefix}~`);
+  }
+  if (prefixes?.length) {
+    conditions.push(`(${prefixes.map(() => '(period >= ? AND period < ?)').join(' OR ')})`);
+    for (const item of prefixes) parameters.push(item, `${item}~`);
+  }
+  const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
+  const query = await db.prepare(`SELECT * FROM receipts${where} ORDER BY period DESC, updatedAt DESC, rowid ASC`)
+    .bind(...parameters).run();
+  const { results, meta } = query;
+  if (meta?.duration >= 100 || (meta?.rows_read > 1000 && Math.random() < 0.1)) {
+    console.info('台账查询指标', { durationMs: meta.duration, rowsRead: meta.rows_read, rowsReturned: results?.length });
+  }
   return Array.isArray(results)
     ? results.map((item) => ({
         ...item,
@@ -515,31 +558,80 @@ async function readReceipts(db) {
     : [];
 }
 
-async function writeReceipts(db, receipts, expectedRevision) {
+async function writeReceipts(db, userId, previousReceipts, nextReceipts, expectedRevision, requestRecord) {
   const guardId = crypto.randomUUID();
+  const previous = new Map(previousReceipts.map((item) => [item.id, item]));
+  const next = new Map(nextReceipts.map((item) => [item.id, item]));
+  const removed = previousReceipts.filter((item) => !next.has(item.id));
+  const changed = nextReceipts.filter((item) => JSON.stringify(previous.get(item.id)) !== JSON.stringify(item));
   const statements = [
     db.prepare('INSERT INTO receipt_write_guards (id, valid) SELECT ?, CASE WHEN revision = ? THEN 1 ELSE 0 END FROM receipt_revision WHERE id = 1').bind(guardId, expectedRevision),
-    db.prepare('DELETE FROM receipts'),
-    ...receipts.map((item) => db.prepare(
+    ...removed.map((item) => db.prepare('DELETE FROM receipts WHERE userId = ? AND id = ?').bind(userId, item.id)),
+    ...changed.map((item) => previous.has(item.id)
+      ? db.prepare(
+        `UPDATE receipts SET channel = ?, granularity = ?, period = ?, date = ?, amount = ?,
+          people = ?, entryMode = ?, remark = ?, attachmentStatus = ?, updatedAt = ?
+         WHERE userId = ? AND id = ?`
+      ).bind(item.channel, item.granularity, item.period, item.date, item.amount, item.people,
+        normalizeEntryMode(item.entryMode), item.remark || '', normalizeAttachmentStatus(item.attachmentStatus),
+        item.updatedAt, userId, item.id)
+      : db.prepare(
       `INSERT INTO receipts
         (id, userId, channel, granularity, period, date, amount, people, entryMode, remark, attachmentStatus, createdAt, updatedAt)
        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(item.id, item.userId || DEFAULT_USER.id, item.channel, item.granularity, item.period, item.date, item.amount, item.people, normalizeEntryMode(item.entryMode), item.remark || '', normalizeAttachmentStatus(item.attachmentStatus), item.createdAt, item.updatedAt)),
+    ).bind(item.id, userId, item.channel, item.granularity, item.period, item.date, item.amount, item.people, normalizeEntryMode(item.entryMode), item.remark || '', normalizeAttachmentStatus(item.attachmentStatus), item.createdAt, item.updatedAt)),
+    ...(requestRecord ? [db.prepare(
+      'INSERT INTO receipt_request_results (userId, requestId, requestHash, result, createdAt) VALUES (?, ?, ?, ?, ?)'
+    ).bind(userId, requestRecord.id, requestRecord.hash, JSON.stringify(requestRecord.result), Date.now())] : []),
     db.prepare('DELETE FROM receipt_write_guards WHERE id = ?').bind(guardId)
   ];
   // D1 batch 在一个事务中执行；快照过期或任何一行失败均整体回滚。
-  await db.batch(statements);
+  const startedAt = Date.now();
+  const results = await db.batch(statements);
+  const duration = Date.now() - startedAt;
+  if (duration >= 1000 || Math.random() < 0.1) {
+    console.info('台账写入指标', {
+      durationMs: duration,
+      rowsWritten: results.reduce((total, result) => total + (result.meta?.rows_written || 0), 0),
+      statementCount: statements.length
+    });
+  }
 }
 
-function userReceipts(receipts, userId) {
-  return receipts.filter((item) => item.userId === userId);
+async function storedRequest(db, userId, requestId, hash) {
+  const { results } = await db.prepare(
+    'SELECT requestHash, result FROM receipt_request_results WHERE userId = ? AND requestId = ?'
+  ).bind(userId, requestId).run();
+  const record = results[0];
+  if (!record) return null;
+  if (record.requestHash !== hash) return fail(409, '提交标识已用于其他操作，请重新提交');
+  const result = JSON.parse(record.result);
+  return json(result.data, result.message);
 }
 
-function mergeUserReceipts(allReceipts, userId, nextReceipts) {
-  return [
-    ...allReceipts.filter((item) => item.userId !== userId),
-    ...nextReceipts.map((item) => ({ ...item, userId }))
-  ];
+async function prepareRequest(db, userId, body, operation) {
+  if (body.requestId === undefined) return {};
+  if (typeof body.requestId !== 'string' || !/^[a-zA-Z0-9_-]{16,100}$/.test(body.requestId)) {
+    return { response: fail(400, '提交标识格式不正确') };
+  }
+  const hash = await sha256(JSON.stringify([operation, body]));
+  const response = await storedRequest(db, userId, body.requestId, hash);
+  return { id: body.requestId, hash, response };
+}
+
+async function saveReceiptChanges(db, userId, previous, next, revision, requestRecord, data, message) {
+  const record = requestRecord.id ? { ...requestRecord, result: { data, message } } : null;
+  try {
+    await writeReceipts(db, userId, previous, next, revision, record);
+  } catch (error) {
+    // 同一提交可能已经在另一个请求中完成，必须先核对已提交结果。
+    if (record) {
+      const response = await storedRequest(db, userId, record.id, record.hash);
+      if (response) return response;
+    }
+    throw error;
+  }
+  return json(data, message);
 }
 
 async function readUsers(db, includeSecrets = false) {
@@ -678,7 +770,13 @@ export async function handleList(db, request) {
   if (url.searchParams.has('period') && !period) return fail(400, '日期格式与粒度不匹配');
   if (granularity && !validateParentPeriod(granularity, parentPeriod)) return fail(400, '父级日期格式不正确');
 
-  const receipts = userReceipts(await readReceipts(db), userId);
+  const receipts = await readReceipts(db, {
+    userId,
+    channel,
+    granularity: granularity === 'day' ? 'day' : null,
+    period: granularity === 'day' ? period : null,
+    prefix: granularity === 'month' && period ? period : parentPeriod
+  });
   const result = attachDerivedMonthFlags(receipts)
     .filter((item) => (granularity ? item.granularity === granularity : true))
     .filter((item) => (period ? item.period === period : true))
@@ -702,7 +800,7 @@ export async function handleSingle(db, request) {
   if (!channel) return fail(400, '渠道必须为 wechat、alipay、cash 或 other');
   if (!period) return fail(400, '日期格式与粒度不匹配');
 
-  const receipts = userReceipts(await readReceipts(db), userId);
+  const receipts = await readReceipts(db, { userId, granularity, channel, period });
   const result = receipts
     .filter((item) => item.granularity === granularity)
     .filter((item) => item.channel === channel)
@@ -723,7 +821,12 @@ export async function handleSummary(db, request) {
   if (!dimension) return fail(400, '统计粒度必须为 year、month 或 day');
   if (url.searchParams.has('period') && !period) return fail(400, '日期格式与粒度不匹配');
 
-  const receipts = userReceipts(await readReceipts(db), userId);
+  const receipts = await readReceipts(db, {
+    userId,
+    granularity: dimension === 'day' ? 'day' : null,
+    period: dimension === 'day' ? period : null,
+    prefix: dimension !== 'day' ? period : null
+  });
   const records = getRecordsForDimension(receipts, dimension);
   const scoped = records.filter((item) => (period ? item.period === period : true));
 
@@ -741,13 +844,26 @@ export async function handleTrend(db, request) {
   const userId = auth.userId;
   const dimension = normalizeGranularity(url.searchParams.get('dimension') || 'month');
   const parentPeriod = url.searchParams.get('parentPeriod') || '';
+  const parentPeriods = url.searchParams.has('parentPeriods')
+    ? url.searchParams.get('parentPeriods').split(',')
+    : null;
 
   if (!dimension) return fail(400, '统计粒度必须为 year、month 或 day');
   if (!validateParentPeriod(dimension, parentPeriod)) return fail(400, '父级日期格式不正确');
+  if (parentPeriods && (dimension !== 'day' || parentPeriod || parentPeriods.length > 32
+    || parentPeriods.some((item) => !PERIOD_PATTERNS.month.test(item)))) {
+    return fail(400, '日期范围格式不正确');
+  }
 
-  const receipts = userReceipts(await readReceipts(db), userId);
+  const receipts = await readReceipts(db, {
+    userId,
+    granularity: dimension === 'day' ? 'day' : null,
+    prefix: dimension === 'year' ? null : parentPeriod,
+    prefixes: parentPeriods
+  });
   const records = getRecordsForDimension(receipts, dimension).filter((item) =>
-    parentPeriod ? getParentPeriod(dimension, item.period) === parentPeriod : true
+    parentPeriod ? getParentPeriod(dimension, item.period) === parentPeriod
+      : parentPeriods ? parentPeriods.includes(getParentPeriod(dimension, item.period)) : true
   );
 
   return json(buildTrend(records, dimension));
@@ -761,9 +877,10 @@ export async function handleCreate(db, request) {
   const { errors, value } = validateEntryPayload(body || {});
   if (errors.length) return fail(400, errors.join('；'));
 
+  const submission = await prepareRequest(db, userId, body, 'create');
+  if (submission.response) return submission.response;
   const expectedRevision = await receiptRevision(db);
-  const allReceipts = await readReceipts(db);
-  const receipts = userReceipts(allReceipts, userId);
+  const receipts = await readReceipts(db, { userId, channel: value.channel, prefix: value.period.slice(0, 7) });
   if (value.granularity === 'month' && hasDayDataForMonth(receipts, value.channel, value.period)) {
     return fail(409, '该月已有日数据，月统计将自动汇总日数据，不支持再录入月数据');
   }
@@ -778,8 +895,7 @@ export async function handleCreate(db, request) {
     const appended = appendToReceipt(duplicated, value, body);
     if (appended.error) return fail(409, appended.error);
     const nextReceipts = receipts.map((item) => item.id === duplicated.id ? appended.value : item);
-    await writeReceipts(db, mergeUserReceipts(allReceipts, userId, nextReceipts), expectedRevision);
-    return json(appended.value, '已确认累计收款');
+    return saveReceiptChanges(db, userId, receipts, nextReceipts, expectedRevision, submission, appended.value, '已确认累计收款');
   }
 
   if (body.appendToExisting === true) return fail(409, '原记录已删除或日期渠道已变化，请重新核对');
@@ -793,9 +909,7 @@ export async function handleCreate(db, request) {
     updatedAt: now
   };
 
-  receipts.push(receipt);
-  await writeReceipts(db, mergeUserReceipts(allReceipts, userId, receipts), expectedRevision);
-  return json(receipt, '新增成功');
+  return saveReceiptChanges(db, userId, receipts, [...receipts, receipt], expectedRevision, submission, receipt, '新增成功');
 }
 
 export async function handleImport(db, request) {
@@ -805,9 +919,10 @@ export async function handleImport(db, request) {
   const body = await request.json().catch(() => null);
   const { errors, values } = validateImportPayload(body || {});
   if (errors.length) return fail(400, errors.join('；'));
+  const submission = body.preview === true ? {} : await prepareRequest(db, userId, body, 'import');
+  if (submission.response) return submission.response;
   const expectedRevision = await receiptRevision(db);
-  const allReceipts = await readReceipts(db);
-  const receipts = userReceipts(allReceipts, userId);
+  const receipts = await readReceipts(db, { userId });
   const plan = buildImportPlan(values, receipts);
   const previewToken = await importPreviewToken(userId, values, receipts);
   if (body.preview === true) return json({ ...plan, previewToken }, '核对完成，尚未写入');
@@ -815,8 +930,11 @@ export async function handleImport(db, request) {
   if (body.previewToken !== previewToken) return fail(409, '台账或导入内容已变化，请重新核对后再确认');
   if (plan.needsConfirmation && body.confirmed !== true) return fail(409, '存在同周期同渠道冲突或月汇总口径变化，请明确确认后再导入');
   const nextReceipts = applyImportPlan(values, receipts, plan, userId, () => crypto.randomUUID().replace(/-/g, '').slice(0, 10), new Date().toISOString());
-  if (plan.counts.new + plan.counts.conflict > 0) await writeReceipts(db, mergeUserReceipts(allReceipts, userId, nextReceipts), expectedRevision);
-  return json({ created: plan.counts.new, updated: plan.counts.conflict, skipped: plan.counts.duplicate, total: values.length }, '导入成功');
+  const result = { created: plan.counts.new, updated: plan.counts.conflict, skipped: plan.counts.duplicate, total: values.length };
+  if (plan.counts.new + plan.counts.conflict > 0 || submission.id) {
+    return saveReceiptChanges(db, userId, receipts, nextReceipts, expectedRevision, submission, result, '导入成功');
+  }
+  return json(result, '导入成功');
 }
 
 export async function handleUpdate(db, request, id) {
@@ -827,9 +945,13 @@ export async function handleUpdate(db, request, id) {
   const { errors, value } = validateEntryPayload(body || {});
   if (errors.length) return fail(400, errors.join('；'));
 
+  const submission = await prepareRequest(db, userId, body, `update:${id}`);
+  if (submission.response) return submission.response;
   const expectedRevision = await receiptRevision(db);
-  const allReceipts = await readReceipts(db);
-  const receipts = userReceipts(allReceipts, userId);
+  const [existing] = await readReceipts(db, { userId, id });
+  if (!existing) return fail(404, '数据不存在');
+  const related = await readReceipts(db, { userId, channel: value.channel, prefix: value.period.slice(0, 7) });
+  const receipts = related.some((item) => item.id === id) ? related : [...related, existing];
   const index = receipts.findIndex((item) => item.id === id);
   if (index === -1) return fail(404, '数据不存在');
   if (body.expectedUpdatedAt !== undefined && body.expectedUpdatedAt !== receipts[index].updatedAt) {
@@ -849,14 +971,14 @@ export async function handleUpdate(db, request, id) {
     return fail(409, '该月已有日数据，月统计将自动汇总日数据，不支持再录入月数据');
   }
 
-  receipts[index] = {
+  const updated = {
     ...receipts[index],
     ...value,
     updatedAt: nextReceiptUpdatedAt(receipts[index].updatedAt)
   };
 
-  await writeReceipts(db, mergeUserReceipts(allReceipts, userId, receipts), expectedRevision);
-  return json(receipts[index], '修改成功');
+  const nextReceipts = receipts.map((item) => item.id === id ? updated : item);
+  return saveReceiptChanges(db, userId, receipts, nextReceipts, expectedRevision, submission, updated, '修改成功');
 }
 
 export async function handleDelete(db, request, id) {
@@ -864,11 +986,10 @@ export async function handleDelete(db, request, id) {
   if (auth.response) return auth.response;
   const userId = auth.userId;
   const expectedRevision = await receiptRevision(db);
-  const allReceipts = await readReceipts(db);
-  const receipts = userReceipts(allReceipts, userId);
+  const receipts = await readReceipts(db, { userId, id });
   const nextReceipts = receipts.filter((item) => item.id !== id);
   if (nextReceipts.length === receipts.length) return fail(404, '数据不存在');
 
-  await writeReceipts(db, mergeUserReceipts(allReceipts, userId, nextReceipts), expectedRevision);
+  await writeReceipts(db, userId, receipts, nextReceipts, expectedRevision, null);
   return json({ id }, '删除成功');
 }

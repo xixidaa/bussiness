@@ -992,6 +992,7 @@ import ReceiptEntryForm from './components/ReceiptEntryForm.vue';
 import { createEntrySession, receiptPayload } from './utils/entry-session.js';
 import { createChartTooltip } from './utils/chart-tooltip.js';
 import { MAX_STORE_NAME_LENGTH } from '../../shared/user-account.js';
+import { createReceiptRequestId } from '../../shared/receipt-api.js';
 
 const USER_STORAGE_KEY = 'merchant-receipt-current-user-id';
 const SETTINGS_KEY = 'merchant-receipt-settings-v2';
@@ -1086,6 +1087,7 @@ const importInput = ref();
 const analyticsLoading = ref(false);
 const recordsLoading = ref(false);
 const saving = ref(false);
+const pendingReceiptSaves = new Map();
 const importing = ref(false);
 const loginLoading = ref(false);
 const userSaving = ref(false);
@@ -2074,11 +2076,21 @@ async function submitForm(continueAfterSave) {
   try {
     await formRef.value.validate();
     if (!isCurrentUser()) return;
-    if (recordId) {
-      await receiptApi.update(recordId, payload);
-      addOperationLog('编辑收款', `${channelText(payload.channel)} ${payload.period} ${money(payload.amount)}`);
-      ElMessage.success('修改成功');
-    } else {
+    const snapshot = JSON.stringify(payload);
+    let submission = pendingReceiptSaves.get(userId);
+    if (submission && (submission.snapshot !== snapshot || submission.recordId !== recordId)) {
+      await ElMessageBox.confirm(
+        '上次保存结果待确认，请先到台账核对。确认核对后，可以继续保存当前内容。',
+        '确认上次保存结果',
+        { type: 'warning', confirmButtonText: '已核对，继续保存', cancelButtonText: '返回核对' }
+      );
+      if (!isCurrentUser()) return;
+      pendingReceiptSaves.delete(userId);
+      submission = null;
+    }
+    if (!submission && recordId) {
+      submission = { recordId, snapshot, payload: { ...payload, requestId: createReceiptRequestId() } };
+    } else if (!submission) {
       const existing = await receiptApi.single({ granularity: payload.granularity, period: payload.period, channel: payload.channel });
       if (!isCurrentUser()) return;
       if (existing.length > 0) {
@@ -2089,15 +2101,29 @@ async function submitForm(continueAfterSave) {
           '确认累计到现有汇总', { type: 'warning', confirmButtonText: '确认累计', cancelButtonText: '返回修改' }
         );
         if (!isCurrentUser()) return;
-        await receiptApi.create({ ...payload, appendToExisting: true, existingId: current.id, expectedUpdatedAt: current.updatedAt });
-        addOperationLog('累计收款', `${channelText(payload.channel)} ${payload.period} 新增${money(payload.amount)}，累计${money(total)}`);
-        ElMessage.success('已累计到现有汇总');
+        submission = {
+          recordId, snapshot, total,
+          payload: { ...payload, appendToExisting: true, existingId: current.id, expectedUpdatedAt: current.updatedAt, requestId: createReceiptRequestId() }
+        };
       } else {
-        await receiptApi.create(payload);
-        addOperationLog('新增收款', `${channelText(payload.channel)} ${payload.period} ${money(payload.amount)}`);
-        ElMessage.success('新增成功');
+        submission = { recordId, snapshot, payload: { ...payload, requestId: createReceiptRequestId() } };
       }
     }
+    pendingReceiptSaves.set(userId, submission);
+    if (submission.recordId) {
+      await receiptApi.update(submission.recordId, submission.payload);
+      addOperationLog('编辑收款', `${channelText(payload.channel)} ${payload.period} ${money(payload.amount)}`);
+      ElMessage.success('修改成功');
+    } else if (submission.payload.appendToExisting) {
+      await receiptApi.create(submission.payload);
+      addOperationLog('累计收款', `${channelText(payload.channel)} ${payload.period} 新增${money(payload.amount)}，累计${money(submission.total)}`);
+      ElMessage.success('已累计到现有汇总');
+    } else {
+      await receiptApi.create(submission.payload);
+      addOperationLog('新增收款', `${channelText(payload.channel)} ${payload.period} ${money(payload.amount)}`);
+      ElMessage.success('新增成功');
+    }
+    pendingReceiptSaves.delete(userId);
     if (!isCurrentUser()) return;
     if (!recordId || continueAfterSave) {
       Object.assign(form, entrySession.saved(payload));
@@ -2113,7 +2139,14 @@ async function submitForm(continueAfterSave) {
     else switchView('ledger');
   } catch (error) {
     // 表单校验错误已显示在字段旁；接口失败保留当前填写内容和草稿。
-    if (error instanceof Error) ElMessage.error(error.message || '保存失败');
+    if (error instanceof Error) {
+      if (pendingReceiptSaves.has(userId) && (error.status === 0 || error.status >= 500 || error.status === 408)) {
+        ElMessage.error('保存结果待确认，保持原内容再次保存；如遇冲突请到台账核对。');
+      } else {
+        pendingReceiptSaves.delete(userId);
+        ElMessage.error(error.message || '保存失败');
+      }
+    }
   } finally {
     saving.value = false;
   }
