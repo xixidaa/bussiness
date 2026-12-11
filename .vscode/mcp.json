@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "todo-mcp": {
+      "command": "node",
+      "args": [
+        "c:\\Users\\57558\\.trae-cn\\extensions\\hurtis.todo-2.0.0-universal\\bin\\todo-mcp.js",
+        "--workspace",
+        "c:\\Users\\57558\\Desktop\\Development\\Code\\bussiness"
+      ]
+    }
+  }
+}
