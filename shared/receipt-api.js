@@ -10,6 +10,7 @@ export function createReceiptApi(request) {
     single: (data) => request('GET', '/receipts/single', data),
     summary: (data) => request('GET', '/receipts/summary', data),
     trend: (data) => request('GET', '/receipts/trend', data),
+    trends: (queries) => request('POST', '/receipts/trends', { queries }),
     create: (data) => request('POST', '/receipts', { ...data, requestId: data.requestId || createReceiptRequestId() }),
     importRows: (data) => request('POST', '/receipts/import', data),
     update: (id, data) => request('PUT', `/receipts/${id}`, { ...data, requestId: data.requestId || createReceiptRequestId() }),

@@ -869,6 +869,51 @@ export async function handleTrend(db, request) {
   return json(buildTrend(records, dimension));
 }
 
+// 批量趋势：一次鉴权、一次读取，返回与 queries 顺序对应的多份趋势结果。
+// 当所有查询都是带父级限定的 day 粒度时，把 prefixes 与 granularity 下推到 SQL；
+// 只要含 month/year 或无父级的查询，就读取该用户全量后按各查询条件分派。
+export async function handleTrends(db, request) {
+  const auth = await requireCurrentUser(db, request);
+  if (auth.response) return auth.response;
+  const body = await request.json().catch(() => null);
+  const queries = body?.queries;
+  if (!Array.isArray(queries) || queries.length === 0) return fail(400, '趋势查询列表不能为空');
+  if (queries.length > 64) return fail(400, '单次趋势查询数量过多');
+
+  const normalized = [];
+  for (const query of queries) {
+    const dimension = normalizeGranularity(query?.dimension || 'month');
+    const parentPeriod = query?.parentPeriod || '';
+    const parentPeriods = query?.parentPeriods;
+    if (!dimension) return fail(400, '统计粒度必须为 year、month 或 day');
+    if (!validateParentPeriod(dimension, parentPeriod)) return fail(400, '父级日期格式不正确');
+    if (parentPeriods !== undefined && (dimension !== 'day' || parentPeriod || !Array.isArray(parentPeriods)
+      || parentPeriods.length > 32 || parentPeriods.some((item) => !PERIOD_PATTERNS.month.test(item)))) {
+      return fail(400, '日期范围格式不正确');
+    }
+    normalized.push({ dimension, parentPeriod, parentPeriods: parentPeriods || null });
+  }
+
+  const allDayScoped = normalized.every((query) => query.dimension === 'day' && (query.parentPeriod || query.parentPeriods));
+  const prefixes = allDayScoped
+    ? [...new Set(normalized.flatMap((query) => query.parentPeriod ? [query.parentPeriod] : query.parentPeriods))]
+    : null;
+  const receipts = await readReceipts(db, {
+    userId: auth.userId,
+    granularity: allDayScoped ? 'day' : null,
+    prefixes
+  });
+
+  const results = normalized.map(({ dimension, parentPeriod, parentPeriods }) => {
+    const records = getRecordsForDimension(receipts, dimension).filter((item) =>
+      parentPeriod ? getParentPeriod(dimension, item.period) === parentPeriod
+        : parentPeriods ? parentPeriods.includes(getParentPeriod(dimension, item.period)) : true
+    );
+    return buildTrend(records, dimension);
+  });
+  return json(results);
+}
+
 export async function handleCreate(db, request) {
   const auth = await requireCurrentUser(db, request);
   if (auth.response) return auth.response;
