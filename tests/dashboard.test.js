@@ -78,12 +78,12 @@ test('月年台账定位日数据优先、同渠道月记录不重复计入，�
   assert.deepEqual(dashboardSourceRecords(records, 'year', '2026').map((item) => item.id), ['d1', 'd2', 'm2', 'm3']);
 });
 
-test('导出与当前筛选指标趋势渠道一致，人数0的平均值不伪造为0', () => {
+test('导出与当前筛选指标趋势渠道一致，笔数0的客单价不伪造为0', () => {
   const scope = buildDashboardScope({ range: 'current', dimension: 'month', period: '2026-09' }, [row('2026-09', 25, 0, 0)]);
   const channels = dashboardChannelRows(scope.summary, scope.previousSummary, [{ value: 'wechat', label: '微信' }]);
   const report = dashboardExportData({ rangeLabel: '2026-09', dimensionLabel: '月度', channelLabel: '微信', comparisonLabel: '2026-08', summary: scope.summary, previousSummary: scope.previousSummary, trendRows: scope.rows, previousTrendRows: scope.previousRows, channelRows: channels });
   assert.equal(report.metrics.find((item) => item.指标 === '当前范围收款金额').值, 25);
-  assert.equal(report.metrics.find((item) => item.指标 === '平均每人收款').值, null);
+  assert.equal(report.metrics.find((item) => item.指标 === '客单价').值, null);
   assert.equal(report.trend[0].收款金额, 25);
   assert.equal(report.channels[0].收款金额, 25);
   assert.equal(report.metrics.find((item) => item.指标 === '较上期变化').值, '暂无可比数据');

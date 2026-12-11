@@ -6,7 +6,7 @@ import { dateWindow, monthPeriod, periodStatus } from './dashboard-month.js';
 const yearColors = [
   '#0f766e', '#2563eb', '#b45309', '#7c3aed', '#be3455', '#036678', '#4d7c0f', '#92400e'
 ];
-const DAY_REQUEST_LIMIT = 4;
+const DAY_REQUEST_LIMIT = 32;
 const pad = (value) => String(value).padStart(2, '0');
 const previousYear = (year) => String(Number(year) - 1);
 
@@ -35,21 +35,35 @@ export async function loadAnnualDashboard(selection, trendRequest) {
   const annualPair = [currentYear, previousYear(currentYear)];
   const [annualMonth, annualDay] = annualCutoff ? annualCutoff.split('-').map(Number) : [];
   const annualWindows = annualCutoff ? annualPair.map((year) => dateWindow(year, annualMonth, annualDay)) : [];
-  const monthly = await trendRequest({ dimension: 'month' });
+  const windows = comparedYears.map((year) => dateWindow(year, month, day));
+  const parts = [...new Set([...windows, ...annualWindows]
+    .filter(({ needsDays }) => needsDays)
+    .map(({ period }) => period))];
+  const dayBatches = [];
+  for (let offset = 0; offset < parts.length; offset += DAY_REQUEST_LIMIT) {
+    const batch = parts.slice(offset, offset + DAY_REQUEST_LIMIT);
+    const query = batch.length === 1
+      ? { dimension: 'day', parentPeriod: batch[0] }
+      : { dimension: 'day', parentPeriods: batch };
+    dayBatches.push({ batch, query });
+  }
+  // 截止月可以根据选择日期确定，与月汇总一起获取，减少年度看板的网络往返。
+  const [monthly, ...daily] = await Promise.all([
+    trendRequest({ dimension: 'month' }), ...dayBatches.map(({ query }) => trendRequest(query))
+  ]);
   if (monthly.error) return monthly;
 
   const monthlyByPeriod = new Map(monthly.data.map(({ period, summary }) => [period, summary]));
-  const windows = comparedYears.map((year) => dateWindow(year, month, day));
-  const parts = [...new Set([...windows, ...annualWindows]
-    .filter(({ period, needsDays }) => needsDays && monthlyByPeriod.has(period))
-    .map(({ period }) => period))];
   const dailyByPeriod = new Map();
-  for (let offset = 0; offset < parts.length; offset += DAY_REQUEST_LIMIT) {
-    const batch = parts.slice(offset, offset + DAY_REQUEST_LIMIT);
-    const results = await Promise.all(batch.map((parentPeriod) => trendRequest({ dimension: 'day', parentPeriod })));
-    const failure = results.find((result) => result.error);
-    if (failure) return failure;
-    for (const [index, result] of results.entries()) dailyByPeriod.set(batch[index], result.data);
+  for (const [index, { batch }] of dayBatches.entries()) {
+    const result = daily[index];
+    if (result.error && batch.some((period) => monthlyByPeriod.has(period))) return result;
+    if (result.error) continue;
+    for (const period of batch) {
+      if (monthlyByPeriod.has(period)) {
+        dailyByPeriod.set(period, result.data.filter((item) => item.period.slice(0, 7) === period));
+      }
+    }
   }
 
   function monthsFor({ year, month, period, end, needsDays }) {

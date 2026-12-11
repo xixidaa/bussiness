@@ -97,8 +97,8 @@ export function dashboardExportData({ rangeLabel, dimensionLabel, channelLabel, 
   return {
     metrics: [
       { ...context, 指标: '当前范围收款金额', 值: summary.total.amount, 计算说明: '当前范围有效收款金额合计；同渠道同月份日数据优先，月数据不重复计入' },
-      { ...context, 指标: '当前范围录入人数', 值: summary.total.people, 计算说明: '录入人数求和；未去重，不等于真实交易笔数' },
-      { ...context, 指标: '平均每人收款', 值: summary.total.people ? summary.total.amount / summary.total.people : null, 计算说明: '收款金额 ÷ 录入人数；人数为0时不可计算' },
+      { ...context, 指标: '当前范围收款笔数', 值: summary.total.people, 计算说明: '收款笔数求和；未去重，不等于真实交易笔数' },
+      { ...context, 指标: '客单价', 值: summary.total.people ? summary.total.amount / summary.total.people : null, 计算说明: '收款金额 ÷ 收款笔数；笔数为0时不可计算' },
       { ...context, 指标: '上期金额', 值: previousSummary.total.amount, 计算说明: comparisonLabel },
       { ...context, 指标: '较上期变化', 值: dashboardChange(summary.total.amount, previousSummary.total.amount).text, 计算说明: '（当前金额 - 上期金额）÷ 上期金额；上期金额为0或无记录时暂无可比数据' }
     ],
@@ -106,10 +106,10 @@ export function dashboardExportData({ rangeLabel, dimensionLabel, channelLabel, 
       ...context,
       周期: row.period,
       收款金额: row.summary.total.amount,
-      录入人数: row.summary.total.people,
+      收款笔数: row.summary.total.people,
       上期周期: previousTrendRows[index].period,
       上期金额: previousTrendRows[index].summary.total.amount,
-      上期录入人数: previousTrendRows[index].summary.total.people
+      上期收款笔数: previousTrendRows[index].summary.total.people
     })),
     channels: channelRows.map((row) => ({ ...context, 收款渠道: row.label, 收款金额: row.value, 占比百分数: row.percent, 上期金额: row.previousValue, 较上期变化: row.change }))
   };

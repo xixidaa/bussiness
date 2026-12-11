@@ -6,9 +6,9 @@ import ReceiptChart from '../../components/ReceiptChart.vue';
 import ReceiptPeriodPicker from '../../components/ReceiptPeriodPicker.vue';
 import ReceiptSelectPicker from '../../components/ReceiptSelectPicker.vue';
 import { annualChannelAnalysis, annualTrend } from '../../services/annual-dashboard.js';
-import { dashboardTrend, loadDailyOverview, loadDashboard, monthToDateComparison } from '../../services/dashboard.js';
-import { receiptApi, requireUser, sessionUser, signOut } from '../../services/merchant.js';
-import { channels, formatMoney, todayPeriod } from '../../services/period.js';
+import { createTrendBatcher, dashboardTrend, loadDailyOverview, loadDashboard, monthToDateComparison } from '../../services/dashboard.js';
+import { getMutationCount, getSessionToken, receiptApi, requireUser, sessionUser, signOut } from '../../services/merchant.js';
+import { channels, formatLocalPeriod, formatMoney, periodTimestamp, todayPeriod } from '../../services/period.js';
 
 const ranges = [
   { value: 'current', payload: '按月' },
@@ -16,16 +16,15 @@ const ranges = [
   { value: 'last12', payload: '近 12 个月' },
   { value: 'yearCompare', payload: '年度对比' }
 ];
-const metrics = [{ value: 'amount', payload: '金额' }, { value: 'people', payload: '人数' }];
+const metrics = [{ value: 'amount', payload: '金额' }, { value: 'people', payload: '笔数' }];
 const yearViews = [{ value: 'monthly', payload: '各年月' }, { value: 'annual', payload: '各年汇总' }];
-const channelOptions = [{ value: 'all', label: '全部渠道' }, ...channels];
 const channelColors = Object.fromEntries(channels.map(({ value, color }) => [value, color]));
 const today = ref(todayPeriod());
 const currentYear = computed(() => Number(today.value.slice(0, 4)));
 const yearOptions = computed(() => Array.from({ length: currentYear.value - 2019 }, (_, index) => String(currentYear.value - index)));
+// 小程序端不提供渠道筛选，固定按全部渠道统计；H5 仍保留筛选能力。
 const filters = reactive({ range: 'current', day: today.value, month: today.value.slice(0, 7), years: yearOptions.value.slice(0, 2).sort(), channel: 'all' });
 const yearChoice = (value) => ({ value, label: `${value} 年` });
-const yearChoices = computed(() => yearOptions.value.map(yearChoice));
 const mixChoices = computed(() => filters.years.map(yearChoice));
 const mixYear = ref(String(currentYear.value));
 const dashboard = shallowRef(null);
@@ -40,10 +39,33 @@ const showChannels = ref(false);
 const selectedIndex = ref(-1);
 let sequence = 0;
 let dailySequence = 0;
+// 同账号、同筛选且没有本地写入时，短时间内复用已加载的看板。
+const DASHBOARD_CACHE_TTL = 30_000;
+const dashboardCache = new Map();
 
 const isYearComparison = computed(() => filters.range === 'yearCompare');
 const isAnnualTotal = computed(() => isYearComparison.value && yearView.value === 'annual');
-const selectedYearsLabel = computed(() => filters.years.length > 2 ? `${filters.years.length} 个年份` : `${filters.years.join('、')} 年`);
+const periodPicker = ref(null);
+
+// 各维度对应的区间展示文案：近 7 天按日、近 12 个月按月、按月显示年月。
+function shiftPeriod(period, offset, precision) {
+  const date = new Date(periodTimestamp(period));
+  if (precision === 'day') date.setDate(date.getDate() + offset);
+  else date.setMonth(date.getMonth() + offset);
+  return formatLocalPeriod(date, precision);
+}
+function dotted(period) {
+  return period.replaceAll('-', '.');
+}
+const periodSummary = computed(() => {
+  if (filters.range === 'last7') return `${dotted(shiftPeriod(filters.day, -6, 'day'))} — ${dotted(filters.day)}`;
+  if (filters.range === 'last12') return `${dotted(shiftPeriod(filters.month, -11, 'month'))} — ${dotted(filters.month)}`;
+  return `${filters.month.slice(0, 4)} 年 ${Number(filters.month.slice(5))} 月`;
+});
+// 锚点是否为今天/本月，决定区间行右侧是否显示「截至今日」。
+const isLatestPeriod = computed(() => filters.range === 'last7'
+  ? filters.day === today.value
+  : filters.month === today.value.slice(0, 7));
 const cutoffLabel = computed(() => {
   if (!isYearComparison.value || isAnnualTotal.value || !dashboard.value || dashboard.value.cutoff === '12-31') return '';
   return formatCutoff(dashboard.value.cutoff);
@@ -134,7 +156,7 @@ function detailValue(item) {
   if (item.noElapsedDays) return '本年暂无已结束日期';
   if (item.status === 'incomplete') return '截止月仅有月汇总';
   if (!item.hasData) return '未录入';
-  return metric.value === 'amount' ? formatMoney(item.value) : `${item.value} 人`;
+  return metric.value === 'amount' ? formatMoney(item.value) : `${item.value} 笔`;
 }
 
 function formatYoY({ yoy, status, previousStatus }) {
@@ -153,56 +175,96 @@ function comparisonChange({ percent }) {
   return `${percent > 0 ? '增长' : '下降'} ${Math.abs(percent).toFixed(1)}%`;
 }
 
-async function refreshDailyOverview(userId, date, trendRequest) {
-  const version = ++dailySequence;
-  dailyOverview.value = { userId, date, rows: null, error: '' };
-  let overview;
-  try {
-    overview = { userId, date, rows: await loadDailyOverview(date, trendRequest), error: '' };
-  } catch (failure) {
-    console.error('加载今日和昨日速览失败', failure);
-    overview = { userId, date, rows: null, error: '速览加载失败' };
-  }
-  if (version === dailySequence && sessionUser.value?.id === userId) dailyOverview.value = overview;
+function cacheKey(selection) {
+  return [selection.range, selection.period, selection.dimension, selection.today, [...selection.years].sort().join(',')].join('|');
 }
 
-async function load({ refreshDaily = false } = {}) {
-  const version = ++sequence;
-  today.value = todayPeriod();
+function cachedDashboard(selection) {
+  const userId = sessionUser.value?.id;
+  const token = getSessionToken();
+  if (!userId || !token || selection.today !== todayPeriod()) return null;
+  const cached = dashboardCache.get(userId + '|' + cacheKey(selection));
+  return cached && cached.token === token && cached.mutation === getMutationCount() && Date.now() - cached.at < DASHBOARD_CACHE_TTL
+    ? cached.data
+    : null;
+}
+
+function buildSelection() {
   const { range, day, month, years } = filters;
-  const selection = {
+  return {
     range,
     period: range === 'last7' ? day : month,
     dimension: range === 'last7' ? 'day' : range === 'yearCompare' ? 'year' : 'month',
     years: [...years],
     today: today.value
   };
+}
+
+async function load({ refreshDaily = false } = {}) {
+  const version = ++sequence;
+  today.value = todayPeriod();
+  const selection = buildSelection();
+  const token = getSessionToken();
+  const mutation = getMutationCount();
   loading.value = true;
   error.value = '';
   try {
-    const session = await requireUser({ refreshProfile: refreshDaily });
-    if (version !== sequence) return;
+    const trendRequest = createTrendBatcher(receiptApi.trends);
+    const activeUser = token ? sessionUser.value : null;
+    const sessionPromise = requireUser({ refreshProfile: refreshDaily }).catch((failure) => {
+      console.error('刷新登录状态失败', failure);
+      return { error: '验证登录状态失败，请重试' };
+    });
+    const resultPromise = token ? loadDashboard(selection, trendRequest).catch((failure) => {
+      console.error('加载经营看板失败', failure);
+      return { error: '加载看板失败，请重试' };
+    }) : null;
+    const daily = dailyOverview.value;
+    const shouldLoadDaily = token && (refreshDaily || daily.userId !== sessionUser.value?.id || daily.date !== selection.today);
+    const versionOfDaily = shouldLoadDaily ? ++dailySequence : 0;
+    const dailyPromise = shouldLoadDaily
+      ? loadDailyOverview(selection.today, trendRequest).then((rows) => ({ rows }), (failure) => ({ failure }))
+      : null;
+
+    // 已恢复的账号可直接展示数据；资料刷新在后台完成，首次恢复仍须等待鉴权。
+    const session = activeUser ? { data: activeUser } : await sessionPromise;
+    if (version !== sequence || token !== getSessionToken()) return;
     if (!session.data) {
       if (session.status !== 401) error.value = session.error;
       return;
     }
     const userId = session.data.id;
-    const requests = new Map();
-    function trendRequest(query) {
-      const key = `${query.dimension}:${query.parentPeriod ?? ''}`;
-      if (!requests.has(key)) requests.set(key, receiptApi.trend(query));
-      return requests.get(key);
-    }
+    const dailyTask = dailyPromise && (async () => {
+      dailyOverview.value = { userId, date: selection.today, rows: null, error: '' };
+      const { rows, failure } = await dailyPromise;
+      if (versionOfDaily !== dailySequence || sessionUser.value?.id !== userId || token !== getSessionToken()
+        || mutation !== getMutationCount()) return;
+      if (failure) {
+        console.error('加载今日和昨日速览失败', failure);
+        dailyOverview.value = { userId, date: selection.today, rows: null, error: '速览加载失败' };
+      } else {
+        dailyOverview.value = { userId, date: selection.today, rows, error: '' };
+      }
+    })();
 
-    const daily = dailyOverview.value;
-    const dailyLoad = refreshDaily || daily.userId !== userId || daily.date !== selection.today
-      ? refreshDailyOverview(userId, selection.today, trendRequest)
-      : null;
-    const result = await loadDashboard(selection, trendRequest);
-    if (version !== sequence || sessionUser.value?.id !== userId) return;
-    if (result.error) error.value = result.error;
-    else dashboard.value = result.data;
-    await dailyLoad;
+    const dashboardTask = resultPromise && (async () => {
+      const result = await resultPromise;
+      if (version !== sequence || sessionUser.value?.id !== userId || token !== getSessionToken()
+        || mutation !== getMutationCount()) return;
+      if (result.error) error.value = result.error;
+      else {
+        dashboard.value = result.data;
+        if (mutation === getMutationCount()) {
+          const key = userId + '|' + cacheKey(selection);
+          if (!dashboardCache.has(key) && dashboardCache.size >= 8) {
+            dashboardCache.delete(dashboardCache.keys().next().value);
+          }
+          dashboardCache.set(key, { data: result.data, at: Date.now(), mutation, token });
+        }
+      }
+      loading.value = false;
+    })();
+    await Promise.all([dailyTask, dashboardTask]);
   } catch (failure) {
     if (version !== sequence) return;
     console.error('加载经营看板失败', failure);
@@ -211,9 +273,16 @@ async function load({ refreshDaily = false } = {}) {
     if (version === sequence) loading.value = false;
   }
 }
-
 function refreshFilter() {
   selectedIndex.value = -1;
+  const cached = cachedDashboard(buildSelection());
+  if (cached) {
+    sequence += 1;
+    dashboard.value = cached;
+    error.value = '';
+    loading.value = false;
+    return;
+  }
   dashboard.value = null;
   load();
 }
@@ -230,17 +299,30 @@ function changePeriod(period) {
   refreshFilter();
 }
 
+function shiftMonth(offset) {
+  const next = shiftPeriod(filters.month, offset, 'month');
+  if (next > today.value.slice(0, 7) || next < '2020-01') return;
+  changePeriod(next);
+}
+
+function openPicker() {
+  periodPicker.value?.open();
+}
+
+function toggleYear(year) {
+  const selected = filters.years.includes(year)
+    ? filters.years.filter((item) => item !== year)
+    : [...filters.years, year];
+  if (!selected.length) return;
+  applyYears(selected);
+}
+
 function applyYears(selected) {
   const years = [...selected].sort();
   if (years.join(',') === filters.years.join(',')) return;
   filters.years = years;
   mixYear.value = years[years.length - 1];
   refreshFilter();
-}
-
-function changeChannel(channel) {
-  filters.channel = channel;
-  selectedIndex.value = -1;
 }
 
 function changeYearView(value) {
@@ -261,7 +343,17 @@ async function logout() {
   }
 }
 
-onShow(() => load({ refreshDaily: true }));
+onShow(() => {
+  const cached = cachedDashboard(buildSelection());
+  if (cached) {
+    sequence += 1;
+    dashboard.value = cached;
+    error.value = '';
+    loading.value = false;
+    return;
+  }
+  load({ refreshDaily: true });
+});
 onPullDownRefresh(async () => {
   try { await load({ refreshDaily: true }); }
   finally { uni.stopPullDownRefresh(); }
@@ -284,7 +376,7 @@ onPullDownRefresh(async () => {
           </view>
           <template v-if="day.summary">
             <text class="daily-amount">{{ formatMoney(day.summary.total.amount) }}</text>
-            <text class="daily-people muted">{{ day.summary.total.people }} 人</text>
+            <text class="daily-people muted">{{ day.summary.total.people }} 笔</text>
             <view v-if="day.summary.total.amount > 0" class="daily-share">
               <view v-for="item in day.channels" :key="item.value" :style="{
                 backgroundColor: item.color, flexGrow: day.summary[item.value].amount
@@ -310,13 +402,31 @@ onPullDownRefresh(async () => {
       <wd-segmented custom-class="receipt-segmented" :options="ranges" :value="filters.range" @change="changeRange($event.value)">
         <template #label="{ option }">{{ option.payload }}</template>
       </wd-segmented>
-      <view class="scope-controls receipt-control-grid">
-        <receipt-select-picker v-if="isYearComparison" :model-value="filters.years" :options="yearChoices"
-          :display-value="selectedYearsLabel" title="选择年份" @update:model-value="applyYears" />
-        <receipt-period-picker v-else :model-value="periodValue" :precision="isDailyRange ? 'day' : 'month'"
-          :today="today" :title="isDailyRange ? '选择日期' : '选择月份'" @update:model-value="changePeriod" />
-        <receipt-select-picker :model-value="filters.channel" :options="channelOptions" title="收款渠道" @update:model-value="changeChannel" />
+      <view class="scope-controls">
+        <!-- 按月：左右箭头翻月，中间点击选月 -->
+        <view v-if="filters.range === 'current'" class="period-row period-row--month">
+          <view class="period-arrow" hover-class="period-arrow--active" aria-label="上一个月" @click="shiftMonth(-1)">‹</view>
+          <view class="period-current" hover-class="period-current--active" @click="openPicker">
+            <text>{{ periodSummary }}</text><text class="period-caret">▾</text>
+          </view>
+          <view class="period-arrow" hover-class="period-arrow--active" aria-label="下一个月" @click="shiftMonth(1)">›</view>
+        </view>
+        <!-- 近 7 天 / 近 12 个月：区间展示，点击选锚点 -->
+        <view v-else-if="!isYearComparison" class="period-row period-row--range" hover-class="period-current--active" @click="openPicker">
+          <text class="period-icon">▦</text>
+          <text class="period-range-text">{{ periodSummary }}</text>
+          <text v-if="isLatestPeriod" class="period-latest">截至今日</text>
+        </view>
+        <!-- 年度对比：年份标签横排点选 -->
+        <scroll-view v-else class="year-chips" scroll-x>
+          <view v-for="year in yearOptions" :key="year" class="year-chip"
+            :class="{ 'year-chip--selected': filters.years.includes(year) }"
+            @click="toggleYear(year)">{{ year }}</view>
+        </scroll-view>
       </view>
+      <receipt-period-picker ref="periodPicker" :trigger="false" :model-value="periodValue"
+        :precision="isDailyRange ? 'day' : 'month'" :today="today"
+        :title="isDailyRange ? '选择日期' : '选择月份'" @update:model-value="changePeriod" />
     </wd-card>
 
     <wd-card v-if="error" custom-class="wot-panel">
@@ -347,8 +457,8 @@ onPullDownRefresh(async () => {
         </template>
         <text v-else class="change" :class="{ 'is-down': change.percent !== null && change.percent < 0 }">{{ change.text }}</text>
         <view class="overview-metrics">
-          <view><text>录入人数</text><text class="metric-value">{{ summary.total.people }} 人</text></view>
-          <view><text>平均每人收款</text><text class="metric-value">{{ summary.total.people ? formatMoney(summary.total.amount / summary.total.people) : '暂无人数数据' }}</text></view>
+          <view><text>收款笔数</text><text class="metric-value">{{ summary.total.people }} 笔</text></view>
+          <view><text>客单价</text><text class="metric-value">{{ summary.total.people ? formatMoney(summary.total.amount / summary.total.people) : '暂无笔数数据' }}</text></view>
         </view>
       </view>
 
@@ -392,7 +502,10 @@ onPullDownRefresh(async () => {
               </view>
               <text v-if="item.cutoffLabel" class="detail-cutoff muted">{{ item.cutoffLabel }}</text>
             </view>
-            <text v-else>{{ item.period }} · {{ item.name }}</text>
+            <view v-else>
+              <text>{{ item.period }} · {{ item.name }}</text>
+              <text v-if="item.isToday" class="detail-cutoff muted">今日进行中，尚未结束</text>
+            </view>
             <view class="detail-value">
               <text>{{ detailValue(item) }}</text>
               <text v-if="isYearComparison" class="yoy muted" :class="{ 'yoy-up': item.yoy > 0, 'yoy-down': item.yoy < 0 }">
@@ -524,6 +637,77 @@ onPullDownRefresh(async () => {
   font-weight: 700;
 }
 .scope-controls { margin-top: var(--receipt-control-gap); }
+.period-row {
+  display: flex;
+  align-items: center;
+  box-sizing: border-box;
+  min-width: 0;
+  min-height: var(--receipt-control-height);
+  border: 1rpx solid #d8e2df;
+  border-radius: var(--receipt-control-radius);
+  background: #fffdf8;
+}
+.period-arrow {
+  display: flex;
+  flex: 0 0 88rpx;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  color: #0f625a;
+  font-size: 44rpx;
+  line-height: 1;
+}
+.period-arrow--active { background: #edf3f0; }
+.period-current {
+  display: flex;
+  flex: 1;
+  align-items: center;
+  justify-content: center;
+  align-self: stretch;
+  gap: 12rpx;
+  min-width: 0;
+  color: #142334;
+  font-size: 28rpx;
+  font-weight: 600;
+}
+.period-current--active { background: #edf3f0; }
+.period-caret { color: #667789; font-size: 24rpx; }
+.period-row--range { justify-content: center; gap: 16rpx; padding: 0 20rpx; }
+.period-icon { flex: 0 0 auto; color: #0f625a; font-size: 30rpx; }
+.period-range-text {
+  flex: 1;
+  min-width: 0;
+  color: #142334;
+  font-size: 28rpx;
+  font-weight: 600;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+.period-latest { flex: 0 0 auto; color: #667789; font-size: 23rpx; }
+.year-chips {
+  display: flex;
+  width: 100%;
+  min-height: var(--receipt-control-height);
+  white-space: nowrap;
+}
+.year-chip {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  justify-content: center;
+  box-sizing: border-box;
+  min-width: 140rpx;
+  height: var(--receipt-control-height);
+  margin-right: 12rpx;
+  padding: 0 12rpx;
+  border: 1rpx solid #d8e2df;
+  border-radius: var(--receipt-control-radius);
+  color: #667789;
+  font-size: 26rpx;
+  font-variant-numeric: tabular-nums;
+}
+.year-chip:last-child { margin-right: 0; }
+.year-chip--selected { border-color: #0f625a; background: #0f625a; color: #fff; font-weight: 600; }
 .chart-switch { display: flex; min-width: 0; max-width: 100%; }
 .mix-year { min-width: 164rpx; }
 .overview { color: #fff; border-color: transparent; background: linear-gradient(120deg, #154943, #176b60); }

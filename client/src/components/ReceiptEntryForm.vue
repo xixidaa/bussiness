@@ -53,7 +53,7 @@ defineExpose({ validate: () => localForm.value.validate(), clearValidate: () => 
                 <el-form-item label="收款金额" prop="amount">
                   <el-input-number v-model="fields.amount" inputmode="decimal" :min="0" :precision="2" :step="100" class="full-control" />
                 </el-form-item>
-                <el-form-item label="收款人数" prop="people">
+                <el-form-item label="收款笔数" prop="people">
                   <el-input-number v-model="fields.people" inputmode="numeric" :min="0" :precision="0" :step="1" class="full-control" />
                 </el-form-item>
                 <el-form-item label="附件状态" class="entry-attachment-item">

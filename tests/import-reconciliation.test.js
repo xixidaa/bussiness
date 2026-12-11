@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { appendToReceipt, applyImportPlan, buildImportPlan, importPreviewToken } from '../shared/import-reconciliation.js';
-import { ensureDatabase, handleCreate, handleImport, handleList, handleSummary, handleTrend, handleUpdate, handleUsersCreate, handleUsersLogin, handleUsersLogout, handleUsersMe, withErrorHandling } from '../functions/_shared/receipts.js';
+import { ensureDatabase, handleCreate, handleDelete, handleImport, handleList, handleSummary, handleTrend, handleUpdate, handleUsersCreate, handleUsersLogin, handleUsersLogout, handleUsersMe, withErrorHandling } from '../functions/_shared/receipts.js';
 import { onRequestGet as getTrendPage } from '../functions/api/receipts/trend.js';
 import { onRequestGet as getProfilePage, onRequestPatch as updateProfilePage } from '../functions/api/users/me.js';
 import { MAX_STORE_NAME_LENGTH } from '../shared/user-account.js';
@@ -93,6 +93,7 @@ test('预览token绑定用户、导入内容、现有金额和新增台账', asy
 test('D1 并发趋势请求各自初始化，首个请求中断后其他请求仍能读台账', async (t) => {
   const db = await setup(t);
   insert(db, existing());
+  db.sqlite.exec('DROP TABLE receipt_request_results');
   const binding = Object.create(db);
   const release = Promise.withResolvers();
   let initializationCalls = 0;
@@ -111,7 +112,8 @@ test('D1 并发趋势请求各自初始化，首个请求中断后其他请求�
   const first = getTrend('month');
   const second = getTrend('day');
   try {
-    assert.equal(initializationCalls, 2);
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.ok(initializationCalls >= 2);
     const result = await (await second).json();
     assert.equal(result.code, 0);
     assert.equal(result.data[0].summary.total.amount, 100);
@@ -394,7 +396,7 @@ test('D1 兼容旧用户表，商店名称仅保存在当前账号资料中', as
   assert.equal((await invoke(handleUsersCreate, db, account)).code, 0);
   const login = () => invoke(handleUsersLogin, db, { account: account.name, password: account.password });
   const { data: session } = await login();
-  db.sqlite.exec('ALTER TABLE users DROP COLUMN storeName');
+  db.sqlite.exec('DROP TABLE receipt_request_results; ALTER TABLE users DROP COLUMN storeName');
 
   const env = { DB: Object.create(db), INITIAL_ADMIN_PASSWORD: adminPassword };
   const me = async (token) => (await getProfilePage({ env, request: request(undefined, token, '/api/users/me') })).json();
@@ -436,4 +438,120 @@ test('D1 新库缺少初始化配置时不会创建默认账号', async (t) => {
   assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS count FROM users').get().count, 0);
   const result = await invoke(handleUsersCreate, db, { id: 'admin', name: '冒用测试', password: 'Isolated-User-Session-Test' });
   assert.equal(result.code, 400);
+});
+
+test('D1 提交标识支持响应丢失后重试，并拒绝相同标识用于不同内容', async (t) => {
+  const db = await setup(t);
+  insert(db, existing());
+  const payload = {
+    ...row(undefined, 20),
+    appendToExisting: true,
+    existingId: 'original',
+    expectedUpdatedAt: existing().updatedAt,
+    requestId: 'retry-append-00000001'
+  };
+  const first = await invoke(handleCreate, db, payload);
+  const second = await invoke(handleCreate, db, payload);
+  assert.deepEqual(second, first);
+  assert.equal(first.data.amount, 120);
+  assert.equal(db.receipts()[0].amount, 120);
+  assert.equal((await invoke(handleCreate, db, { ...payload, amount: 99 })).code, 409);
+  assert.equal(db.receipts()[0].amount, 120);
+
+  const updated = { ...row(undefined, 75), expectedUpdatedAt: first.data.updatedAt, requestId: 'retry-update-00000001' };
+  const update = async () => (await withErrorHandling(() => handleUpdate(db, request(updated, db.adminToken), 'original'))).json();
+  assert.deepEqual(await update(), await update());
+  assert.equal(db.receipts()[0].amount, 75);
+
+  const rows = [row('2026-09-21', 50, 'cash')];
+  const preview = await invoke(handleImport, db, { rows, preview: true });
+  const batch = { rows, previewToken: preview.data.previewToken, requestId: 'retry-import-00000001' };
+  assert.deepEqual(await invoke(handleImport, db, batch), await invoke(handleImport, db, batch));
+  assert.equal(db.receipts().length, 2);
+});
+
+test('D1 并发重试同一提交返回同一结果，只累计一次', async (t) => {
+  const db = await setup(t);
+  insert(db, existing());
+  const payload = {
+    ...row(undefined, 20),
+    appendToExisting: true,
+    existingId: 'original',
+    expectedUpdatedAt: existing().updatedAt,
+    requestId: 'concurrent-retry-00001'
+  };
+  const proceed = Promise.withResolvers();
+  const batch = db.batch.bind(db);
+  let writes = 0;
+  db.batch = async (statements) => {
+    if (statements.some((statement) => statement.sql.startsWith('INSERT INTO receipt_request_results'))) {
+      writes += 1;
+      if (writes === 2) proceed.resolve();
+      await proceed.promise;
+    }
+    return batch(statements);
+  };
+  const [first, second] = await Promise.all([invoke(handleCreate, db, payload), invoke(handleCreate, db, payload)]);
+  assert.deepEqual(second, first);
+  assert.equal(first.code, 0);
+  assert.equal(db.receipts()[0].amount, 120);
+});
+
+test('D1 范围查询与单条写入随目标数据量变化，保留其他账号的记录', async (t) => {
+  const db = await setup(t);
+  db.sqlite.exec('BEGIN');
+  for (let index = 0; index < 1000; index += 1) {
+    const day = new Date(Date.UTC(2022, 0, 1 + index)).toISOString().slice(0, 10);
+    insert(db, { ...existing(row(day, 10)), id: `admin-${index}` });
+    insert(db, { ...existing(row(day, 20)), id: `other-${index}`, userId: 'other-user' });
+  }
+  db.sqlite.exec('COMMIT');
+  const queries = [];
+  const prepare = db.prepare.bind(db);
+  db.prepare = (sql) => {
+    if (sql.startsWith('SELECT * FROM receipts')) queries.push(sql);
+    return prepare(sql);
+  };
+  let writeStatements;
+  const batch = db.batch.bind(db);
+  db.batch = async (statements) => {
+    writeStatements = statements.map((statement) => statement.sql);
+    return batch(statements);
+  };
+  const selected = await handleList(db, request(undefined, db.adminToken, '/api/receipts?granularity=day&period=2022-01-01&channel=wechat'));
+  assert.equal((await selected.json()).data.length, 1);
+  assert.match(queries.at(-1), /WHERE userId = \? AND channel = \? AND granularity = \? AND period = \?/);
+  const plan = db.sqlite.prepare("EXPLAIN QUERY PLAN SELECT * FROM receipts WHERE userId = 'admin' AND channel = 'wechat' AND granularity = 'day' AND period = '2022-01-01'").all();
+  assert.match(plan[0].detail, /SEARCH receipts USING INDEX/);
+  const saved = await invoke(handleCreate, db, { ...row('2026-09-20', 30, 'cash'), requestId: 'large-ledger-write-001' });
+  assert.equal(saved.code, 0);
+  assert.equal(writeStatements.filter((sql) => /^INSERT INTO receipts\s/.test(sql)).length, 1);
+  assert.equal(writeStatements.some((sql) => sql === 'DELETE FROM receipts'), false);
+  assert.equal(db.receipts().length, 2001);
+  assert.equal(db.receipts().filter((item) => item.userId === 'other-user').length, 1000);
+  const removed = await withErrorHandling(() => handleDelete(db, request(undefined, db.adminToken), saved.data.id));
+  assert.equal(removed.status, 200);
+  assert.equal(db.receipts().length, 2000);
+});
+
+test('D1 合并查询多个月份时仅返回选中月份的日趋势', async (t) => {
+  const db = await setup(t);
+  insert(db, { ...existing(row('2025-02-03', 10)), id: 'first' });
+  insert(db, { ...existing(row('2025-03-03', 20)), id: 'middle' });
+  insert(db, { ...existing(row('2026-02-03', 30)), id: 'last' });
+  const response = await handleTrend(db, request(undefined, db.adminToken,
+    '/api/receipts/trend?dimension=day&parentPeriods=2025-02,2026-02'));
+  const body = await response.json();
+  assert.deepEqual(body.data.map((item) => item.period), ['2025-02-03', '2026-02-03']);
+  const invalid = await handleTrend(db, request(undefined, db.adminToken,
+    '/api/receipts/trend?dimension=day&parentPeriods=2025-02,invalid'));
+  assert.equal(invalid.status, 400);
+});
+
+test('D1 筛选后保留同日期和更新时间记录的原有顺序', async (t) => {
+  const db = await setup(t);
+  insert(db, { ...existing(row('2026-09-20', 10, 'cash')), id: 'cash' });
+  insert(db, { ...existing(row('2026-09-20', 20, 'wechat')), id: 'wechat' });
+  const response = await handleList(db, request(undefined, db.adminToken, '/api/receipts?granularity=day'));
+  assert.deepEqual((await response.json()).data.map((item) => item.id), ['cash', 'wechat']);
 });

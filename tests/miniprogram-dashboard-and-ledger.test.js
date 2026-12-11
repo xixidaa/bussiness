@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyDashboardSummary, sumDashboardRows } from '../client/src/utils/dashboard.js';
-import { loadDailyOverview, loadDashboard, monthToDateComparison } from '../miniprogram/src/services/dashboard.js';
+import { dashboardTrend, loadDailyOverview, loadDashboard, monthToDateComparison } from '../miniprogram/src/services/dashboard.js';
 import { filterLedgerRows, ledgerQuery, parseLedgerFilters } from '../miniprogram/src/services/ledger.js';
 
 function row(period, amount, people = 0, cash = 0) {
@@ -77,6 +77,21 @@ test('本月同期区分渠道仅有月汇总、对照加载失败、零基数�
     ['present', 0, null], ['error', null, null]
   ]);
   assert.deepEqual(monthToDateComparison(data.monthToDate, 'alipay').rows.map(({ previousStatus }) => previousStatus), ['missing', 'error']);
+});
+
+test('趋势数据仅标记今日点，避免未完结数据被当作完整交易日', async () => {
+  const today = '2026-05-06';
+  const monthly = [row('2026-05', 300, 30)];
+  const daily = { '2026-05': [row('2026-05-05', 200, 20), row('2026-05-06', 100, 10)] };
+  const { data } = await loadMonth(today, monthly, daily);
+  const chart = dashboardTrend(data, { metric: 'amount', channel: 'all', showChannels: false, channels: [] });
+  const todayPoints = chart.series[0].points.filter(({ isToday }) => isToday);
+  assert.deepEqual(todayPoints.map(({ period }) => period), [today]);
+  assert.equal(chart.series[0].points.at(-1).period, today);
+
+  const monthlyTrend = dashboardTrend({ ...data, selection: { ...data.selection, range: 'last12', dimension: 'month' } },
+    { metric: 'amount', channel: 'all', showChannels: false, channels: [] });
+  assert.equal(monthlyTrend.series[0].points.every(({ isToday }) => isToday === false), true);
 });
 
 test('今日和昨日在同月只取一次日趋势，未录入的日期保持空值', async () => {

@@ -243,7 +243,7 @@
           <details class="dashboard-calculation-note">
             <summary>统计口径与计算说明 · {{ analyticsRangeLabel }} · {{ analytics.channel === 'all' ? '全部渠道' : channelText(analytics.channel) }}</summary>
             <p>当前范围指标、趋势、渠道分析和导出使用同一时间范围与渠道。月度及年度按同渠道同月份日数据优先汇总；已有日数据的月记录不重复计入。日度只统计原始日记录，月汇总不会虚分到每天。</p>
-            <p>录入人数为各有效记录人数之和，未去重，也不等于真实交易笔数。平均每人收款＝范围金额÷录入人数，人数为 0 时不可计算。本年卡片独立展示本年金额，并遵循当前渠道筛选。上期为紧邻当前范围之前、数量相同的日/月/年周期，具体边界见下方说明；月/年按完整日历周期比较。</p>
+            <p>收款笔数为各有效记录笔数之和，未去重，也不等于真实交易笔数。客单价＝范围金额÷收款笔数，笔数为 0 时不可计算。本年卡片独立展示本年金额，并遵循当前渠道筛选。上期为紧邻当前范围之前、数量相同的日/月/年周期，具体边界见下方说明；月/年按完整日历周期比较。</p>
             <p>{{ comparisonNote }}</p>
           </details>
 
@@ -459,11 +459,11 @@
               <strong>{{ money(recordTotalAmount) }}</strong>
             </article>
             <article>
-              <span>总人数</span>
-              <strong>{{ recordTotalPeople }} 人</strong>
+              <span>总笔数</span>
+              <strong>{{ recordTotalPeople }} 笔</strong>
             </article>
             <article>
-              <span>平均每人收款</span>
+              <span>客单价</span>
               <strong>{{ formatAverage(recordAverage) }}</strong>
             </article>
           </section>
@@ -510,7 +510,7 @@
               <el-table-column label="收款金额" min-width="130" align="right">
                 <template #default="{ row }">{{ money(getEffectiveAmount(row)) }}</template>
               </el-table-column>
-              <el-table-column label="收款人数" width="100" align="right">
+              <el-table-column label="收款笔数" width="100" align="right">
                 <template #default="{ row }">{{ getEffectivePeople(row) }}</template>
               </el-table-column>
               <el-table-column label="录入方式" width="108">
@@ -1008,7 +1008,7 @@ const channelTagClasses = {
 };
 
 const navItems = [
-  { value: 'dashboard', label: '经营看板', shortLabel: '看板', kicker: 'Dashboard', title: '首页 / 经营看板', desc: '快速掌握当前范围的金额、人数、平均每人收款和渠道结构。', icon: DataAnalysis },
+  { value: 'dashboard', label: '经营看板', shortLabel: '看板', kicker: 'Dashboard', title: '首页 / 经营看板', desc: '快速掌握当前范围的金额、笔数、客单价和渠道结构。', icon: DataAnalysis },
   { value: 'ledger', label: '收款台账', shortLabel: '台账', kicker: 'Ledger', title: '收款台账', desc: '集中筛选、修改、删除和导出所有收款记录。', icon: Tickets },
   { value: 'record', label: '新建/编辑', shortLabel: '录入', kicker: 'Entry', title: '新建 / 编辑收款', desc: '服务高频录入，支持保存并继续和草稿自动保存。', icon: Edit },
   { value: 'import', label: '导入导出', shortLabel: '导入', kicker: 'Excel', title: '批量导入导出', desc: '先预校验，再确认字段映射和渠道规则。', icon: Upload },
@@ -1044,7 +1044,7 @@ const entryGranularityOptions = [
 
 const metricOptions = [
   { label: '金额', value: 'amount' },
-  { label: '人数', value: 'people' }
+  { label: '笔数', value: 'people' }
 ];
 
 const authModeOptions = [
@@ -1097,7 +1097,7 @@ const settings = reactive({
   expectedChannels: [],
   defaultDimension: 'month',
   defaultRange: 'current',
-  importFields: '收款日期, 统计粒度, 收款渠道, 收款金额, 收款人数, 备注',
+  importFields: '收款日期, 统计粒度, 收款渠道, 收款金额, 收款笔数, 备注',
   ...readJson(SETTINGS_KEY, {})
 });
 
@@ -1284,8 +1284,8 @@ const metricCards = computed(() => {
   const year = filterSummaryByChannel(coreSummary.year, analytics.channel);
   return [
     { key: 'period-amount', label: '当前范围收款金额', value: money(current.total.amount), note: buildDeltaNote(current.total.amount, visibleCompareSummary.value.total.amount), className: 'card-green' },
-    { key: 'period-people', label: '当前范围录入人数', value: `${current.total.people} 人`, note: '录入人数求和，未去重；不等于交易笔数', className: 'card-blue' },
-    { key: 'period-average', label: '平均每人收款', value: current.total.people ? formatAverage(averageFromSummary(current)) : '暂无人数数据', note: '当前范围收款金额 ÷ 录入人数', className: 'card-amber' },
+    { key: 'period-people', label: '当前范围收款笔数', value: `${current.total.people} 笔`, note: '收款笔数求和，未去重；不等于真实交易笔数', className: 'card-blue' },
+    { key: 'period-average', label: '客单价', value: current.total.people ? formatAverage(averageFromSummary(current)) : '暂无笔数数据', note: '当前范围收款金额 ÷ 收款笔数', className: 'card-amber' },
     { key: 'year', label: `本年收款金额（${getCurrentPeriod('year')}）`, value: money(year.total.amount), note: `独立展示本年；渠道：${analytics.channel === 'all' ? '全部' : channelText(analytics.channel)}`, className: 'card-rose' }
   ];
 });
@@ -1296,16 +1296,16 @@ const trendChartDescription = computed(() => {
   if (isAnnualYearComparison.value) {
     const hasData = annualComparisonRows.value.some((item) => Number(item.summary?.total?.[analytics.metric] || 0) > 0);
     if (!hasData) return '各年汇总对比图，所选年份暂无数据。';
-    return `各年汇总对比图，对比${analytics.years.map((year) => `${year}年`).join('、')}的年度${analytics.metric === 'amount' ? '收款金额' : '收款人数'}。`;
+    return `各年汇总对比图，对比${analytics.years.map((year) => `${year}年`).join('、')}的年度${analytics.metric === 'amount' ? '收款金额' : '收款笔数'}。`;
   }
   if (visibleTrendRows.value.length === 0) return '收款趋势图，当前筛选范围暂无数据。';
   if (isMonthlyYearComparison.value) {
-    return `年度趋势对比图，对比${analytics.years.map((year) => `${year}年`).join('、')}的 1 至 12 月${analytics.metric === 'amount' ? '收款金额' : '收款人数'}。`;
+    return `年度趋势对比图，对比${analytics.years.map((year) => `${year}年`).join('、')}的 1 至 12 月${analytics.metric === 'amount' ? '收款金额' : '收款笔数'}。`;
   }
   const first = visibleTrendRows.value[0];
   const last = visibleTrendRows.value.at(-1);
   const total = visibleTrendRows.value.reduce((sum, item) => sum + Number(item.summary?.total?.[analytics.metric] || 0), 0);
-  return `收款趋势图，从${formatPeriodLabel(trendDisplayDimension.value, first.period)}到${formatPeriodLabel(trendDisplayDimension.value, last.period)}，${analytics.metric === 'amount' ? '合计金额' : '合计人数'}${formatChartValue(total)}。`;
+  return `收款趋势图，从${formatPeriodLabel(trendDisplayDimension.value, first.period)}到${formatPeriodLabel(trendDisplayDimension.value, last.period)}，${analytics.metric === 'amount' ? '合计金额' : '合计笔数'}${formatChartValue(total)}。`;
 });
 const mixChartDescription = computed(() => {
   if (positiveShareRows.value.length === 0) return '渠道占比图，当前筛选范围暂无渠道数据。';
@@ -1723,7 +1723,7 @@ function validateAmount(rule, value, callback) {
 }
 
 function validatePeople(rule, value, callback) {
-  if (value === null || value === undefined || value === '') return callback(new Error('请输入收款人数，无人次时填写 0'));
+  if (value === null || value === undefined || value === '') return callback(new Error('请输入收款笔数，无笔数时填写 0'));
   const number = Number(value);
   if (!Number.isInteger(number) || number < 0) callback(new Error('人数不可为负'));
   else callback();
@@ -2158,8 +2158,8 @@ function recordExportPayload(sourceRows) {
     统计粒度: granularityText(item.granularity),
     收款渠道: channelText(item.channel),
     收款金额: Number(getEffectiveAmount(item) || 0),
-    收款人数: Number(getEffectivePeople(item) || 0),
-    平均每人收款: Number(getEffectivePeople(item)) ? Number(getEffectiveAmount(item)) / Number(getEffectivePeople(item)) : null,
+    收款笔数: Number(getEffectivePeople(item) || 0),
+    客单价: Number(getEffectivePeople(item)) ? Number(getEffectiveAmount(item)) / Number(getEffectivePeople(item)) : null,
     录入方式: entryModeText(item.entryMode),
     备注: item.remark || '',
     附件状态: attachmentText(item.attachmentStatus),
@@ -2274,7 +2274,7 @@ function buildImportPreview() {
     granularity: findHeader(headers, ['统计粒度', '粒度', 'granularity']),
     channel: findHeader(headers, ['收款渠道', '渠道', 'channel']),
     amount: findHeader(headers, ['收款金额', '金额', 'amount']),
-    people: findHeader(headers, ['收款人数', '人数', 'people', 'count']),
+    people: findHeader(headers, ['收款笔数', '收款人数', '笔数', '人数', 'people', 'count']),
     remark: findHeader(headers, ['备注', '异常说明', 'remark', 'note'])
   };
   const hasHeader = Object.values(index).some((value) => value !== -1);

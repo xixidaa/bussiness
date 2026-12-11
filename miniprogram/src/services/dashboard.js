@@ -5,6 +5,51 @@ import {
 import { loadAnnualDashboard } from './annual-dashboard.js';
 import { dateWindow, monthPeriod, periodStatus } from './dashboard-month.js';
 
+// 合并同一轮请求，并在本次加载期间复用相同的趋势结果。
+export function createTrendBatcher(fetchTrends) {
+  const seen = new Map();
+  let batch = [];
+  let scheduled = false;
+
+  function flush() {
+    scheduled = false;
+    const pending = batch;
+    batch = [];
+    if (!pending.length) return;
+    fetchTrends(pending.map((item) => item.query)).then((response) => {
+      for (const [index, item] of pending.entries()) {
+        if (response.error) {
+          seen.delete(item.key);
+          item.resolve(response);
+        } else if (!Array.isArray(response.data) || !Array.isArray(response.data[index])) {
+          seen.delete(item.key);
+          item.resolve({ error: '趋势结果缺失', status: 0 });
+        } else {
+          item.resolve({ data: response.data[index], status: response.status });
+        }
+      }
+    }).catch((failure) => {
+      console.error('批量趋势请求失败', failure);
+      for (const item of pending) {
+        seen.delete(item.key);
+        item.resolve({ error: '趋势加载失败', status: 0 });
+      }
+    });
+  }
+
+  return (query) => {
+    const key = JSON.stringify([query.dimension, query.parentPeriod || '', query.parentPeriods || []]);
+    if (seen.has(key)) return seen.get(key);
+    const promise = new Promise((resolve) => batch.push({ key, query, resolve }));
+    seen.set(key, promise);
+    if (!scheduled) {
+      scheduled = true;
+      Promise.resolve().then(flush);
+    }
+    return promise;
+  };
+}
+
 export async function loadDashboard(selection, trendRequest) {
   if (selection.range === 'yearCompare') return loadAnnualDashboard(selection, trendRequest);
 
@@ -12,14 +57,25 @@ export async function loadDashboard(selection, trendRequest) {
   const parents = dimension === 'day' ? [...new Set([...periods, ...previousPeriods].map((period) => period.slice(0, 7)))] : [];
   const summaryQueries = parents.length ? parents.map((parentPeriod) => ({ dimension, parentPeriod })) : [{ dimension }];
   const detailQuery = selection.range === 'current' ? { dimension: 'day', parentPeriod: selection.period } : null;
-  const requests = detailQuery ? [...summaryQueries, detailQuery] : summaryQueries;
+  const showMonthToDate = detailQuery && selection.period === selection.today.slice(0, 7);
+  const comparisonQueries = showMonthToDate
+    ? [-1, -12].map((offset) => shiftDashboardPeriod(selection.period, offset, 'month'))
+      .filter((period) => {
+        const [year, month] = period.split('-');
+        return dateWindow(year, Number(month), Number(selection.today.slice(8))).needsDays;
+      }).map((parentPeriod) => ({ dimension: 'day', parentPeriod }))
+    : [];
+  // 首轮同时查询同期的日明细，避免等待月汇总后再发起第二轮网络请求。
+  const requests = [...summaryQueries, ...(detailQuery ? [detailQuery] : []), ...comparisonQueries];
   const results = await Promise.all(requests.map((query) => trendRequest(query)));
-  const failure = results.find((result) => result.error);
+  const requiredCount = summaryQueries.length + (detailQuery ? 1 : 0);
+  const failure = results.slice(0, requiredCount).find((result) => result.error);
   if (failure) return failure;
 
   const source = results.slice(0, summaryQueries.length).flatMap((result) => result.data);
-  const monthToDate = detailQuery && selection.period === selection.today.slice(0, 7)
-    ? await loadMonthToDate(selection.today, source, results[summaryQueries.length].data, trendRequest)
+  const comparisonDays = new Map(comparisonQueries.map((query, index) => [query.parentPeriod, results[requiredCount + index]]));
+  const monthToDate = showMonthToDate
+    ? loadMonthToDate(selection.today, source, results[summaryQueries.length].data, comparisonDays)
     : null;
   return {
     data: {
@@ -31,24 +87,24 @@ export async function loadDashboard(selection, trendRequest) {
   };
 }
 
-async function loadMonthToDate(today, monthlyRows, currentDays, trendRequest) {
+function loadMonthToDate(today, monthlyRows, currentDays, comparisonDays) {
   const period = today.slice(0, 7);
   const monthlyByPeriod = new Map(monthlyRows.map((row) => [row.period, row.summary]));
   const periods = [period, shiftDashboardPeriod(period, -1, 'month'), shiftDashboardPeriod(period, -12, 'month')];
   const cutoffDay = Number(today.slice(8));
-  const [current, ...previous] = await Promise.all(periods.map(async (key) => {
+  const [current, ...previous] = periods.map((key) => {
     const [year, month] = key.split('-');
     const { end, needsDays } = dateWindow(year, Number(month), cutoffDay);
     const monthly = monthlyByPeriod.get(key);
     let days;
     if (needsDays && key === period) days = currentDays;
     else if (needsDays && monthly) {
-      const result = await trendRequest({ dimension: 'day', parentPeriod: key });
+      const result = comparisonDays.get(key);
       if (result.error) return { period: key, end, error: result.error };
       days = result.data;
     }
     return { ...monthPeriod(key, monthly, days, end), end };
-  }));
+  });
   return { current, previous };
 }
 
@@ -104,7 +160,9 @@ export function dashboardTrend(analysis, { metric, channel, showChannels, channe
   const points = (rows, key = summaryKey) => rows.map(({ period, hasData, summary }) => ({
     period,
     hasData: key === 'total' ? hasData : summary[key].amount > 0 || summary[key].people > 0,
-    value: summary[key][metric]
+    value: summary[key][metric],
+    // 今日数据尚未结束，用空心点与虚线段标识，避免被误读为业绩暴跌。
+    isToday: period === selection.today
   }));
   const isMonth = selection.range === 'current';
   const rows = isMonth ? alignRows(monthDays(selection.period, selection.today), detailRows) : scope.rows;

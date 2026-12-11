@@ -16,9 +16,11 @@ async function load(years, today, months, days = {}) {
   const queries = [];
   const { data } = await loadDashboard({ range: 'yearCompare', years, today }, async (query) => {
     queries.push(query);
-    return { data: query.dimension === 'month' ? months : (days[query.parentPeriod] ?? []) };
+    const periods = query.parentPeriods || [query.parentPeriod];
+    return { data: query.dimension === 'month' ? months : periods.flatMap((period) => days[period] ?? []) };
   });
-  const dailyQueries = queries.filter((query) => query.dimension === 'day').map((query) => query.parentPeriod).sort();
+  const dailyQueries = queries.filter((query) => query.dimension === 'day')
+    .flatMap((query) => query.parentPeriods || [query.parentPeriod]).sort();
   return { data, queries, dailyQueries };
 }
 
@@ -64,8 +66,9 @@ test('本年柱截至昨日，历史柱及其基期统计全年，上年同期�
     '2025-11': [row('2025-11-14', 100, 10), row('2025-11-15', 50, 5), row('2025-11-16', 150, 15)],
     '2026-11': [row('2026-11-14', 200, 20), row('2026-11-15', 150, 15), row('2026-11-16', 250, 25)]
   };
-  const { data, dailyQueries } = await load(['2022', '2025', '2026'], '2026-11-15', months, days);
+  const { data, dailyQueries, queries } = await load(['2022', '2025', '2026'], '2026-11-15', months, days);
   assert.deepEqual(dailyQueries, ['2021-11', '2022-11', '2024-11', '2025-11', '2026-11']);
+  assert.equal(queries.filter((query) => query.dimension === 'day').length, 1);
   assert.equal(data.annualCutoff, '11-14');
   assert.deepEqual(trend(data, 'annual').series[0].points.map(({ period, value, yoy }) => [period, value, yoy]),
     [['2022', 250, 25], ['2025', 500, 25], ['2026', 225, 125]]);
@@ -90,7 +93,8 @@ test('月初汇总至上月末，元旦本年无已结束日期', async () => {
     '2026-12': [row('2026-12-01', 999, 90)]
   });
   assert.equal(december.data.annualCutoff, '11-30');
-  assert.deepEqual(december.dailyQueries, ['2025-12', '2026-12']);
+  // 截止月在汇总返回前预取，包含可能没有记录的上一自然年。
+  assert.deepEqual(december.dailyQueries, ['2024-12', '2025-12', '2026-12']);
   assert.deepEqual(trend(december.data, 'annual').series[0].points.map(({ value, yoy }) => [value, yoy]),
     [[150, null], [100, 100]]);
 
@@ -107,14 +111,14 @@ test('闰日同比在平年取月末，平年二月末对照闰年时排除 29 �
   const months = [row('2023-02', 100), row('2024-02', 150), row('2025-02', 100)];
   const leap = await load(['2024'], '2024-03-01', months);
   assert.equal(leap.data.annualCutoff, '02-29');
-  assert.deepEqual(leap.dailyQueries, []);
+  assert.deepEqual(leap.dailyQueries, ['2023-03', '2024-03']);
   assert.equal(trend(leap.data, 'annual').series[0].points[0].yoy, 50);
 
   const regular = await load(['2025'], '2025-03-01', months, {
     '2024-02': [row('2024-02-28', 50), row('2024-02-29', 100)]
   });
   assert.equal(regular.data.annualCutoff, '02-28');
-  assert.deepEqual(regular.dailyQueries, ['2024-02']);
+  assert.deepEqual(regular.dailyQueries, ['2024-02', '2024-03', '2025-03']);
   assert.equal(trend(regular.data, 'annual').series[0].points[0].yoy, 100);
   assert.ok(Math.abs(trend(regular.data).series[0].points[1].yoy + 100 / 3) < 1e-10);
 });

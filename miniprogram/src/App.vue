@@ -49,6 +49,13 @@ page,
   --wot-segmented-item-color-active: #0f625a;
 }
 
+/* wot 组件 popup 经 root-portal 渲染时主题变量可能未继承，兜底强制不透明背景，避免弹窗透底 */
+.wd-popup,
+.wd-datetime-picker__popup,
+.wd-select-picker__popup {
+  background: #fffdf8 !important;
+}
+
 page {
   background: #eef3f1;
   color: #142334;

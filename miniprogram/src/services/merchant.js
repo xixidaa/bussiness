@@ -5,6 +5,11 @@ const SESSION_KEY = 'merchant-receipt-session';
 const origin = import.meta.env.VITE_RECEIPT_API_ORIGIN;
 export const sessionUser = shallowRef(null);
 let sessionCheck;
+// 写操作计数：看板据此判断是否因录入/编辑变化而需要重新拉取（tab 缓存失效用）
+let mutationCount = 0;
+export function getMutationCount() {
+  return mutationCount;
+}
 
 export const storage = {
   getItem(key) {
@@ -43,7 +48,7 @@ function send(method, path, data) {
   if (!origin) return Promise.resolve({ error: '尚未配置台账接口地址', status: 0 });
   const token = storage.getItem(SESSION_KEY);
 
-  return new Promise((resolve) => {
+  const attempt = () => new Promise((resolve) => {
     uni.request({
       url: `${origin.replace(/\/$/, '')}/api${path}`,
       method,
@@ -56,6 +61,8 @@ function send(method, path, data) {
           if (path !== '/users/me') uni.reLaunch({ url: '/pages/login/index' });
         }
         if (status >= 200 && status < 300 && body?.code === 0) {
+          // /receipts/trends 虽是 POST，但属读操作，不使看板缓存失效。
+          if (method !== 'GET' && path !== '/receipts/trends') mutationCount += 1;
           resolve({ data: body.data, status });
           return;
         }
@@ -68,6 +75,14 @@ function send(method, path, data) {
         resolve({ error: '网络请求失败，请检查连接后重试', status: 0 });
       }
     });
+  });
+  return attempt().then(async (result) => {
+    const readOnly = method === 'GET' || (method === 'POST' && path === '/receipts/trends');
+    if (!readOnly || !result.error || (result.status !== 0 && result.status < 500)
+      || token !== storage.getItem(SESSION_KEY)) return result;
+    await new Promise((resolve) => setTimeout(resolve, 300));
+    if (token !== storage.getItem(SESSION_KEY)) return result;
+    return attempt();
   });
 }
 
@@ -89,6 +104,14 @@ export async function signOut() {
   const result = await userApi.logout();
   if (!result.error) clearSession();
   return result;
+}
+
+export function hasSessionToken() {
+  return Boolean(storage.getItem(SESSION_KEY));
+}
+
+export function getSessionToken() {
+  return storage.getItem(SESSION_KEY);
 }
 
 export function restoreSession({ refreshProfile = false } = {}) {

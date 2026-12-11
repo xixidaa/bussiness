@@ -7,17 +7,23 @@ const account = ref('');
 const password = ref('');
 const error = ref('');
 const loading = ref(false);
+// 冷启动先遮住登录表单，避免有会话时表单一闪而过
+const booting = ref(true);
 
 function openDashboard() {
-  uni.switchTab({ url: '/pages/dashboard/index' });
+  return new Promise((resolve) => {
+    uni.switchTab({ url: '/pages/dashboard/index', complete: resolve });
+  });
 }
 
 onLoad(async () => {
-  loading.value = true;
   const session = await restoreSession();
-  loading.value = false;
-  if (session.data) openDashboard();
-  else if (session.status !== 401) error.value = session.error;
+  if (session.data) {
+    await openDashboard();
+    return;
+  }
+  booting.value = false;
+  if (session.status !== 401) error.value = session.error;
 });
 
 async function submit() {
@@ -40,7 +46,11 @@ async function submit() {
 
 <template>
   <view class="screen login-screen">
-    <wd-card custom-class="wot-panel" custom-content-class="wot-panel-content">
+    <view v-if="booting" class="booting">
+      <wd-loading size="24" />
+      <text>正在进入…</text>
+    </view>
+    <wd-card v-else custom-class="wot-panel" custom-content-class="wot-panel-content">
       <view class="title login-title">登录收款台账</view>
       <view class="login-field">
         <text class="field-label">账号</text>
@@ -59,6 +69,15 @@ async function submit() {
 
 <style scoped>
 .login-screen { padding-top: 80rpx; }
+.booting {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14rpx;
+  min-height: 50vh;
+  color: #667789;
+  font-size: 26rpx;
+}
 .login-title { margin-bottom: 36rpx; }
 .login-field { margin-bottom: 24rpx; }
 </style>

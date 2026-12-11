@@ -3,14 +3,12 @@ import { computed, nextTick, reactive, ref, shallowRef } from 'vue';
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import { useToast } from '@wot-ui/ui';
 import ReceiptPeriodPicker from '../../components/ReceiptPeriodPicker.vue';
-import ReceiptSelectPicker from '../../components/ReceiptSelectPicker.vue';
 import { filterLedgerRows, ledgerQuery, parseLedgerFilters } from '../../services/ledger.js';
 import { receiptApi, requireUser, sessionUser } from '../../services/merchant.js';
-import { channels, channelLabel, formatMoney, takeLedgerFilter, todayPeriod } from '../../services/period.js';
+import { channelLabel, formatMoney, takeLedgerFilter, todayPeriod } from '../../services/period.js';
 
 const today = ref(todayPeriod());
 const granularities = [{ value: 'day', payload: '日记录' }, { value: 'month', payload: '月记录' }];
-const channelOptions = [{ value: 'all', label: '全部渠道' }, ...channels];
 const tagColors = {
   wechat: { text: '#17623a', background: '#e2f2e8' },
   alipay: { text: '#1c52ad', background: '#e8efff' },
@@ -21,7 +19,6 @@ const blankFilters = () => ({ dateMode: 'single', start: '', end: '', remark: ''
 const toast = useToast('receipt-ledger-toast');
 const granularity = ref('day');
 const parentPeriod = ref(today.value.slice(0, 7));
-const channel = ref('all');
 const draft = reactive(blankFilters());
 const applied = shallowRef(blankFilters());
 const advancedOpen = ref(false);
@@ -32,8 +29,9 @@ const loading = ref(false);
 const error = ref('');
 const limit = ref(20);
 const filters = computed(() => parseLedgerFilters(applied.value));
+// 小程序端不提供渠道筛选，台账固定查询全部渠道。
 const query = computed(() => ledgerQuery({
-  granularity: granularity.value, parentPeriod: parentPeriod.value, channel: channel.value, ...filters.value
+  granularity: granularity.value, parentPeriod: parentPeriod.value, channel: 'all', ...filters.value
 }));
 const isDaily = computed(() => granularity.value === 'day');
 const dateModes = computed(() => [
@@ -110,11 +108,6 @@ function changePeriod(value) {
   applyFilter();
 }
 
-function changeChannel(value) {
-  channel.value = value;
-  applyFilter();
-}
-
 function toggleAdvanced() {
   if (!advancedOpen.value) Object.assign(draft, applied.value);
   filterError.value = '';
@@ -151,7 +144,6 @@ onShow(() => {
   if (filter) {
     granularity.value = filter.granularity;
     parentPeriod.value = filter.parentPeriod;
-    channel.value = filter.channel;
     applied.value = blankFilters();
     advancedOpen.value = false;
     sourceRows.value = null;
@@ -182,7 +174,6 @@ onPullDownRefresh(async () => {
       <view class="filter-controls receipt-control-grid" :class="{ 'has-date-scope': dateScope }">
         <receipt-period-picker v-if="!dateScope" :model-value="parentPeriod" :precision="isDaily ? 'month' : 'year'"
           :today="today" :title="isDaily ? '选择月份' : '选择年份'" @update:model-value="changePeriod" />
-        <receipt-select-picker :model-value="channel" :options="channelOptions" title="收款渠道" @update:model-value="changeChannel" />
       </view>
       <text v-if="dateScope" class="date-scope">{{ dateScope }}</text>
       <view v-if="advancedOpen" class="advanced-filters">
@@ -237,7 +228,7 @@ onPullDownRefresh(async () => {
         </view>
         <view class="filter-metrics">
           <view><text class="muted">收款金额</text><text class="filter-metric amount">{{ formatMoney(filtered.amount) }}</text></view>
-          <view><text class="muted">录入人数</text><text class="filter-metric">{{ filtered.people }} 人</text></view>
+          <view><text class="muted">收款笔数</text><text class="filter-metric">{{ filtered.people }} 笔</text></view>
         </view>
       </view>
       <view v-if="!visible.length && !loading" class="panel muted">当前筛选范围暂无收款记录</view>
@@ -252,7 +243,7 @@ onPullDownRefresh(async () => {
             <text class="amount">{{ formatMoney(row.amount) }}</text>
           </view>
           <view class="record-details">
-            <text class="muted">录入人数 {{ row.people }} 人</text>
+            <text class="muted">收款笔数 {{ row.people }} 笔</text>
             <wd-button size="small" variant="soft" :round="false" @click="edit(row)">编辑</wd-button>
           </view>
           <view v-if="row.isOverridden" class="muted"><text>该月统计按日明细汇总</text></view>

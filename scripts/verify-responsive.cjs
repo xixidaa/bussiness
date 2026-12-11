@@ -93,7 +93,7 @@ async function navigate(page, view) {
       const period = periodDisplay.match(/\d+/g).join('-');
       assert.match(period, /^\d{4}-\d{2}-10$/);
       await field(page, '收款金额').locator('input').fill('125.50');
-      await field(page, '收款人数').locator('input').fill('5');
+      await field(page, '收款笔数').locator('input').fill('5');
       await field(page, '备注 / 异常说明').locator('textarea').fill(`${width}px 连续录入验证`);
       await screenshot(page, width, 'entry');
       await save(page, '.continue-entry-button', { period, channel: 'cash', granularity: 'day' });
@@ -102,7 +102,7 @@ async function navigate(page, view) {
       assert.equal(await field(page, '收款金额').locator('input').inputValue(), '', '保存并继续应清空已提交的金额');
 
       await field(page, '收款金额').locator('input').fill('24.50');
-      await field(page, '收款人数').locator('input').fill('1');
+      await field(page, '收款笔数').locator('input').fill('1');
       await page.locator('.continue-entry-button').click();
       await page.locator('.el-message-box').waitFor();
       await screenshot(page, width, 'append-confirm');
@@ -120,7 +120,7 @@ async function navigate(page, view) {
 
       await chooseChannel(page, field(page, '收款渠道'), '其他');
       await field(page, '收款金额').locator('input').fill('36.25');
-      await field(page, '收款人数').locator('input').fill('1');
+      await field(page, '收款笔数').locator('input').fill('1');
       await save(page, '.save-entry-button', { period, channel: 'other', granularity: 'day' });
       await page.locator('.topbar-actions').getByRole('button', { name: '新建收款', exact: true }).click();
       assert.equal(await dateInput.inputValue(), periodDisplay, '普通保存后新建应沿用日期');
@@ -201,19 +201,19 @@ async function navigate(page, view) {
       const monthlyPeriod = monthlyDisplay.match(/\d+/g).join('-');
       assert.match(monthlyPeriod, /^\d{4}-08$/);
       await field(page, '收款金额').locator('input').fill('88');
-      await field(page, '收款人数').locator('input').fill('4');
+      await field(page, '收款笔数').locator('input').fill('4');
       await save(page, '.continue-entry-button', { period: monthlyPeriod, channel: 'wechat', granularity: 'month' });
       assert.equal(await field(page, '收款日期').locator('input').inputValue(), monthlyDisplay, '月度保存并继续应保留周期');
       assert.ok((await field(page, '收款渠道').innerText()).includes('微信'), '月度保存并继续应保留渠道');
       await screenshot(page, width, 'monthly-entry');
 
       await navigate(page, '导入导出');
-      const duplicateCSV = `\uFEFF收款日期,统计粒度,收款渠道,收款金额,收款人数,备注\n${period},日度,现金,150,6,${accumulated.remark}\n`;
+      const duplicateCSV = `\uFEFF收款日期,统计粒度,收款渠道,收款金额,收款笔数,备注\n${period},日度,现金,150,6,${accumulated.remark}\n`;
       await page.locator('.hidden-file-input').setInputFiles({ name: '重复导入核对.csv', mimeType: 'text/csv', buffer: Buffer.from(duplicateCSV) });
       await page.locator('.import-reconciliation').waitFor();
       assert.ok((await page.locator('.import-reconciliation').innerText()).includes('重复导入，跳过'), '重复导入须提示并跳过');
       await screenshot(page, width, 'duplicate-import');
-      const conflictCSV = `\uFEFF收款日期,统计粒度,收款渠道,收款金额,收款人数,备注\n${period},日度,现金,175,6,冲突核对验证\n`;
+      const conflictCSV = `\uFEFF收款日期,统计粒度,收款渠道,收款金额,收款笔数,备注\n${period},日度,现金,175,6,冲突核对验证\n`;
       await page.locator('.hidden-file-input').setInputFiles({ name: '冲突差额核对.csv', mimeType: 'text/csv', buffer: Buffer.from(conflictCSV) });
       await page.locator('.import-confirmation').waitFor();
       assert.ok((await page.locator('.import-reconciliation').innerText()).includes('25.00'), '应显示同日同渠道的25元差额');

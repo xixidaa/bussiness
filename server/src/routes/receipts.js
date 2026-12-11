@@ -275,7 +275,7 @@ function validateEntryPayload(body) {
   if (!channel) errors.push('渠道必须为 wechat、alipay、cash 或 other');
   if (!period) errors.push('周期格式与粒度不匹配');
   if (!Number.isFinite(amount) || amount <= 0) errors.push('收款金额必须为正数');
-  if (!Number.isInteger(people) || people < 0) errors.push('收款人数不可为负');
+  if (!Number.isInteger(people) || people < 0) errors.push('收款笔数不可为负');
 
   return {
     errors,
@@ -455,6 +455,42 @@ router.get('/trend', async (req, res, next) => {
       .filter((item) => (parentPeriod ? getParentPeriod(dimension, item.period) === parentPeriod : true));
 
     ok(res, buildTrend(records, dimension));
+  } catch (error) {
+    next(error);
+  }
+});
+
+// 批量趋势：一次鉴权、一次读取，返回与 queries 顺序对应的多份趋势结果。
+router.post('/trends', async (req, res, next) => {
+  try {
+    const userId = getCurrentUserId(req);
+    const queries = req.body?.queries;
+    if (!Array.isArray(queries) || queries.length === 0) return fail(res, 400, '趋势查询列表不能为空');
+    if (queries.length > 64) return fail(res, 400, '单次趋势查询数量过多');
+
+    const normalized = [];
+    for (const query of queries) {
+      const dimension = normalizeGranularity(query?.dimension || 'month');
+      const parentPeriod = query?.parentPeriod || '';
+      const parentPeriods = query?.parentPeriods;
+      if (!dimension) return fail(res, 400, '统计粒度必须为 year、month 或 day');
+      if (!validateParentPeriod(dimension, parentPeriod)) return fail(res, 400, '父级日期格式不正确');
+      if (parentPeriods !== undefined && (dimension !== 'day' || parentPeriod || !Array.isArray(parentPeriods)
+        || parentPeriods.length > 32 || parentPeriods.some((item) => !PERIOD_PATTERNS.month.test(item)))) {
+        return fail(res, 400, '日期范围格式不正确');
+      }
+      normalized.push({ dimension, parentPeriod, parentPeriods: parentPeriods || null });
+    }
+
+    const receipts = await getUserReceipts(userId);
+    const results = normalized.map(({ dimension, parentPeriod, parentPeriods }) => {
+      const records = getRecordsForDimension(receipts, dimension).filter((item) =>
+        parentPeriod ? getParentPeriod(dimension, item.period) === parentPeriod
+          : parentPeriods ? parentPeriods.includes(getParentPeriod(dimension, item.period)) : true
+      );
+      return buildTrend(records, dimension);
+    });
+    ok(res, results);
   } catch (error) {
     next(error);
   }

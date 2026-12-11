@@ -69,6 +69,8 @@ function drawTrend({ ctx, width, height }) {
   }
 
   props.series.forEach(({ points, color }, seriesIndex) => {
+    const todayIndex = points.findIndex(({ isToday }) => isToday);
+    const solidEnd = todayIndex > 0 ? todayIndex - 1 : count - 1;
     ctx.fillStyle = color;
     ctx.strokeStyle = color;
     if (props.bars) {
@@ -96,23 +98,46 @@ function drawTrend({ ctx, width, height }) {
       ctx.fill();
     }
 
-    ctx.lineWidth = seriesIndex === 0 ? 2.5 : 1.7;
+    const baseWidth = seriesIndex === 0 ? 2.5 : 1.7;
+    ctx.lineWidth = baseWidth;
     ctx.lineJoin = 'round';
+    // 实线画到今日前一日为止；今日末段单独用虚线，避免被实线覆盖。
     ctx.beginPath();
-    points.forEach(({ value }, index) => {
-      if (!Number.isFinite(value)) return;
+    for (let index = 0; index <= solidEnd; index += 1) {
+      const value = points[index]?.value;
+      if (!Number.isFinite(value)) continue;
       if (Number.isFinite(points[index - 1]?.value)) ctx.lineTo(x(index), y(value));
       else ctx.moveTo(x(index), y(value));
-    });
+    }
     ctx.stroke();
 
     ctx.fillStyle = color;
-    points.forEach(({ value, hasData }, index) => {
-      if (!Number.isFinite(value) || (index !== props.selectedIndex && (count > 12 || !hasData))) return;
+    points.forEach(({ value, hasData, isToday }, index) => {
+      if (!Number.isFinite(value) || (!isToday && index !== props.selectedIndex && (count > 12 || !hasData))) return;
       ctx.beginPath();
       ctx.arc(x(index), y(value), index === props.selectedIndex ? 4 : 2.3, 0, Math.PI * 2);
-      ctx.fill();
+      if (isToday) {
+        ctx.fillStyle = '#fffdf8';
+        ctx.fill();
+        ctx.lineWidth = 2;
+        ctx.stroke();
+        ctx.fillStyle = color;
+        ctx.lineWidth = baseWidth;
+      } else {
+        ctx.fill();
+      }
     });
+
+    if (todayIndex > 0 && Number.isFinite(points[todayIndex]?.value) && Number.isFinite(points[todayIndex - 1]?.value)) {
+      ctx.save();
+      ctx.setLineDash([4, 4]);
+      ctx.lineWidth = baseWidth;
+      ctx.beginPath();
+      ctx.moveTo(x(todayIndex - 1), y(points[todayIndex - 1].value));
+      ctx.lineTo(x(todayIndex), y(points[todayIndex].value));
+      ctx.stroke();
+      ctx.restore();
+    }
   });
 }
 
