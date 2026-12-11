@@ -12,3 +12,13 @@ pnpm-debug.log*
 # Local runtime data
 server/.mongo-data/
 .artifacts/
+
+# IDE / AI assistant local config
+.agents/
+.cursor/
+.gemini/
+.trae/
+.vscode/
+.workbuddy/
+AGENTS.md
+CLAUDE.md
