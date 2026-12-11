@@ -6,6 +6,7 @@
   "versionCode": "100",
   "mp-weixin": {
     "appid": "wxd1e6ad0e282fd5a1",
+    "lazyCodeLoading": "requiredComponents",
     "setting": {
       "urlCheck": true
     }
