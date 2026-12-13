@@ -10,6 +10,7 @@
     { "path": "pages/dashboard/index", "style": { "navigationBarTitleText": "经营看板", "enablePullDownRefresh": true } },
     { "path": "pages/entry/index", "style": { "navigationBarTitleText": "新建收款" } },
     { "path": "pages/ledger/index", "style": { "navigationBarTitleText": "收款台账", "enablePullDownRefresh": true } },
+    { "path": "pages/reports/index", "style": { "navigationBarTitleText": "历史概览", "enablePullDownRefresh": true } },
     { "path": "pages/entry/edit", "style": { "navigationBarTitleText": "编辑收款" } }
   ],
   "globalStyle": {
