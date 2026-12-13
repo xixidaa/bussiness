@@ -1,12 +1,12 @@
 <script setup>
 import { computed, reactive, ref, shallowRef } from 'vue';
-import { onPullDownRefresh, onShow } from '@dcloudio/uni-app';
+import { onHide, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import { dashboardChange, dashboardChannelRows, scopedDashboardSummary } from '../../../../client/src/utils/dashboard.js';
 import ReceiptChart from '../../components/ReceiptChart.vue';
 import ReceiptPeriodPicker from '../../components/ReceiptPeriodPicker.vue';
 import ReceiptSelectPicker from '../../components/ReceiptSelectPicker.vue';
 import { annualChannelAnalysis, annualTrend } from '../../services/annual-dashboard.js';
-import { dashboardTrend, loadDailyOverview, loadDashboard, monthToDateComparison } from '../../services/dashboard.js';
+import { dashboardTrend, loadDailyOverview, loadDashboard, monthToDateComparison, todayEntryTarget } from '../../services/dashboard.js';
 import { receiptApi, requireUser, sessionUser, signOut } from '../../services/merchant.js';
 import { channels, formatMoney, todayPeriod } from '../../services/period.js';
 
@@ -32,6 +32,7 @@ const dashboard = shallowRef(null);
 const dailyOverview = shallowRef({ userId: null, date: '', rows: null, error: '' });
 const loading = ref(false);
 const leaving = ref(false);
+const openingToday = ref(false);
 const error = ref('');
 const logoutError = ref('');
 const metric = ref('amount');
@@ -64,6 +65,7 @@ const dailyRows = computed(() => {
   if (overview.userId !== sessionUser.value?.id || overview.date !== today.value || !overview.rows) return null;
   return overview.rows.map((row, index) => ({
     ...row,
+    isToday: index === 0,
     label: index === 0 ? '今日' : '昨日',
     channels: row.summary ? channels.filter(({ value }) =>
       row.summary[value].amount > 0 || row.summary[value].people > 0) : []
@@ -248,6 +250,34 @@ function changeYearView(value) {
   selectedIndex.value = -1;
 }
 
+async function openToday(day, channel) {
+  const owner = sessionUser.value?.id;
+  if (!day.isToday || !owner || openingToday.value || leaving.value) return;
+  if (day.date !== todayPeriod()) {
+    load({ refreshDaily: true });
+    return;
+  }
+  openingToday.value = true;
+  const version = dailySequence;
+  const active = () => version === dailySequence && sessionUser.value?.id === owner;
+  try {
+    const target = await todayEntryTarget(day.date, channel, receiptApi.list, async (options) => {
+      if (!active()) return;
+      const { tapIndex } = await uni.showActionSheet({ itemList: options.map((item) => item.label) });
+      return options[tapIndex]?.value;
+    });
+    if (!active() || !target) return;
+    if (target.error) uni.showToast({ title: target.error, icon: 'none' });
+    else await uni.navigateTo({ url: target.url });
+  } catch (failure) {
+    if (active() && !failure.errMsg?.includes('cancel')) {
+      uni.showToast({ title: '打开录入失败，请重试', icon: 'none' });
+    }
+  } finally {
+    openingToday.value = false;
+  }
+}
+
 async function logout() {
   if (leaving.value) return;
   leaving.value = true;
@@ -262,6 +292,7 @@ async function logout() {
 }
 
 onShow(() => load({ refreshDaily: true }));
+onHide(() => { dailySequence++; });
 onPullDownRefresh(async () => {
   try { await load({ refreshDaily: true }); }
   finally { uni.stopPullDownRefresh(); }
@@ -278,9 +309,15 @@ onPullDownRefresh(async () => {
 
     <view v-if="sessionUser" class="daily-overview">
       <view v-if="dailyRows" class="daily-cards">
-        <view v-for="day in dailyRows" :key="day.date" class="daily-card">
+        <view v-for="day in dailyRows" :key="day.date" class="daily-card"
+          :hover-class="day.isToday ? 'daily-pressed' : 'none'" @tap="openToday(day)">
           <view class="daily-heading">
-            <text class="daily-name">{{ day.label }}</text><text class="muted">{{ day.date.slice(5) }}</text>
+            <text class="daily-name">{{ day.label }}</text>
+            <view class="daily-date muted">
+              <text>{{ day.date.slice(5) }}</text>
+              <wd-loading v-if="day.isToday && openingToday" size="14" />
+              <wd-icon v-else-if="day.isToday" name="arrow-right" size="24rpx" color="#0f766e" />
+            </view>
           </view>
           <template v-if="day.summary">
             <text class="daily-amount">{{ formatMoney(day.summary.total.amount) }}</text>
@@ -290,7 +327,8 @@ onPullDownRefresh(async () => {
                 backgroundColor: item.color, flexGrow: day.summary[item.value].amount
               }" />
             </view>
-            <view v-for="item in day.channels" :key="item.value" class="daily-channel">
+            <view v-for="item in day.channels" :key="item.value" class="daily-channel"
+              @tap.stop="openToday(day, item.value)">
               <view class="legend-item">
                 <view class="legend-mark" :style="{ backgroundColor: item.color }" /><text>{{ item.label }}</text>
               </view>
@@ -453,6 +491,8 @@ onPullDownRefresh(async () => {
     border: 1rpx solid #dce5e2;
     border-radius: 20rpx;
   }
+  .daily-pressed { background: #e6f2ed; border-color: #82c3b2; }
+  .daily-date { display: flex; align-items: center; gap: 4rpx; }
   .daily-heading, .daily-channel {
     display: flex;
     align-items: baseline;

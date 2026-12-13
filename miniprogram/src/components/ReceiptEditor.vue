@@ -11,17 +11,21 @@ defineOptions({ options: { styleIsolation: 'shared' } });
 
 const props = defineProps({
   userId: { type: String, required: true },
-  record: { type: Object, default: null }
+  record: { type: Object, default: null },
+  newPeriod: { type: String, default: '' }
 });
 const emit = defineEmits(['saved', 'view-ledger']);
 
 const today = todayPeriod();
 const granularities = [{ value: 'day', payload: '日度' }, { value: 'month', payload: '月度' }];
-const dialogSelector = props.record ? 'receipt-edit-dialog' : 'receipt-create-dialog';
+// 看板快捷录入与台账编辑均为独立页面，不读写录入 Tab 的选择和草稿。
+const standalone = Boolean(props.record || props.newPeriod);
+const dialogSelector = standalone ? 'receipt-edit-dialog' : 'receipt-create-dialog';
 const dialog = useDialog(dialogSelector);
 const toast = useToast('receipt-create-toast');
 const entrySession = createEntrySession({
-  storage, userId: props.userId, defaults: { granularity: 'day', period: today, channel: 'wechat' }
+  storage, userId: standalone ? null : props.userId,
+  defaults: { granularity: 'day', period: props.newPeriod || today, channel: 'wechat' }
 });
 const restored = props.record ? null : entrySession.restore();
 const form = reactive(props.record ? { ...props.record } : restored.form);
@@ -33,7 +37,7 @@ const pendingWrite = shallowRef(null);
 const requiresReview = ref(false);
 const busy = computed(() => saving.value || Boolean(pendingWrite.value) || requiresReview.value);
 
-if (!props.record) watch(form, () => entrySession.saveDraft(form));
+if (!standalone) watch(form, () => entrySession.saveDraft(form));
 
 function changeGranularity(granularity) {
   if (busy.value || granularity === form.granularity) return;
@@ -77,6 +81,7 @@ async function prepareWrite() {
   if (props.record) {
     return { id: props.record.id, payload: { ...payload, expectedUpdatedAt: props.record.updatedAt } };
   }
+  if (props.newPeriod) return { payload };
 
   const { channel, granularity, period } = payload;
   const { data, error: lookupError } = await receiptApi.single({ channel, granularity, period });
@@ -107,7 +112,7 @@ async function submit() {
         error.value = '保存结果待确认。重试将使用同一份提交内容。';
       } else {
         pendingWrite.value = null;
-        requiresReview.value = (retrying && [404, 409].includes(result.status)) || Boolean(write.id && [404, 409].includes(result.status));
+        requiresReview.value = (retrying || standalone) && [404, 409].includes(result.status);
         error.value = requiresReview.value ? '请到台账核对最新记录后再处理。' : result.error;
       }
       return;
@@ -116,7 +121,7 @@ async function submit() {
     pendingWrite.value = null;
     error.value = '';
     draftRestored.value = false;
-    if (props.record) emit('saved', result.data);
+    if (standalone) emit('saved', result.data);
     else {
       Object.assign(form, entrySession.saved(write.payload));
       toast.success('已保存');
@@ -149,7 +154,7 @@ function resumeAfterReview() {
 <template>
   <view class="receipt-editor">
     <wd-dialog :selector="dialogSelector" />
-    <wd-toast v-if="!record" selector="receipt-create-toast" />
+    <wd-toast v-if="!standalone" selector="receipt-create-toast" />
 
     <view class="entry-mode">
       <wd-segmented custom-class="receipt-segmented" :options="granularities" :value="form.granularity" :disabled="busy" @change="changeGranularity($event.value)">

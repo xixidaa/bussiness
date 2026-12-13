@@ -1,7 +1,7 @@
 <script setup>
 import { computed, nextTick, reactive, ref, shallowRef } from 'vue';
-import { onPullDownRefresh, onShow } from '@dcloudio/uni-app';
-import { useToast } from '@wot-ui/ui';
+import { onHide, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
+import { useDialog, useToast } from '@wot-ui/ui';
 import ReceiptPeriodPicker from '../../components/ReceiptPeriodPicker.vue';
 import ReceiptSelectPicker from '../../components/ReceiptSelectPicker.vue';
 import { filterLedgerRows, ledgerQuery, parseLedgerFilters } from '../../services/ledger.js';
@@ -19,6 +19,10 @@ const tagColors = {
 };
 const blankFilters = () => ({ dateMode: 'single', start: '', end: '', remark: '', min: '', max: '' });
 const toast = useToast('receipt-ledger-toast');
+const dialog = useDialog('receipt-delete-dialog');
+const openedId = ref(null);
+const deleting = ref(false);
+let navigating = false;
 const granularity = ref('day');
 const parentPeriod = ref(today.value.slice(0, 7));
 const channel = ref('all');
@@ -57,6 +61,7 @@ let sequence = 0;
 let activeQuery = '';
 
 async function load() {
+  openedId.value = null;
   const version = ++sequence;
   const params = query.value;
   const queryKey = JSON.stringify(params);
@@ -90,6 +95,7 @@ async function load() {
 }
 
 function applyFilter() {
+  openedId.value = null;
   limit.value = 20;
   if (activeQuery !== JSON.stringify(query.value) || (!loading.value && (!filtered.value || error.value))) load();
 }
@@ -141,11 +147,53 @@ function resetAdvanced() {
   applyFilter();
 }
 
-function edit({ id, granularity, period, channel }) {
-  uni.navigateTo({ url: `/pages/entry/edit?id=${encodeURIComponent(id)}&granularity=${granularity}&period=${period}&channel=${channel}` });
+function changeSwipe(id, state) {
+  if (state === 'right') openedId.value = id;
+  else if (openedId.value === id) openedId.value = null;
 }
 
+function edit({ id, granularity, period, channel }) {
+  if (navigating || deleting.value || loading.value) return;
+  openedId.value = null;
+  navigating = true;
+  uni.navigateTo({
+    url: `/pages/entry/edit?id=${encodeURIComponent(id)}&granularity=${granularity}&period=${period}&channel=${channel}`,
+    fail: () => {
+      navigating = false;
+      toast.error('打开编辑失败，请重试');
+    }
+  });
+}
+
+async function removeReceipt(row) {
+  const owner = sourceOwner.value;
+  if (navigating || deleting.value || loading.value || !owner || owner !== sessionUser.value?.id) return;
+  openedId.value = null;
+  deleting.value = true;
+  try {
+    const confirmed = await dialog.confirm({
+      title: '确认删除这条收款记录？',
+      msg: `${row.period} · ${channelLabel[row.channel]} · ${formatMoney(row.amount)}\n删除后无法恢复。`,
+      confirmButtonProps: { text: '删除', type: 'danger' }
+    }).then(() => true, () => false);
+    if (!confirmed || sessionUser.value?.id !== owner) return;
+    const result = await receiptApi.remove(row.id);
+    if (sessionUser.value?.id !== owner) return;
+    if (result.error) {
+      toast.error(result.error);
+      if (result.status === 404) await load();
+      return;
+    }
+    toast.success('已删除');
+    await load();
+  } finally {
+    deleting.value = false;
+  }
+}
+
+onHide(() => { openedId.value = null; });
 onShow(() => {
+  navigating = false;
   today.value = todayPeriod();
   const filter = takeLedgerFilter();
   if (filter) {
@@ -170,6 +218,7 @@ onPullDownRefresh(async () => {
 <template>
   <view class="screen ledger">
     <wd-toast selector="receipt-ledger-toast" />
+    <wd-dialog selector="receipt-delete-dialog" />
     <wd-card custom-class="wot-panel">
       <view class="filter-heading">
         <wd-segmented custom-class="receipt-segmented" :options="granularities" :value="granularity" @change="changeGranularity($event.value)">
@@ -242,22 +291,28 @@ onPullDownRefresh(async () => {
       </view>
       <view v-if="!visible.length && !loading" class="panel muted">当前筛选范围暂无收款记录</view>
       <view v-for="row in visible" :key="row.id" class="record">
-        <wd-card custom-class="wot-panel">
-          <view class="record-heading">
-            <view class="record-identity">
-              <text class="record-label">{{ row.period }}</text>
-              <wd-tag size="small" :round="false" :color="tagColors[row.channel].text"
-                :bg-color="tagColors[row.channel].background">{{ channelLabel[row.channel] }}</wd-tag>
+        <wd-swipe-action :model-value="openedId === row.id ? 'right' : 'close'"
+          @update:model-value="changeSwipe(row.id, $event)">
+          <view class="record-body">
+            <view class="record-heading">
+              <view class="record-identity">
+                <text class="record-label">{{ row.period }}</text>
+                <wd-tag size="small" :round="false" :color="tagColors[row.channel].text"
+                  :bg-color="tagColors[row.channel].background">{{ channelLabel[row.channel] }}</wd-tag>
+              </view>
+              <text class="amount">{{ formatMoney(row.amount) }}</text>
             </view>
-            <text class="amount">{{ formatMoney(row.amount) }}</text>
+            <view class="record-details muted">录入人数 {{ row.people }} 人</view>
+            <view v-if="row.isOverridden" class="muted">该月统计按日明细汇总</view>
+            <view v-if="row.remark" class="remark">{{ row.remark }}</view>
           </view>
-          <view class="record-details">
-            <text class="muted">录入人数 {{ row.people }} 人</text>
-            <wd-button size="small" variant="soft" :round="false" @click="edit(row)">编辑</wd-button>
-          </view>
-          <view v-if="row.isOverridden" class="muted"><text>该月统计按日明细汇总</text></view>
-          <view v-if="row.remark" class="remark">{{ row.remark }}</view>
-        </wd-card>
+          <template #right>
+            <view class="record-actions">
+              <view class="record-action edit" role="button" hover-class="pressed" @tap.stop="edit(row)">编辑</view>
+              <view class="record-action delete" role="button" hover-class="pressed" @tap.stop="removeReceipt(row)">删除</view>
+            </view>
+          </template>
+        </wd-swipe-action>
       </view>
       <wd-button v-if="visible.length < filtered.records.length" variant="soft" :round="false" block @click="limit += 20">加载更多</wd-button>
     </template>
@@ -321,13 +376,39 @@ onPullDownRefresh(async () => {
     font-variant-numeric: tabular-nums;
     overflow-wrap: anywhere;
   }
-  .record { margin-bottom: 20rpx; }
-  .record-heading, .record-details { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; }
-  .record-identity { display: flex; align-items: center; flex-wrap: wrap; gap: 8rpx 12rpx; }
+  .record {
+    margin-bottom: 20rpx;
+    overflow: hidden;
+    border: 1rpx solid #dce5e2;
+    border-radius: var(--wot-card-radius);
+    background: var(--wot-card-bg);
+  }
+  .record-body { padding: var(--receipt-panel-padding); line-height: 1.5; }
+  .record-heading { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; }
+  .record-identity { display: flex; align-items: center; flex-wrap: wrap; gap: 8rpx 12rpx; min-width: min-content; }
   .record-label { font-weight: 600; white-space: nowrap; }
   .record-details { margin-top: 10rpx; }
   .amount { font-weight: 700; color: #0f625a; }
-  .record-heading .amount { text-align: right; overflow-wrap: anywhere; }
+  .record-heading .amount {
+    min-width: 0;
+    font-size: 36rpx;
+    font-variant-numeric: tabular-nums;
+    text-align: right;
+    overflow-wrap: anywhere;
+  }
   .remark { margin-top: 12rpx; overflow-wrap: anywhere; }
+  .record-actions { display: flex; height: 100%; }
+  .record-action {
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    width: 136rpx;
+    color: #fff;
+    font-weight: 600;
+
+    &.edit { background: #0f766e; }
+    &.delete { background: #c63943; }
+    &.pressed { opacity: .8; }
+  }
 }
 </style>

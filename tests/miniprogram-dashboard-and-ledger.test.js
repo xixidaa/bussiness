@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyDashboardSummary, sumDashboardRows } from '../client/src/utils/dashboard.js';
-import { loadDailyOverview, loadDashboard, monthToDateComparison } from '../miniprogram/src/services/dashboard.js';
+import { loadDailyOverview, loadDashboard, monthToDateComparison, todayEntryTarget } from '../miniprogram/src/services/dashboard.js';
 import { filterLedgerRows, ledgerQuery, parseLedgerFilters } from '../miniprogram/src/services/ledger.js';
 
 function row(period, amount, people = 0, cash = 0) {
@@ -10,6 +10,41 @@ function row(period, amount, people = 0, cash = 0) {
   summary.cash.amount = cash;
   return { period, summary: sumDashboardRows([{ summary }]) };
 }
+
+test('今日无记录时新建，单渠道时携带原记录 ID 进入编辑', async () => {
+  const day = '2026-12-13';
+  const records = [];
+  const list = async (query) => {
+    assert.deepEqual(query, { granularity: 'day', period: day });
+    return { data: records };
+  };
+  const create = await todayEntryTarget(day, undefined, list, assert.fail);
+  assert.equal(create.url, '/pages/entry/edit?from=dashboard&granularity=day&period=2026-12-13');
+  records.push({ id: 'original', channel: 'cash', amount: 100, remark: '保留原备注' });
+  const edit = await todayEntryTarget(day, undefined, list, assert.fail);
+  assert.equal(edit.url, create.url + '&channel=cash&id=original');
+});
+
+test('今日多渠道按固定顺序选择，点击渠道直接定位，取消选择不跳转', async () => {
+  const day = '2026-12-13';
+  const list = async () => ({ data: [{ id: 'a', channel: 'other' }, { id: 'b', channel: 'alipay' }] });
+  const selected = await todayEntryTarget(day, undefined, list, async (options) => {
+    assert.deepEqual(options.map((option) => option.label), ['支付宝', '其他']);
+    return options[1].value;
+  });
+  assert.match(selected.url, /&channel=other&id=a$/);
+  const direct = await todayEntryTarget(day, 'alipay', list, assert.fail);
+  assert.match(direct.url, /&channel=alipay&id=b$/);
+  assert.equal(await todayEntryTarget(day, undefined, list, async () => null), null);
+});
+
+test('今日渠道已被删除或明细请求失败时，不误入新建或其他渠道', async () => {
+  const day = '2026-12-13';
+  const stale = await todayEntryTarget(day, 'wechat', async () => ({ data: [] }), assert.fail);
+  assert.match(stale.error, /记录已变更/);
+  const failed = await todayEntryTarget(day, undefined, async () => ({ error: '加载失败' }), assert.fail);
+  assert.deepEqual(failed, { error: '加载失败' });
+});
 
 async function loadMonth(today, monthly, daily, period = today.slice(0, 7)) {
   const queries = [];
