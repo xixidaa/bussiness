@@ -136,6 +136,8 @@ test('今日和昨日跨年按实际日期获取，单侧网络失败后另一�
 const inputs = { dateMode: 'single', start: '', end: '', remark: '', min: '', max: '' };
 
 test('台账按单日、单月及同父级时间段查询，跨月和单侧时间段使用最少查询条件', () => {
+  assert.deepEqual(ledgerQuery({ granularity: 'day', parentPeriod: '2026-12' }),
+    { granularity: 'day', parentPeriod: '2026-12' });
   const scope = { granularity: 'day', parentPeriod: '2026-12', channel: 'wechat' };
   const query = (filters) => ledgerQuery({ ...scope, ...parseLedgerFilters({ ...inputs, ...filters }) });
   assert.deepEqual(query({}), { granularity: 'day', parentPeriod: '2026-12', channel: 'wechat' });

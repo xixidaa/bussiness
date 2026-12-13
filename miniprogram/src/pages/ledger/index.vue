@@ -3,14 +3,12 @@ import { computed, nextTick, reactive, ref, shallowRef } from 'vue';
 import { onHide, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import { useDialog, useToast } from '@wot-ui/ui';
 import ReceiptPeriodPicker from '../../components/ReceiptPeriodPicker.vue';
-import ReceiptSelectPicker from '../../components/ReceiptSelectPicker.vue';
 import { filterLedgerRows, ledgerQuery, parseLedgerFilters } from '../../services/ledger.js';
 import { receiptApi, requireUser, sessionUser } from '../../services/merchant.js';
-import { channels, channelLabel, formatMoney, takeLedgerFilter, todayPeriod } from '../../services/period.js';
+import { channelLabel, formatMoney, takeLedgerFilter, todayPeriod } from '../../services/period.js';
 
 const today = ref(todayPeriod());
 const granularities = [{ value: 'day', payload: '日记录' }, { value: 'month', payload: '月记录' }];
-const channelOptions = [{ value: 'all', label: '全部渠道' }, ...channels];
 const tagColors = {
   wechat: { text: '#17623a', background: '#e2f2e8' },
   alipay: { text: '#1c52ad', background: '#e8efff' },
@@ -25,7 +23,6 @@ const deleting = ref(false);
 let navigating = false;
 const granularity = ref('day');
 const parentPeriod = ref(today.value.slice(0, 7));
-const channel = ref('all');
 const draft = reactive(blankFilters());
 const applied = shallowRef(blankFilters());
 const advancedOpen = ref(false);
@@ -37,7 +34,7 @@ const error = ref('');
 const limit = ref(20);
 const filters = computed(() => parseLedgerFilters(applied.value));
 const query = computed(() => ledgerQuery({
-  granularity: granularity.value, parentPeriod: parentPeriod.value, channel: channel.value, ...filters.value
+  granularity: granularity.value, parentPeriod: parentPeriod.value, ...filters.value
 }));
 const isDaily = computed(() => granularity.value === 'day');
 const dateModes = computed(() => [
@@ -116,11 +113,6 @@ function changePeriod(value) {
   applyFilter();
 }
 
-function changeChannel(value) {
-  channel.value = value;
-  applyFilter();
-}
-
 function toggleAdvanced() {
   if (!advancedOpen.value) Object.assign(draft, applied.value);
   filterError.value = '';
@@ -191,6 +183,11 @@ async function removeReceipt(row) {
   }
 }
 
+function openReports() {
+  openedId.value = null;
+  uni.navigateTo({ url: '/pages/reports/index' });
+}
+
 onHide(() => { openedId.value = null; });
 onShow(() => {
   navigating = false;
@@ -199,7 +196,6 @@ onShow(() => {
   if (filter) {
     granularity.value = filter.granularity;
     parentPeriod.value = filter.parentPeriod;
-    channel.value = filter.channel;
     applied.value = blankFilters();
     advancedOpen.value = false;
     sourceRows.value = null;
@@ -228,12 +224,12 @@ onPullDownRefresh(async () => {
           {{ advancedOpen ? '收起筛选' : filterCount ? `筛选 ${filterCount}` : '筛选' }}
         </wd-button>
       </view>
-      <view class="filter-controls receipt-control-grid" :class="{ 'has-date-scope': dateScope }">
+      <view class="filter-controls receipt-control-grid">
         <receipt-period-picker v-if="!dateScope" :model-value="parentPeriod" :precision="isDaily ? 'month' : 'year'"
           :today="today" :title="isDaily ? '选择月份' : '选择年份'" @update:model-value="changePeriod" />
-        <receipt-select-picker :model-value="channel" :options="channelOptions" title="收款渠道" @update:model-value="changeChannel" />
+        <text v-else class="date-scope">{{ dateScope }}</text>
+        <wd-button custom-class="history-button" variant="soft" :round="false" block @click="openReports">历史概览</wd-button>
       </view>
-      <text v-if="dateScope" class="date-scope">{{ dateScope }}</text>
       <view v-if="advancedOpen" class="advanced-filters">
         <wd-segmented custom-class="receipt-segmented" :options="dateModes" :value="draft.dateMode" @change="draft.dateMode = $event.value">
           <template #label="{ option }">{{ option.payload }}</template>
@@ -286,7 +282,7 @@ onPullDownRefresh(async () => {
         </view>
         <view class="filter-metrics">
           <view><text class="muted">收款金额</text><text class="filter-metric amount">{{ formatMoney(filtered.amount) }}</text></view>
-          <view><text class="muted">录入人数</text><text class="filter-metric">{{ filtered.people }} 人</text></view>
+          <view><text class="muted">收款笔数</text><text class="filter-metric">{{ filtered.people }} 笔</text></view>
         </view>
       </view>
       <view v-if="!visible.length && !loading" class="panel muted">当前筛选范围暂无收款记录</view>
@@ -302,7 +298,7 @@ onPullDownRefresh(async () => {
               </view>
               <text class="amount">{{ formatMoney(row.amount) }}</text>
             </view>
-            <view class="record-details muted">录入人数 {{ row.people }} 人</view>
+            <view class="record-details muted">收款笔数 {{ row.people }} 笔</view>
             <view v-if="row.isOverridden" class="muted">该月统计按日明细汇总</view>
             <view v-if="row.remark" class="remark">{{ row.remark }}</view>
           </view>
@@ -337,12 +333,17 @@ onPullDownRefresh(async () => {
   }
   .filter-controls {
     margin-top: var(--receipt-control-gap);
+    align-items: center;
 
-    &.has-date-scope { grid-template-columns: minmax(0, 1fr); }
+    :deep(.history-button) {
+      min-height: var(--receipt-control-height);
+      padding: 0 12rpx;
+      font-size: var(--receipt-control-font-size);
+      --wot-button-radius-main: var(--receipt-control-radius);
+    }
   }
   .date-scope {
     display: block;
-    margin-top: 12rpx;
     color: #0f625a;
     font-size: 25rpx;
     font-weight: 600;

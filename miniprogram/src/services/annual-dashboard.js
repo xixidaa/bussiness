@@ -63,15 +63,14 @@ export async function loadAnnualDashboard(selection, trendRequest) {
   const byYear = new Map(windows.map((window) => {
     const { year } = window;
     const months = monthsFor(window);
-    const annual = yearSummary(year, months);
-    const fullAnnual = cutoff === '12-31' ? annual : yearSummary(year, monthsFor(dateWindow(year, 12, 31)));
-    return [year, { months, annual, fullAnnual }];
+    const fullAnnual = yearSummary(year, cutoff === '12-31' ? months : monthsFor(dateWindow(year, 12, 31)));
+    return [year, { months, fullAnnual }];
   }));
   // 上年可能同时出现在历史全年柱和本年同期基期，分别保存两套结果。
   const currentAnnualPair = annualPair.map((year, index) =>
     yearSummary(year, annualWindows.length ? monthsFor(annualWindows[index]) : []));
 
-  return { data: { years, byYear, cutoff, currentYear, annualCutoff, currentAnnualPair } };
+  return { data: { years, byYear, cutoff, currentYear, annualCutoff, currentAnnualPair, previousEnd: annualWindows[1]?.end } };
 }
 
 function comparePeriod(current, previous, key, metric) {
@@ -84,15 +83,35 @@ function comparePeriod(current, previous, key, metric) {
   return { period: current.period, status, previousStatus, hasData: status === 'present', value, yoy };
 }
 
-export function annualTrend({ years, byYear, currentYear, currentAnnualPair }, { metric, channel, yearView }) {
+// 年柱和渠道以相同的日期为准。总额和单个渠道分别判断能否精确截取上年同期。
+function annualComparison(data, year, key, metric) {
+  const { currentYear, byYear, currentAnnualPair, annualCutoff, previousEnd } = data;
+  const lastYear = previousYear(year);
+  const fullPrevious = byYear.get(lastYear).fullAnnual;
+  const isCurrent = year === currentYear;
+  const current = isCurrent ? currentAnnualPair[0] : byYear.get(year).fullAnnual;
+  const samePeriod = isCurrent ? currentAnnualPair[1] : fullPrevious;
+  const useFullYear = Boolean(isCurrent && annualCutoff && periodStatus(samePeriod, key) !== 'present'
+    && periodStatus(fullPrevious, key) === 'present');
+  const baseline = useFullYear ? fullPrevious : samePeriod;
+  const point = comparePeriod(current, baseline, key, metric);
+  return {
+    ...point,
+    useFullYear,
+    previousValue: point.previousStatus === 'present' ? baseline.summary[key][metric] : null,
+    previousLabel: isCurrent && !useFullYear && previousEnd
+      ? `${lastYear} 年 1/1 至 ${previousEnd.slice(5).replace('-', '/')}`
+      : `${lastYear} 年全年`
+  };
+}
+
+export function annualTrend(data, { metric, channel, yearView }) {
+  const { years, byYear } = data;
   const key = channel === 'all' ? 'total' : channel;
   if (yearView === 'annual') {
-    const points = years.map((year) => {
-      const [current, previous] = year === currentYear
-        ? currentAnnualPair
-        : [byYear.get(year).fullAnnual, byYear.get(previousYear(year)).fullAnnual];
-      return { ...comparePeriod(current, previous, key, metric), color: yearColor(year) };
-    });
+    const points = years.map((year) => ({
+      ...annualComparison(data, year, key, metric), color: yearColor(year)
+    }));
     return {
       title: '各年汇总对比',
       labels: years,
@@ -126,25 +145,24 @@ export function annualTrend({ years, byYear, currentYear, currentAnnualPair }, {
   };
 }
 
-export function annualChannelAnalysis({ byYear }, year, channel, channels) {
-  const current = byYear.get(year).annual;
-  const previous = byYear.get(previousYear(year)).annual;
+export function annualChannelAnalysis(data, year, channel, channels) {
   const key = channel === 'all' ? 'total' : channel;
-  const status = periodStatus(current, key);
-  const total = status === 'present' ? current.summary[key].amount : 0;
+  const { status, value: totalValue } = annualComparison(data, year, key, 'amount');
+  const total = totalValue ?? 0;
   const rows = channels.filter((item) => channel === 'all' || item.value === channel).map((item) => {
-    const point = comparePeriod(current, previous, item.value, 'amount');
-    const value = current.summary[item.value].amount;
+    const point = annualComparison(data, year, item.value, 'amount');
+    const value = point.value ?? 0;
     return {
+      ...point,
       key: item.value,
       label: item.label,
       color: item.color,
       value,
-      percent: total ? Number((value / total * 100).toFixed(1)) : null,
-      yoy: point.yoy,
-      status: point.status,
-      previousStatus: point.previousStatus
+      percent: total ? Number((value / total * 100).toFixed(1)) : null
     };
   });
-  return { total, status, rows };
+  const range = year === data.currentYear
+    ? (data.annualCutoff ? `${year} 年 1/1 至 ${data.annualCutoff.replace('-', '/')}` : '本年暂无已结束日期')
+    : `${year} 年全年`;
+  return { total, status, rows, range, hasFallback: rows.some((row) => row.hasData && row.useFullYear) };
 }

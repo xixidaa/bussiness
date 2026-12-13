@@ -49,7 +49,7 @@ function confirmAppend(record, payload) {
   const total = Math.round((record.amount + payload.amount) * 100) / 100;
   return dialog.confirm({
     title: '确认累计到现有汇总',
-    msg: `原有 ¥${money(record.amount)} / ${record.people} 人，本次 ¥${money(payload.amount)} / ${payload.people} 人。确认后累计为 ¥${money(total)} / ${record.people + payload.people} 人。`,
+    msg: `原有 ¥${money(record.amount)} / ${record.people} 笔，本次 ¥${money(payload.amount)} / ${payload.people} 笔。确认后累计为 ¥${money(total)} / ${record.people + payload.people} 笔。`,
     confirmButtonProps: { text: '确认累计' }
   }).then(() => true, () => false);
 }
@@ -68,7 +68,7 @@ function validate() {
     return { key: 'amount', message: '金额必须大于 0' };
   }
   if (form.people === null || !Number.isInteger(Number(form.people)) || Number(form.people) < 0) {
-    return { key: 'people', message: '请输入收款人数，无人次时填写 0' };
+    return { key: 'people', message: '请输入收款笔数，无笔数时填写 0' };
   }
   return null;
 }
@@ -187,10 +187,10 @@ function resumeAfterReview() {
       </view>
 
       <view class="entry-field" :class="{ 'has-error': fieldError?.key === 'people' }">
-        <text class="field-label">收款人数</text>
+        <text class="field-label">收款笔数</text>
         <wd-input type="number" :disabled="busy" :error="fieldError?.key === 'people'" :model-value="form.people ?? ''"
           placeholder="0" custom-class="receipt-input" @update:model-value="updateField('people', $event === '' ? null : $event)">
-          <template #suffix><text class="entry-unit">人</text></template>
+          <template #suffix><text class="entry-unit">笔</text></template>
         </wd-input>
         <text v-if="fieldError?.key === 'people'" class="entry-error error" role="alert">{{ fieldError.message }}</text>
       </view>

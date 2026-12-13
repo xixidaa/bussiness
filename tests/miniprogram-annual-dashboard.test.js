@@ -76,8 +76,13 @@ test('本年柱截至昨日，历史柱及其基期统计全年，上年同期�
   assert.equal(monthly.labels.at(-1), '11月');
   assert.equal(monthly.series[2].points[10].value, 350);
   assert.equal(monthly.preferredIndex, 10);
-  assert.equal(annualChannelAnalysis(data, '2026', 'all', channels).total, 375);
-  assert.equal(annualChannelAnalysis(data, '2025', 'all', channels).total, 150);
+  const mix = annualChannelAnalysis(data, '2026', 'all', channels);
+  assert.equal(mix.total, 225);
+  assert.equal(mix.rows[0].previousValue, 100);
+  assert.equal(mix.rows[0].yoy, 125);
+  assert.equal(mix.rows[0].useFullYear, false);
+  assert.equal(mix.rows[0].previousLabel, '2025 年 1/1 至 11/14');
+  assert.equal(annualChannelAnalysis(data, '2025', 'all', channels).total, 500);
 });
 
 test('月初汇总至上月末，元旦本年无已结束日期', async () => {
@@ -150,21 +155,41 @@ test('截止月月汇总不可拆分，历史完整月份沿用汇总，同渠�
     [[60, 60], [0, 0], [40, 40], [0, 0]]);
 });
 
-test('月末前一天缺日明细，本年的月线和渠道仍使用完整月汇总', async () => {
+test('月末前一天缺日明细，月线取整月，年度渠道和年柱都不把整月作为截至昨日的数据', async () => {
   const { data, dailyQueries } = await load(['2026'], '2026-04-30', [row('2025-04', 30), row('2026-04', 90)]);
   assert.deepEqual(dailyQueries, ['2025-04', '2026-04']);
   assert.equal(trend(data, 'annual').series[0].points[0].status, 'incomplete');
   assert.equal(trend(data).series[0].points[3].value, 90);
-  assert.equal(annualChannelAnalysis(data, '2026', 'all', channels).total, 90);
+  assert.equal(annualChannelAnalysis(data, '2026', 'all', channels).status, 'incomplete');
 });
 
-test('只有上年截止月缺少日明细时保留今年的数据点，同比留空', async () => {
-  const { data } = await load(['2026'], '2026-04-08', [row('2025-04', 30), row('2026-04', 90)], {
-    '2026-04': [row('2026-04-07', 90)]
+test('上年截止月仅有月汇总时对比上年全年，金额和笔数均排除今天', async () => {
+  const { data } = await load(['2026'], '2026-04-08', [row('2025-04', 30, 3), row('2025-12', 90, 5), row('2026-04', 99, 11)], {
+    '2026-04': [row('2026-04-07', 90, 10), row('2026-04-08', 9, 1)]
   });
   const point = trend(data, 'annual').series[0].points[0];
   assert.equal(point.value, 90);
-  assert.equal(point.yoy, null);
-  assert.equal(point.previousStatus, 'incomplete');
+  assert.equal(point.yoy, -25);
+  assert.equal(point.previousValue, 120);
+  assert.equal(point.previousLabel, '2025 年全年');
+  assert.equal(point.useFullYear, true);
+  assert.equal(trend(data, 'annual', 'people').series[0].points[0].yoy, 25);
   assert.equal(trend(data).preferredIndex, 3);
+});
+
+test('同渠道单独选基期，微信取同期、现金取全年、上年无记录的渠道不生成涨跌幅', async () => {
+  const { data } = await load(['2026'], '2026-12-13', [
+    row('2025-12', 100, 10, 60), row('2026-12', 90, 9, 30)
+  ], {
+    '2025-12': [row('2025-12-12', 60, 6), row('2025-12-13', 40, 4)],
+    '2026-12': [row('2026-12-12', 90, 9, 30)]
+  });
+  const mix = annualChannelAnalysis(data, '2026', 'all', channels);
+  assert.equal(mix.hasFallback, true);
+  assert.deepEqual(mix.rows.map(({ key, previousValue, useFullYear, yoy }) => [key, previousValue, useFullYear, yoy]), [
+    ['wechat', 60, false, 50], ['alipay', null, false, null],
+    ['cash', 60, true, -50], ['other', null, false, null]
+  ]);
+  assert.equal(trend(data, 'annual').series[0].points[0].previousValue, 160);
+  assert.equal(trend(data, 'annual', 'amount', 'wechat').series[0].points[0].previousValue, 60);
 });
