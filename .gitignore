@@ -22,3 +22,4 @@ server/.mongo-data/
 .workbuddy/
 AGENTS.md
 CLAUDE.md
+*.miora
