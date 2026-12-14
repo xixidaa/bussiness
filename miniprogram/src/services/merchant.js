@@ -140,6 +140,10 @@ export const receiptItemsApi = {
   write: (payload) => send('POST', '/receipt-items', payload),
   undo: (id) => send('POST', '/receipt-items', { action: 'undo', id, requestId: 'undo-' + id })
 };
+export const dailyProfitApi = {
+  read: (period) => send('GET', '/daily-profits', { period }),
+  write: (payload) => send('POST', '/daily-profits', payload)
+};
 const userApi = createUserApi(send);
 
 export async function signIn(account, password) {

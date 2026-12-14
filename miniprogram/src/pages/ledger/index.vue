@@ -299,15 +299,19 @@ onPullDownRefresh(async () => {
         <wd-swipe-action :disabled="!!row.hasItems" :model-value="openedId === row.id ? 'right' : 'close'"
           @update:model-value="changeSwipe(row.id, $event)">
           <view class="record-body">
-            <view class="record-heading">
-              <view class="record-identity">
-                <text class="record-label">{{ row.period }}</text>
-                <wd-tag size="small" :round="false" :color="tagColors[row.channel].text"
-                  :bg-color="tagColors[row.channel].background">{{ channelLabel[row.channel] }}</wd-tag>
+            <view class="record-summary">
+              <view class="record-info">
+                <view class="record-identity">
+                  <text class="record-label">{{ row.period }}</text>
+                  <wd-tag size="small" :round="false" :color="tagColors[row.channel].text"
+                    :bg-color="tagColors[row.channel].background">{{ channelLabel[row.channel] }}</wd-tag>
+                </view>
+                <view class="record-details muted">收款笔数 {{ row.people }} 笔</view>
               </view>
-              <text class="amount">{{ formatMoney(row.amount) }}</text>
+              <text class="amount" :class="{ 'amount-long': row.amount >= 100000, 'amount-extra-long': row.amount >= 10000000 }">
+                {{ formatMoney(row.amount) }}
+              </text>
             </view>
-            <view class="record-details muted">收款笔数 {{ row.people }} 笔</view>
             <view v-if="row.isOverridden" class="muted">该月统计按日明细汇总</view>
             <view v-if="row.remark" class="remark">{{ row.remark }}</view>
           </view>
@@ -318,11 +322,12 @@ onPullDownRefresh(async () => {
             </view>
           </template>
         </wd-swipe-action>
-        <wd-button v-if="row.granularity === 'day'" size="small" variant="text"
-          @click="expandedReceiptId = expandedReceiptId === row.id ? null : row.id">
-          {{ expandedReceiptId === row.id ? '收起明细' : row.hasItems ? '逐笔明细与核对' : '核对全天总额' }}
-        </wd-button>
-        <ledger-receipt-items v-if="expandedReceiptId === row.id" :row="row" @changed="load" />
+        <view v-if="row.hasItems" class="record-expand" role="button" :aria-expanded="expandedReceiptId === row.id"
+          hover-class="pressed" @tap="expandedReceiptId = expandedReceiptId === row.id ? null : row.id">
+          <text>{{ expandedReceiptId === row.id ? '收起明细' : '逐笔明细与核对' }}</text>
+          <wd-icon :name="expandedReceiptId === row.id ? 'arrow-up' : 'arrow-right'" size="30rpx" />
+        </view>
+        <ledger-receipt-items v-if="row.hasItems && expandedReceiptId === row.id" :row="row" @changed="load" />
       </view>
       <wd-button v-if="visible.length < filtered.records.length" variant="soft" :round="false" block @click="limit += 20">加载更多</wd-button>
     </template>
@@ -399,20 +404,33 @@ onPullDownRefresh(async () => {
     background: var(--wot-card-bg);
   }
   .record-body { padding: var(--receipt-panel-padding); line-height: 1.5; }
-  .record-heading { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; }
-  .record-identity { display: flex; align-items: center; flex-wrap: wrap; gap: 8rpx 12rpx; min-width: min-content; }
+  .record-summary, .record-expand, .record-heading { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; }
+  .record-info { min-width: 0; }
+  .record-identity { display: flex; align-items: center; flex-wrap: wrap; gap: 8rpx 12rpx; }
+  .record-expand {
+    margin: 0 var(--receipt-panel-padding);
+    border-top: 1rpx solid #dce5e2;
+    min-height: 44px;
+    color: #0f766e;
+    font-size: 27rpx;
+    &.pressed { opacity: .75; }
+  }
   .record-label { font-weight: 600; white-space: nowrap; }
   .record-details { margin-top: 10rpx; }
   .amount { font-weight: 700; color: #0f625a; }
-  .record-heading .amount {
-    min-width: 0;
-    font-size: 36rpx;
+  .record-summary .amount {
+    flex-shrink: 0;
+    max-width: 62%;
+    font-size: 42rpx;
+    line-height: 1.2;
     font-variant-numeric: tabular-nums;
     text-align: right;
     overflow-wrap: anywhere;
+    &.amount-long { font-size: 36rpx; }
+    &.amount-extra-long { font-size: 30rpx; }
   }
   .remark { margin-top: 12rpx; overflow-wrap: anywhere; }
-  .record-actions { display: flex; height: 100%; }
+  .record-actions { display: flex; align-items: stretch; height: 100%; }
   .record-action {
     display: flex;
     align-items: center;

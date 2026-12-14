@@ -52,7 +52,7 @@ async function reconcile() {
   const owner = sessionUser.value?.id;
   if (!owner || busy.value) return;
   if (!pending.value && !/^\d+$/.test(String(people.value).trim())) {
-    error.value = '请输入全天收款笔数';
+    error.value = '请输入该渠道全天笔数';
     return;
   }
   const payload = pending.value || {
@@ -115,7 +115,7 @@ onMounted(() => load());
   <view class="items-panel">
     <view class="items-head">
       <text>逐笔明细</text>
-      <wd-button size="small" variant="soft" :disabled="busy" @click="startCheck">核对全天总额</wd-button>
+      <wd-button size="small" variant="soft" :disabled="busy" @click="startCheck">核对渠道总额</wd-button>
     </view>
     <view v-for="item in items" :key="item.id" class="item-line">
       <view class="item-name">
@@ -135,16 +135,16 @@ onMounted(() => load());
     <wd-popup :model-value="checking" position="bottom" root-portal round safe-area-inset-bottom :z-index="950" :close-on-click-modal="false">
       <view class="reconcile-sheet">
         <view class="items-head">
-          <text>核对全天总额</text>
+          <text>核对渠道总额</text>
           <wd-button size="small" variant="text" :disabled="busy" @click="checking = false">关闭</wd-button>
         </view>
         <text class="muted">{{ row.period }} · {{ channelLabel[row.channel] }} · 包含当天已记明细</text>
-        <text class="item-label">全天收款金额</text>
+        <text class="item-label">该渠道全天金额</text>
         <wd-input type="digit" v-model="amount" :disabled="busy || !!pending" />
-        <text class="item-label">全天收款笔数</text>
+        <text class="item-label">该渠道全天笔数</text>
         <wd-input type="number" v-model="people" :disabled="busy || !!pending" />
         <text v-if="error" class="error">{{ error }}</text>
-        <wd-button block :loading="busy" :disabled="busy" @click="reconcile">{{ pending ? '重试确认' : '确认全天总额' }}</wd-button>
+        <wd-button block :loading="busy" :disabled="busy" @click="reconcile">{{ pending ? '重试确认' : '确认渠道总额' }}</wd-button>
       </view>
     </wd-popup>
   </view>

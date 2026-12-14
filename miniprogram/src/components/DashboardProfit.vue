@@ -2,7 +2,7 @@
 import { computed, ref, shallowRef, watch } from 'vue';
 import { getMutationCount, receiptItemsApi, sessionUser } from '../services/merchant.js';
 import { formatMoney } from '../services/period.js';
-import { profitAnnualComparison, profitPeriods, totalProfit } from '../services/receipt-profit.js';
+import { profitAnnualComparison, profitPeriods, profitRate, totalProfit } from '../services/receipt-profit.js';
 import { yearColor } from '../services/annual-dashboard.js';
 import { changeText } from '../services/reports.js';
 import ReceiptChart from './ReceiptChart.vue';
@@ -35,10 +35,12 @@ const days = computed(() => result.value?.days ?? []);
 const summaries = computed(() => {
   if (!result.value) return [];
   const { today } = props.selection;
+  const daily = totalProfit(days.value, today, today);
+  const monthly = totalProfit(days.value, today.slice(0, 7) + '-01', today);
   return [
-    { title: '今日', people: result.value.todayPeople, ...totalProfit(days.value, today, today) },
-    { title: '本月', people: result.value.monthPeople, ...totalProfit(days.value, today.slice(0, 7) + '-01', today) }
-  ];
+    { title: daily.fullDays ? '今日全店毛利' : daily.hasData ? '今日已录入毛利' : '今日毛利', people: result.value.todayPeople, ...daily },
+    { title: '本月累计毛利', people: result.value.monthPeople, ...monthly }
+  ].map((item) => ({ ...item, rate: profitRate(item.profitCents, item.coveredAmountCents) }));
 });
 const annualRows = computed(() => annual.value
   ? props.selection.years.map((year) => profitAnnualComparison(days.value, year, props.selection.today))
@@ -52,8 +54,8 @@ const series = computed(() => [{
   color: '#0f766e',
   points: (annual.value ? annualRows.value : trendRows.value).map((row) => ({
     color: row.year ? yearColor(row.year) : undefined,
-    value: row.covered ? row.profitCents / 100 : null,
-    hasData: row.covered > 0
+    value: row.hasData ? row.profitCents / 100 : null,
+    hasData: row.hasData
   }))
 }]);
 const hasTrend = computed(() => series.value[0].points.some(({ hasData }) => hasData));
@@ -62,7 +64,7 @@ watch(() => props.selection, () => { active.value = -1; });
 
 <template>
   <view class="panel profit-panel">
-    <view class="profit-title">已录入毛利</view>
+    <view class="profit-title">毛利分析</view>
     <view v-if="failure" class="muted">
       <text>毛利数据加载失败</text>
       <wd-button variant="text" size="small" @click="retry += 1">重试</wd-button>
@@ -72,21 +74,21 @@ watch(() => props.selection, () => { active.value = -1; });
       <view class="profit-summaries">
         <view v-for="item in summaries" :key="item.title" class="profit-summary">
           <text>{{ item.title }}</text>
-          <text class="profit-value">{{ item.covered ? formatMoney(item.profitCents / 100) : '毛利未录入' }}</text>
-          <text class="muted">已填 {{ item.covered }} / {{ item.people }} 笔</text>
-          <text v-if="item.coveredAmountCents" class="muted">已填部分毛利率 {{ (item.profitCents / item.coveredAmountCents * 100).toFixed(1) }}%</text>
+          <text class="profit-value">{{ item.hasData ? formatMoney(item.profitCents / 100) : '—' }}</text>
+          <text v-if="item.hasData" class="muted">毛利率 {{ item.rate }}</text>
+          <text v-if="item.people" class="muted">已覆盖 {{ item.covered }} / {{ item.people }} 笔</text>
         </view>
       </view>
       <view class="profit-title">{{ annual ? '年度毛利同比' : '毛利趋势' }}</view>
       <receipt-chart v-if="hasTrend && chartVisible" :labels="labels" :series="series" :area="false"
         :bars="annual" :selectable="!annual" :selected-index="active" @select="active = $event" />
       <text v-if="!hasTrend && !annual" class="muted">所选期间暂无毛利数据</text>
-      <text v-if="!annual && trendRows[active]" class="muted">{{ trendRows[active].period }} · {{ trendRows[active].covered
-        ? formatMoney(trendRows[active].profitCents / 100) + ' · 已填 ' + trendRows[active].covered + ' 笔' : '毛利未录入' }}</text>
+      <text v-if="!annual && trendRows[active]" class="muted">{{ trendRows[active].period }} · {{ trendRows[active].hasData
+        ? formatMoney(trendRows[active].profitCents / 100) + ' · 已覆盖 ' + trendRows[active].covered + ' 笔' : '—' }}</text>
       <view v-for="row in annualRows" :key="row.year" class="profit-year">
         <view><text>{{ row.year }} 年</text><text v-if="row.end && row.year === selection.today.slice(0, 4)" class="muted">截至 {{ row.end.slice(5) }}</text></view>
         <view>
-          <text>{{ !row.end ? '暂无已结束日期' : row.covered ? formatMoney(row.profitCents / 100) : '毛利未录入' }}</text>
+          <text>{{ !row.end ? '暂无已结束日期' : row.hasData ? formatMoney(row.profitCents / 100) : '—' }}</text>
           <text v-if="row.end" :class="{ gain: row.percent > 0, loss: row.percent < 0, muted: row.percent === null }">
             {{ row.percent === null ? '暂无可比数据' : '同比 ' + changeText(row.percent) }}
           </text>

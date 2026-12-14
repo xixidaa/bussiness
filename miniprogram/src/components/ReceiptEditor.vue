@@ -3,6 +3,7 @@ import { computed, reactive, ref, shallowRef, watch } from 'vue';
 import { useDialog, useToast } from '@wot-ui/ui';
 import { createEntrySession, receiptPayload } from '../../../client/src/utils/entry-session.js';
 import { createReceiptRequestId } from '../../../shared/receipt-api.js';
+import DailyProfitEditor from './DailyProfitEditor.vue';
 import ReceiptPeriodPicker from './ReceiptPeriodPicker.vue';
 import ReceiptChannelChoice from './ReceiptChannelChoice.vue';
 import { receiptApi, sessionUser, storage } from '../services/merchant.js';
@@ -12,6 +13,7 @@ defineOptions({ options: { styleIsolation: 'shared' } });
 
 const props = defineProps({
   userId: { type: String, required: true },
+  refresh: Number,
   record: { type: Object, default: null },
   newPeriod: { type: String, default: '' }
 });
@@ -21,6 +23,9 @@ const today = todayPeriod();
 const granularities = [{ value: 'day', payload: '日度' }, { value: 'month', payload: '月度' }];
 // 看板快捷录入与台账编辑均为独立页面，不读写录入 Tab 的选择和草稿。
 const standalone = Boolean(props.record || props.newPeriod);
+if (!standalone) granularities.push({ value: 'profit', payload: '全天毛利' });
+const profitMode = ref(false);
+const profitBusy = ref(false);
 const dialogSelector = standalone ? 'receipt-edit-dialog' : 'receipt-create-dialog';
 const dialog = useDialog(dialogSelector);
 const toast = useToast('receipt-create-toast');
@@ -41,7 +46,9 @@ const busy = computed(() => saving.value || Boolean(pendingWrite.value) || requi
 if (!standalone) watch(form, () => entrySession.saveDraft(form));
 
 function changeGranularity(granularity) {
-  if (busy.value || granularity === form.granularity) return;
+  if (busy.value || profitBusy.value) return;
+  profitMode.value = granularity === 'profit';
+  if (profitMode.value || granularity === form.granularity) return;
   updateField('period', entrySession.changeGranularity(granularity, form.period));
   form.granularity = granularity;
 }
@@ -158,72 +165,75 @@ function resumeAfterReview() {
     <wd-toast v-if="!standalone" selector="receipt-create-toast" />
 
     <view class="entry-mode">
-      <wd-segmented custom-class="receipt-segmented" :options="granularities" :value="form.granularity" :disabled="busy" @change="changeGranularity($event.value)">
+      <wd-segmented custom-class="receipt-segmented" :options="granularities" :value="profitMode ? 'profit' : form.granularity" :disabled="busy || profitBusy" @change="changeGranularity($event.value)">
         <template #label="{ option }">{{ option.payload }}</template>
       </wd-segmented>
     </view>
-    <view v-if="draftRestored" class="entry-draft">已恢复草稿</view>
+    <daily-profit-editor v-if="profitMode" :user-id="userId" :refresh="refresh" @busy="profitBusy = $event" />
+    <template v-else>
+      <view v-if="draftRestored" class="entry-draft">已恢复草稿</view>
 
-    <view class="panel entry-card">
-      <view class="entry-pickers">
-        <view class="entry-field" :class="{ 'has-error': fieldError?.key === 'period' }">
-          <text class="field-label">收款日期</text>
-          <receipt-period-picker :model-value="form.period" :precision="form.granularity" :today="today" :disabled="busy"
-            title="收款日期" @update:model-value="updateField('period', $event)" />
-          <text v-if="fieldError?.key === 'period'" class="entry-error error" role="alert">{{ fieldError.message }}</text>
+      <view class="panel entry-card">
+        <view class="entry-pickers">
+          <view class="entry-field" :class="{ 'has-error': fieldError?.key === 'period' }">
+            <text class="field-label">收款日期</text>
+            <receipt-period-picker :model-value="form.period" :precision="form.granularity" :today="today" :disabled="busy"
+              title="收款日期" @update:model-value="updateField('period', $event)" />
+            <text v-if="fieldError?.key === 'period'" class="entry-error error" role="alert">{{ fieldError.message }}</text>
+          </view>
+          <view class="entry-field">
+            <text class="field-label">收款渠道</text>
+            <receipt-channel-choice :model-value="form.channel" :disabled="busy" @update:model-value="updateField('channel', $event)" />
+          </view>
         </view>
+
+        <view class="entry-field entry-amount" :class="{ 'has-error': fieldError?.key === 'amount' }">
+          <text class="field-label">收款金额</text>
+          <wd-input type="digit" :disabled="busy" :error="fieldError?.key === 'amount'" :model-value="form.amount ?? ''"
+            placeholder="0.00" custom-class="receipt-input" @update:model-value="updateField('amount', $event === '' ? null : $event)">
+            <template #prefix><text class="entry-currency">¥</text></template>
+          </wd-input>
+          <text v-if="fieldError?.key === 'amount'" class="entry-error error" role="alert">{{ fieldError.message }}</text>
+        </view>
+
+        <view class="entry-field" :class="{ 'has-error': fieldError?.key === 'people' }">
+          <text class="field-label">收款笔数</text>
+          <wd-input type="number" :disabled="busy" :error="fieldError?.key === 'people'" :model-value="form.people ?? ''"
+            placeholder="0" custom-class="receipt-input" @update:model-value="updateField('people', $event === '' ? null : $event)">
+            <template #suffix><text class="entry-unit">笔</text></template>
+          </wd-input>
+          <text v-if="fieldError?.key === 'people'" class="entry-error error" role="alert">{{ fieldError.message }}</text>
+        </view>
+
         <view class="entry-field">
-          <text class="field-label">收款渠道</text>
-          <receipt-channel-choice :model-value="form.channel" :disabled="busy" @update:model-value="updateField('channel', $event)" />
+          <text class="field-label">备注</text>
+          <wd-textarea v-model="form.remark" custom-class="receipt-input" :disabled="busy" :maxlength="200" auto-height
+            placeholder="可填写活动、退款、异常波动等说明" />
         </view>
       </view>
 
-      <view class="entry-field entry-amount" :class="{ 'has-error': fieldError?.key === 'amount' }">
-        <text class="field-label">收款金额</text>
-        <wd-input type="digit" :disabled="busy" :error="fieldError?.key === 'amount'" :model-value="form.amount ?? ''"
-          placeholder="0.00" custom-class="receipt-input" @update:model-value="updateField('amount', $event === '' ? null : $event)">
-          <template #prefix><text class="entry-currency">¥</text></template>
-        </wd-input>
-        <text v-if="fieldError?.key === 'amount'" class="entry-error error" role="alert">{{ fieldError.message }}</text>
+      <view v-if="error" class="entry-alert error" role="alert">{{ error }}</view>
+      <view v-if="pendingWrite" class="entry-actions">
+        <wd-button type="info" variant="plain" custom-class="entry-secondary" :round="false" block :disabled="saving" @click="viewLedger">
+          查看台账
+        </wd-button>
+        <wd-button custom-class="entry-primary" :round="false" block :loading="saving" :disabled="saving" @click="submit">
+          重试保存
+        </wd-button>
       </view>
-
-      <view class="entry-field" :class="{ 'has-error': fieldError?.key === 'people' }">
-        <text class="field-label">收款笔数</text>
-        <wd-input type="number" :disabled="busy" :error="fieldError?.key === 'people'" :model-value="form.people ?? ''"
-          placeholder="0" custom-class="receipt-input" @update:model-value="updateField('people', $event === '' ? null : $event)">
-          <template #suffix><text class="entry-unit">笔</text></template>
-        </wd-input>
-        <text v-if="fieldError?.key === 'people'" class="entry-error error" role="alert">{{ fieldError.message }}</text>
+      <view v-else-if="requiresReview" class="entry-actions" :class="{ 'is-single': record }">
+        <wd-button v-if="!record" type="info" variant="plain" custom-class="entry-secondary" :round="false" block @click="resumeAfterReview">
+          返回修改
+        </wd-button>
+        <wd-button custom-class="entry-primary" :round="false" block @click="viewLedger">查看台账</wd-button>
       </view>
-
-      <view class="entry-field">
-        <text class="field-label">备注</text>
-        <wd-textarea v-model="form.remark" custom-class="receipt-input" :disabled="busy" :maxlength="200" auto-height
-          placeholder="可填写活动、退款、异常波动等说明" />
+      <view v-else class="entry-actions" :class="{ 'is-single': record }">
+        <wd-button v-if="!record" type="info" variant="plain" custom-class="entry-secondary" :round="false" block :disabled="saving" @click="clearEntry">
+          清空
+        </wd-button>
+        <wd-button custom-class="entry-primary" :round="false" block :loading="saving" :disabled="saving" @click="submit">保存</wd-button>
       </view>
-    </view>
-
-    <view v-if="error" class="entry-alert error" role="alert">{{ error }}</view>
-    <view v-if="pendingWrite" class="entry-actions">
-      <wd-button type="info" variant="plain" custom-class="entry-secondary" :round="false" block :disabled="saving" @click="viewLedger">
-        查看台账
-      </wd-button>
-      <wd-button custom-class="entry-primary" :round="false" block :loading="saving" :disabled="saving" @click="submit">
-        重试保存
-      </wd-button>
-    </view>
-    <view v-else-if="requiresReview" class="entry-actions" :class="{ 'is-single': record }">
-      <wd-button v-if="!record" type="info" variant="plain" custom-class="entry-secondary" :round="false" block @click="resumeAfterReview">
-        返回修改
-      </wd-button>
-      <wd-button custom-class="entry-primary" :round="false" block @click="viewLedger">查看台账</wd-button>
-    </view>
-    <view v-else class="entry-actions" :class="{ 'is-single': record }">
-      <wd-button v-if="!record" type="info" variant="plain" custom-class="entry-secondary" :round="false" block :disabled="saving" @click="clearEntry">
-        清空
-      </wd-button>
-      <wd-button custom-class="entry-primary" :round="false" block :loading="saving" :disabled="saving" @click="submit">保存</wd-button>
-    </view>
+    </template>
   </view>
 </template>
 
