@@ -6,6 +6,9 @@ import ReceiptPeriodPicker from '../../components/ReceiptPeriodPicker.vue';
 import { receiptApi, requireUser, sessionUser } from '../../services/merchant.js';
 import { formatMoney, todayPeriod } from '../../services/period.js';
 import { changeText, loadReport, reportTypes, reportWindow, shareText } from '../../services/reports.js';
+import { useNetworkRecovery } from '../../services/use-network-recovery.js';
+
+const networkMessage = useNetworkRecovery(load);
 
 const today = ref(todayPeriod());
 const earliest = ref('2020-01-01');
@@ -92,6 +95,7 @@ onPullDownRefresh(async () => {
 
 <template>
   <view class="screen reports">
+    <view v-if="networkMessage" class="notice muted" role="status">{{ networkMessage }}</view>
     <view class="panel">
       <wd-segmented custom-class="receipt-segmented" :options="reportTypes" :value="type" @change="changeType($event.value)">
         <template #label="{ option }">{{ option.payload }}</template>

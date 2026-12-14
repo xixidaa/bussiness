@@ -6,6 +6,9 @@ import ReceiptPeriodPicker from '../../components/ReceiptPeriodPicker.vue';
 import { filterLedgerRows, ledgerQuery, parseLedgerFilters } from '../../services/ledger.js';
 import { receiptApi, requireUser, sessionUser } from '../../services/merchant.js';
 import { channelLabel, formatMoney, takeLedgerFilter, todayPeriod } from '../../services/period.js';
+import { useNetworkRecovery } from '../../services/use-network-recovery.js';
+
+const networkMessage = useNetworkRecovery(load);
 
 const today = ref(todayPeriod());
 const granularities = [{ value: 'day', payload: '日记录' }, { value: 'month', payload: '月记录' }];
@@ -214,6 +217,7 @@ onPullDownRefresh(async () => {
 
 <template>
   <view class="screen ledger">
+    <view v-if="networkMessage" class="notice muted" role="status">{{ networkMessage }}</view>
     <wd-toast selector="receipt-ledger-toast" />
     <wd-dialog selector="receipt-delete-dialog" />
     <wd-card custom-class="wot-panel">

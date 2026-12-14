@@ -4,6 +4,9 @@ import { onShow } from '@dcloudio/uni-app';
 import ReceiptEditor from '../../components/ReceiptEditor.vue';
 import { requireUser, sessionUser } from '../../services/merchant.js';
 import { selectReceiptInLedger } from '../../services/period.js';
+import { useNetworkRecovery } from '../../services/use-network-recovery.js';
+
+const networkMessage = useNetworkRecovery(load);
 
 const error = ref('');
 
@@ -22,6 +25,7 @@ function openLedger(record) {
 
 <template>
   <view class="screen">
+    <view v-if="networkMessage" class="notice muted" role="status">{{ networkMessage }}</view>
     <receipt-editor v-if="sessionUser" :key="sessionUser.id" :user-id="sessionUser.id" @view-ledger="openLedger" />
     <wd-card v-else-if="error" custom-class="wot-panel" custom-content-class="wot-panel-content">
       <view class="error notice">{{ error }}</view>

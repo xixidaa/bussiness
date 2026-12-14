@@ -1,10 +1,13 @@
 import { shallowRef } from 'vue';
 import { createReceiptApi, createUserApi } from '../../../shared/receipt-api.js';
+import { appendLog } from './debug-log.js';
+import { networkState, startNetworkMonitor } from './network.js';
 
 const SESSION_KEY = 'merchant-receipt-session';
 const origin = import.meta.env.VITE_RECEIPT_API_ORIGIN;
 export const sessionUser = shallowRef(null);
 let sessionCheck;
+let requestSequence = 0;
 // 写操作计数：看板据此判断是否因录入/编辑变化而需要重新拉取（tab 缓存失效用）
 let mutationCount = 0;
 export function getMutationCount() {
@@ -44,11 +47,37 @@ function clearSession() {
   sessionUser.value = null;
 }
 
-function send(method, path, data) {
-  if (!origin) return Promise.resolve({ error: '尚未配置台账接口地址', status: 0 });
+async function send(method, path, data) {
+  if (!origin) {
+    appendLog('error', '未配置接口地址', { method, path });
+    return Promise.resolve({ error: '尚未配置台账接口地址', status: 0 });
+  }
   const token = storage.getItem(SESSION_KEY);
+  startNetworkMonitor();
+  const requestId = ++requestSequence;
+  const readOnly = method === 'GET' || (method === 'POST' && path === '/receipts/trends');
+  const delays = [1000, 2500];
+  let attemptNumber = 0;
 
   const attempt = () => new Promise((resolve) => {
+    const startedAt = Date.now();
+    const network = networkState.value;
+    attemptNumber += 1;
+    const detail = () => ({
+      method, path, requestId, attempt: attemptNumber, durationMs: Date.now() - startedAt,
+      networkType: network.type, currentNetworkType: networkState.value.type,
+      networkChangedAt: networkState.value.changedAt, networkVersion: network.version
+    });
+    if (token !== storage.getItem(SESSION_KEY)) {
+      resolve({ error: '登录状态已变化，请重试', status: 0 });
+      return;
+    }
+    if (!network.connected || network.switching) {
+      const error = network.connected ? '正在切换网络，请稍后重试' : '网络已断开，请检查连接';
+      appendLog('info', '网络未就绪，暂缓请求', detail());
+      resolve({ error, status: 0 });
+      return;
+    }
     uni.request({
       url: `${origin.replace(/\/$/, '')}/api${path}`,
       method,
@@ -56,34 +85,53 @@ function send(method, path, data) {
       timeout: 10000,
       header: token ? { Authorization: `Bearer ${token}` } : {},
       success({ data: body, statusCode: status }) {
+        // 旧网络上的读取结果与 401 不影响新网络下的页面或登录状态。
+        if (network.version !== networkState.value.version && (readOnly || status === 401)) {
+          appendLog('info', '忽略切网前的响应', { ...detail(), status });
+          resolve({ error: '网络已变化，请重试', status: 0 });
+          return;
+        }
         if (status === 401 && token && token === storage.getItem(SESSION_KEY)) {
+          appendLog('warn', '会话过期', { ...detail(), status });
           clearSession();
           if (path !== '/users/me') uni.reLaunch({ url: '/pages/login/index' });
         }
         if (status >= 200 && status < 300 && body?.code === 0) {
           // /receipts/trends 虽是 POST，但属读操作，不使看板缓存失效。
           if (method !== 'GET' && path !== '/receipts/trends') mutationCount += 1;
+          appendLog('info', '请求成功', { ...detail(), status });
           resolve({ data: body.data, status });
           return;
         }
         const error = body?.message || `接口请求失败（${status}）`;
+        appendLog('error', '接口返回失败', { ...detail(), status, message: error });
         if (status >= 500) console.error('台账接口请求失败', method, path, status);
         resolve({ error, status });
       },
       fail(error) {
+        appendLog('error', '网络请求失败', {
+          ...detail(),
+          message: String(error?.errMsg || error?.message || error || '')
+        });
         console.error('台账网络请求失败', method, path, error);
         resolve({ error: '网络请求失败，请检查连接后重试', status: 0 });
       }
     });
   });
-  return attempt().then(async (result) => {
-    const readOnly = method === 'GET' || (method === 'POST' && path === '/receipts/trends');
+  if (networkState.value.switching) await new Promise((resolve) => setTimeout(resolve, 1200));
+  let result = await attempt();
+  for (const delay of delays) {
     if (!readOnly || !result.error || (result.status !== 0 && result.status < 500)
-      || token !== storage.getItem(SESSION_KEY)) return result;
-    await new Promise((resolve) => setTimeout(resolve, 300));
-    if (token !== storage.getItem(SESSION_KEY)) return result;
-    return attempt();
-  });
+      || !networkState.value.connected || token !== storage.getItem(SESSION_KEY)) return result;
+    appendLog('info', '准备重试请求', {
+      method, path, requestId, attempt: attemptNumber + 1, status: result.status,
+      retryDelayMs: delay, networkType: networkState.value.type
+    });
+    await new Promise((resolve) => setTimeout(resolve, delay));
+    if (token !== storage.getItem(SESSION_KEY) || !networkState.value.connected) return result;
+    result = await attempt();
+  }
+  return result;
 }
 
 export const receiptApi = createReceiptApi(send);

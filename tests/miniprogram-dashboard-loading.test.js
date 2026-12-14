@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { computed, reactive, ref, shallowRef } from '../miniprogram/node_modules/vue/index.mjs';
-import { createTrendBatcher, loadDailyOverview, loadDashboard } from '../miniprogram/src/services/dashboard.js';
+import { createTrendBatcher, estimateMonthTotal, loadDailyOverview, loadDashboard } from '../miniprogram/src/services/dashboard.js';
 import { dueReports, loadReport } from '../miniprogram/src/services/reports.js';
 
 const page = await readFile(new URL('../miniprogram/src/pages/dashboard/index.vue', import.meta.url), 'utf8');
@@ -23,7 +23,9 @@ function createPage({ currentUser = { id: 'admin' }, overrides = {} } = {}) {
   const dependencies = {
     computed, reactive, ref, shallowRef,
     onShow(fn) { state.show = fn; }, onHide(fn) { state.hide = fn; }, onPullDownRefresh() {},
-    dueReports, loadReport,
+    dueReports, loadReport, estimateMonthTotal,
+    createTripleTap: () => () => {}, openDebugLog: () => {},
+    useNetworkRecovery: () => ref(''),
     channels: [], todayPeriod: () => '2026-12-11',
     getSessionToken: () => state.token, getMutationCount: () => state.mutation,
     sessionUser, requireUser: () => pendingSession.promise,

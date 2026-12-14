@@ -200,3 +200,17 @@ export function dashboardTrend(analysis, { metric, channel, showChannels, channe
     bars: rows.length === 1
   };
 }
+
+// 当月收益预估：按已收金额 / 已过天数 × 当月天数。仅用于当月视图的提示。
+export function estimateMonthTotal(month, today, amount) {
+  const [year, monthNumber] = month.split('-').map(Number);
+  const elapsed = Number(today.slice(8));
+  const daysInMonth = new Date(Date.UTC(year, monthNumber, 0)).getUTCDate();
+  if (!elapsed || !daysInMonth || !Number.isFinite(amount)) return null;
+  return {
+    elapsed,
+    daysInMonth,
+    daily: amount / elapsed,
+    estimated: amount / elapsed * daysInMonth
+  };
+}

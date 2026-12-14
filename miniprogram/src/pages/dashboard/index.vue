@@ -2,14 +2,20 @@
 import { computed, reactive, ref, shallowRef } from 'vue';
 import { onHide, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import { dashboardChange, dashboardChannelRows } from '../../../../client/src/utils/dashboard.js';
+import DashboardChannelMix from '../../components/DashboardChannelMix.vue';
+import DashboardDailyCards from '../../components/DashboardDailyCards.vue';
 import ReceiptChart from '../../components/ReceiptChart.vue';
 import ReceiptPeriodPicker from '../../components/ReceiptPeriodPicker.vue';
 import ReceiptSelectPicker from '../../components/ReceiptSelectPicker.vue';
 import { annualChannelAnalysis, annualTrend } from '../../services/annual-dashboard.js';
-import { createTrendBatcher, dashboardTrend, loadDailyOverview, loadDashboard, monthToDateComparison, todayEntryTarget } from '../../services/dashboard.js';
+import { createTripleTap, openDebugLog } from '../../services/debug-log.js';
+import { createTrendBatcher, dashboardTrend, estimateMonthTotal, loadDailyOverview, loadDashboard, monthToDateComparison, todayEntryTarget } from '../../services/dashboard.js';
 import { getMutationCount, getSessionToken, receiptApi, requireUser, sessionUser, signOut } from '../../services/merchant.js';
 import { channels, formatLocalPeriod, formatMoney, periodTimestamp, todayPeriod } from '../../services/period.js';
 import { changeText, dueReports, loadReport, shareText } from '../../services/reports.js';
+import { useNetworkRecovery } from '../../services/use-network-recovery.js';
+
+const networkMessage = useNetworkRecovery(() => load({ refreshDaily: true }));
 
 const ranges = [
   { value: 'current', payload: '按月' },
@@ -18,6 +24,7 @@ const ranges = [
   { value: 'yearCompare', payload: '年度对比' }
 ];
 const metrics = [{ value: 'amount', payload: '金额' }, { value: 'people', payload: '笔数' }];
+const onHeadingTap = createTripleTap(openDebugLog);
 const yearViews = [{ value: 'monthly', payload: '各年月' }, { value: 'annual', payload: '各年汇总' }];
 const channelColors = Object.fromEntries(channels.map(({ value, color }) => [value, color]));
 const today = ref(todayPeriod());
@@ -91,6 +98,12 @@ const summary = computed(() => {
     ? monthToDate.value.current.summary
     : dashboard.value.scope.summary;
 });
+// 按月视图且锚点为当月时，基于当月至今金额估算整月收益。
+const monthProjection = computed(() => {
+  if (filters.range !== 'current' || filters.month !== today.value.slice(0, 7) || !summary.value) return null;
+  return estimateMonthTotal(filters.month, today.value, summary.value.total.amount);
+});
+
 const dailyRows = computed(() => {
   const overview = dailyOverview.value;
   if (overview.userId !== sessionUser.value?.id || overview.date !== today.value || !overview.rows) return null;
@@ -355,6 +368,17 @@ function openPicker() {
   periodPicker.value?.open();
 }
 
+function showProjection() {
+  const projection = monthProjection.value;
+  if (!projection) return;
+  uni.showModal({
+    title: '本月收益预估',
+    content: `本月已收 ${formatMoney(summary.value.total.amount)}，过去 ${projection.elapsed} 天日均 ${formatMoney(projection.daily)}。按此估算，${projection.daysInMonth} 天全月约 ${formatMoney(projection.estimated)}。\n\n仅为按当前进度的推算，实际以月末收款为准。`,
+    showCancel: false,
+    confirmText: '知道了'
+  });
+}
+
 function toggleYear(year) {
   const selected = filters.years.includes(year)
     ? filters.years.filter((item) => item !== year)
@@ -438,8 +462,9 @@ onPullDownRefresh(async () => {
 
 <template>
   <view class="screen dashboard">
+    <view v-if="networkMessage" class="notice muted" role="status">{{ networkMessage }}</view>
     <view v-if="sessionUser" class="dashboard-header">
-      <text class="dashboard-heading">{{ sessionUser.storeName || sessionUser.name }}</text>
+      <text class="dashboard-heading" @tap="onHeadingTap">{{ sessionUser.storeName || sessionUser.name }}</text>
       <wd-button size="small" variant="soft" :round="false" :loading="leaving" :disabled="leaving" @click="logout">注销</wd-button>
     </view>
     <view v-if="logoutError" class="error notice">{{ logoutError }}</view>
@@ -467,42 +492,8 @@ onPullDownRefresh(async () => {
       </view>
     </view>
 
-    <view v-if="sessionUser" class="daily-overview">
-      <view v-if="dailyRows" class="daily-cards">
-        <view v-for="day in dailyRows" :key="day.date" class="daily-card"
-          :hover-class="day.isToday ? 'daily-pressed' : 'none'" @tap="openToday(day)">
-          <view class="daily-heading">
-            <text class="daily-name">{{ day.label }}</text>
-            <view class="daily-date muted">
-              <text>{{ day.date.slice(5) }}</text>
-              <wd-loading v-if="day.isToday && openingToday" size="14" />
-              <wd-icon v-else-if="day.isToday" name="arrow-right" size="24rpx" color="#0f766e" />
-            </view>
-          </view>
-          <template v-if="day.summary">
-            <text class="daily-amount">{{ formatMoney(day.summary.total.amount) }}</text>
-            <text class="daily-people muted">{{ day.summary.total.people }} 笔</text>
-            <view v-if="day.summary.total.amount > 0" class="daily-share">
-              <view v-for="item in day.channels" :key="item.value" :style="{
-                backgroundColor: item.color, flexGrow: day.summary[item.value].amount
-              }" />
-            </view>
-            <view v-for="item in day.channels" :key="item.value" class="daily-channel"
-              @tap.stop="openToday(day, item.value)">
-              <view class="legend-item">
-                <view class="legend-mark" :style="{ backgroundColor: item.color }" /><text>{{ item.label }}</text>
-              </view>
-              <text>{{ formatMoney(day.summary[item.value].amount) }}</text>
-            </view>
-          </template>
-          <text v-else class="daily-empty muted">{{ day.error ? '加载失败，下拉重试' : '暂无日明细' }}</text>
-        </view>
-      </view>
-      <view v-else-if="dailyOverview.error" class="panel error">{{ dailyOverview.error }}，请下拉重试</view>
-      <view v-else class="panel loading-notice muted">
-        <wd-loading size="16" /><text>正在加载今日和昨日速览…</text>
-      </view>
-    </view>
+    <dashboard-daily-cards v-if="sessionUser" :rows="dailyRows" :error="dailyOverview.error"
+      :opening="openingToday" @open="openToday" />
 
     <wd-card custom-class="wot-panel">
       <wd-segmented custom-class="receipt-segmented" :options="ranges" :value="filters.range" @change="changeRange($event.value)">
@@ -570,7 +561,10 @@ onPullDownRefresh(async () => {
 
       <view class="panel chart-panel">
         <view class="chart-heading">
-          <text class="section-title">{{ chart.title }}</text>
+          <view class="chart-title-wrap">
+            <text class="section-title">{{ chart.title }}</text>
+            <text v-if="monthProjection" class="info-icon" role="button" aria-label="本月收益预估" @tap="showProjection">ⓘ</text>
+          </view>
           <view class="chart-switch">
             <wd-segmented custom-class="receipt-segmented receipt-segmented-inline" :options="metrics" :value="metric" @change="metric = $event.value">
               <template #label="{ option }">{{ option.payload }}</template>
@@ -625,41 +619,9 @@ onPullDownRefresh(async () => {
         </view>
       </view>
 
-      <view class="panel chart-panel">
-        <view class="chart-heading">
-          <text class="section-title">渠道分析</text>
-          <view v-if="isYearComparison" class="mix-year">
-            <receipt-select-picker v-model="mixYear" :options="mixChoices" title="选择年份" />
-          </view>
-        </view>
-        <view class="mix-note muted">{{ mixData.range }}{{ isYearComparison ? ' · 对比上一年同渠道收款' : '' }}</view>
-        <view v-if="mixData.hasFallback" class="mix-note fallback-note">上年同期缺少日明细的渠道，改与上年全年比较。</view>
-        <view v-if="mixData.total > 0 || isYearComparison" class="mix-layout"
-          :class="{ 'mix-layout--annual': isYearComparison }">
-          <view v-if="mixData.total > 0" class="mix-chart"><receipt-chart mode="share" :slices="mixData.rows" /></view>
-          <view class="mix-rows">
-            <view v-for="row in mixData.rows" :key="row.key" class="mix-row">
-              <view class="legend-item">
-                <view class="legend-mark" :style="{ backgroundColor: row.color }" /><text>{{ row.label }}</text>
-              </view>
-              <view class="mix-value">
-                <view class="mix-numbers">
-                  <text>{{ row.status === 'incomplete' ? '本期缺少日明细' : row.status === 'missing' ? '未录入' : formatMoney(row.value) }}</text>
-                  <text v-if="mixData.total > 0 && row.value > 0" class="muted">{{ shareText(row.value / mixData.total * 100) }}</text>
-                </view>
-                <text v-if="isYearComparison && row.hasData && row.previousValue !== null" class="yoy muted">
-                  {{ row.previousLabel }} · {{ formatMoney(row.previousValue) }}
-                </text>
-                <text v-if="isYearComparison && row.hasData" class="yoy muted" :class="{ 'yoy-up': row.yoy > 0, 'yoy-down': row.yoy < 0 }">
-                  {{ formatYoY(row) }}
-                </text>
-                <text v-if="!isYearComparison && (row.previousValue > 0 || (monthComparison && row.value > 0))" class="yoy muted">{{ row.change }}</text>
-              </view>
-            </view>
-          </view>
-        </view>
-        <view v-else class="chart-empty muted">所选范围暂无渠道数据</view>
-      </view>
+      <dashboard-channel-mix :data="mixData" :annual="isYearComparison"
+        :year="mixYear" :choices="mixChoices" :month-comparison="monthComparison"
+        @update:year="mixYear = $event" />
     </template>
   </view>
 </template>
@@ -682,55 +644,6 @@ onPullDownRefresh(async () => {
   .report-name { font-size: 30rpx; font-weight: 700; }
   .report-label { display: block; margin-top: 4rpx; font-size: 22rpx; color: #40655d; }
   .report-value { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-  .daily-cards {
-    display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 14rpx;
-    margin-bottom: 20rpx;
-  }
-  .daily-card {
-    min-width: 0;
-    padding: 18rpx;
-    background: #fffdf8;
-    border: 1rpx solid #dce5e2;
-    border-radius: 20rpx;
-  }
-  .daily-pressed { background: #e6f2ed; border-color: #82c3b2; }
-  .daily-date { display: flex; align-items: center; gap: 4rpx; }
-  .daily-heading, .daily-channel {
-    display: flex;
-    align-items: baseline;
-    justify-content: space-between;
-    gap: 4rpx 8rpx;
-    font-size: 24rpx;
-  }
-  .daily-name { color: #0f625a; font-size: 28rpx; font-weight: 700; }
-  .daily-amount {
-    display: block;
-    margin-top: 9rpx;
-    color: #142334;
-    font-size: 34rpx;
-    font-weight: 700;
-    font-variant-numeric: tabular-nums;
-    overflow-wrap: anywhere;
-  }
-  .daily-people, .daily-empty { display: block; margin-top: 6rpx; font-size: 24rpx; }
-  .daily-share {
-    display: flex;
-    height: 8rpx;
-    margin: 12rpx 0 8rpx;
-    overflow: hidden;
-    border-radius: 10rpx;
-
-    > view { flex-basis: 0; }
-  }
-  .daily-channel {
-    align-items: center;
-    flex-wrap: wrap;
-    overflow-wrap: anywhere;
-    padding: 3rpx 0;
-    font-variant-numeric: tabular-nums;
-  }
   .comparisons {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
@@ -841,7 +754,7 @@ onPullDownRefresh(async () => {
 .year-chip:last-child { margin-right: 0; }
 .year-chip--selected { border-color: #0f625a; background: #0f625a; color: #fff; font-weight: 600; }
 .chart-switch { display: flex; min-width: 0; max-width: 100%; }
-.mix-year { min-width: 164rpx; }
+
 .overview { color: #fff; border-color: transparent; background: linear-gradient(120deg, #154943, #176b60); }
 .overview-top { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4rpx 12rpx; color: #d6eee8; font-size: 24rpx; }
 .total { margin: 8rpx 0 12rpx; font-size: 58rpx; line-height: 1.15; font-weight: 700; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
@@ -858,6 +771,8 @@ onPullDownRefresh(async () => {
 }
 .chart-options:not(:empty) { margin-top: 14rpx; }
 .section-title { font-size: 31rpx; font-weight: 700; }
+.chart-title-wrap { display: flex; align-items: center; gap: 12rpx; min-width: 0; }
+.info-icon { flex: 0 0 auto; color: #0f625a; font-size: 30rpx; line-height: 1; padding: 6rpx; }
 .channels-toggle { margin-left: auto; }
 .chart-legend { display: flex; flex-wrap: wrap; gap: 9rpx 18rpx; margin: 14rpx 0 6rpx; }
 .legend-item { display: flex; align-items: center; gap: 8rpx; white-space: nowrap; font-size: 23rpx; }
@@ -870,18 +785,7 @@ onPullDownRefresh(async () => {
 .detail-row + .detail-row { border-top: 1rpx solid #dce5e2; }
 .detail-cutoff { display: block; margin: 3rpx 0 0 21rpx; font-size: 21rpx; }
 .detail-value { min-width: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.mix-layout { display: flex; align-items: center; gap: 14rpx; margin-top: 7rpx; }
-.mix-chart { flex: 0 0 185rpx; }
-.mix-rows { flex: 1; min-width: 0; }
-.mix-row { display: flex; justify-content: space-between; align-items: center; gap: 10rpx; padding: 9rpx 0; }
-.mix-value { min-width: 0; font-size: 23rpx; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
-.mix-note { margin-top: 12rpx; font-size: 23rpx; line-height: 1.5; }
-.fallback-note { color: #87490e; }
-.mix-numbers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2rpx 10rpx; }
-.mix-numbers .muted { min-width: 61rpx; }
-.mix-layout--annual { flex-wrap: wrap; }
-.mix-layout--annual .mix-rows { min-width: min(100%, 310rpx); }
-.yoy { display: block; margin-top: 3rpx; font-size: 21rpx; }
-.yoy-up { color: #0f625a; }
-.yoy-down { color: #973753; }
+
+
+
 </style>

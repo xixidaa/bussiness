@@ -1,14 +1,19 @@
 <script setup>
 import { ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
-import { restoreSession, signIn } from '../../services/merchant.js';
+import { createTripleTap, openDebugLog } from '../../services/debug-log.js';
+import { hasSessionToken, restoreSession, signIn } from '../../services/merchant.js';
+import { useNetworkRecovery } from '../../services/use-network-recovery.js';
 
+const onTitleTap = createTripleTap(openDebugLog);
 const account = ref('');
 const password = ref('');
 const error = ref('');
 const loading = ref(false);
 // 冷启动先遮住登录表单，避免有会话时表单一闪而过
 const booting = ref(true);
+const recoveryError = ref('');
+const networkMessage = useNetworkRecovery(() => hasSessionToken() ? recoverSession() : undefined);
 
 function openDashboard() {
   return new Promise((resolve) => {
@@ -16,15 +21,21 @@ function openDashboard() {
   });
 }
 
-onLoad(async () => {
-  const session = await restoreSession();
+async function recoverSession() {
+  if (loading.value) return;
+  loading.value = true;
+  recoveryError.value = '';
+  const session = await restoreSession({ refreshProfile: true });
+  loading.value = false;
   if (session.data) {
     await openDashboard();
     return;
   }
   booting.value = false;
-  if (session.status !== 401) error.value = session.error;
-});
+  if (session.status !== 401) recoveryError.value = session.error;
+}
+
+onLoad(recoverSession);
 
 async function submit() {
   if (loading.value) return;
@@ -46,12 +57,18 @@ async function submit() {
 
 <template>
   <view class="screen login-screen">
+    <view v-if="networkMessage" class="notice muted" role="status">{{ networkMessage }}</view>
     <view v-if="booting" class="booting">
       <wd-loading size="24" />
       <text>正在进入…</text>
     </view>
+    <wd-card v-else-if="recoveryError" custom-class="wot-panel" custom-content-class="wot-panel-content">
+      <view class="title login-title" @tap="onTitleTap">连接失败</view>
+      <view class="error notice">{{ recoveryError }}</view>
+      <wd-button :round="false" block :loading="loading" :disabled="loading" @click="recoverSession">重新连接</wd-button>
+    </wd-card>
     <wd-card v-else custom-class="wot-panel" custom-content-class="wot-panel-content">
-      <view class="title login-title">登录收款台账</view>
+      <view class="title login-title" @tap="onTitleTap">登录收款台账</view>
       <view class="login-field">
         <text class="field-label">账号</text>
         <wd-input v-model="account" custom-class="receipt-input" placeholder="请输入账号" :disabled="loading" />

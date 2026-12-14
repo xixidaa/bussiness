@@ -4,6 +4,7 @@ import { onLoad } from '@dcloudio/uni-app';
 import ReceiptEditor from '../../components/ReceiptEditor.vue';
 import { receiptApi, requireUser, sessionUser } from '../../services/merchant.js';
 import { selectReceiptInLedger } from '../../services/period.js';
+import { useNetworkRecovery } from '../../services/use-network-recovery.js';
 
 const record = shallowRef(null);
 const owner = ref('');
@@ -11,6 +12,7 @@ const fromDashboard = ref(false);
 const newPeriod = ref('');
 const error = ref('');
 const loading = ref(false);
+const networkMessage = useNetworkRecovery(() => !record.value && !newPeriod.value ? load() : undefined);
 let selection;
 
 async function load() {
@@ -64,6 +66,7 @@ function openLedger(receipt) {
 
 <template>
   <view class="screen">
+    <view v-if="networkMessage" class="notice muted" role="status">{{ networkMessage }}</view>
     <receipt-editor v-if="(record || newPeriod) && sessionUser?.id === owner"
       :record="record" :new-period="newPeriod" :user-id="owner"
       @saved="returnToSource" @view-ledger="openLedger" />
