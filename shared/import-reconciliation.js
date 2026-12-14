@@ -20,7 +20,7 @@ export function buildImportPlan(values, receipts) {
     const same = previous && JSON.stringify(content(previous)) === JSON.stringify(content(row));
     const overlappingDays = row.granularity === 'month' && [...receipts, ...values].some((item) => item.granularity === 'day' && item.channel === row.channel && item.period.slice(0, 7) === row.period);
     const monthlyReference = row.granularity === 'day' && receipts.find((item) => item.granularity === 'month' && item.channel === row.channel && item.period === row.period.slice(0, 7));
-    const status = keyCounts.get(receiptKey(row)) > 1 ? 'fileDuplicate' : overlappingDays ? 'blocked' : same ? 'duplicate' : previous ? 'conflict' : 'new';
+    const status = keyCounts.get(receiptKey(row)) > 1 ? 'fileDuplicate' : same && !overlappingDays ? 'duplicate' : overlappingDays || previous?.hasItems ? 'blocked' : previous ? 'conflict' : 'new';
     return {
       index,
       key: receiptKey(row),
@@ -35,7 +35,7 @@ export function buildImportPlan(values, receipts) {
       existingPeople: previous ? Number(previous.people) : 0,
       incomingPeople: Number(row.people),
       monthlyReference: monthlyReference ? { period: monthlyReference.period, amount: Number(monthlyReference.amount) } : null,
-      message: status === 'fileDuplicate' ? '文件内同周期同渠道重复，请先修正文件' : status === 'blocked' ? '该月已有或同时导入日明细，不能再导入月汇总' : status === 'duplicate' ? '与现有记录完全相同，将跳过' : status === 'conflict' ? '同日期/周期同渠道已存在，需确认替换' : monthlyReference ? '导入后该渠道月统计将采用日明细汇总，请核对月汇总' : '新增记录'
+      message: status === 'fileDuplicate' ? '文件内同周期同渠道重复，请先修正文件' : status === 'blocked' ? (previous?.hasItems ? '该日已有逐笔记账，请在小程序台账核对全天总额' : '该月已有或同时导入日明细，不能再导入月汇总') : status === 'duplicate' ? '与现有记录完全相同，将跳过' : status === 'conflict' ? '同日期/周期同渠道已存在，需确认替换' : monthlyReference ? '导入后该渠道月统计将采用日明细汇总，请核对月汇总' : '新增记录'
     };
   });
   const counts = Object.fromEntries(['new', 'conflict', 'duplicate', 'blocked', 'fileDuplicate'].map((status) => [status, rows.filter((row) => row.status === status).length]));

@@ -4,6 +4,7 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { appendToReceipt, applyImportPlan, buildImportPlan, importPreviewToken } from '../shared/import-reconciliation.js';
 import { ensureDatabase, handleCreate, handleDelete, handleImport, handleList, handleSummary, handleTrend, handleUpdate, handleUsersCreate, handleUsersLogin, handleUsersLogout, handleUsersMe, withErrorHandling } from '../functions/_shared/receipts.js';
+import { onRequestGet as getItemsPage, onRequestPost as writeItemsPage } from '../functions/api/receipt-items.js';
 import { onRequestGet as getTrendPage } from '../functions/api/receipts/trend.js';
 import { onRequestGet as getProfilePage, onRequestPatch as updateProfilePage } from '../functions/api/users/me.js';
 import { MAX_STORE_NAME_LENGTH } from '../shared/user-account.js';
@@ -509,7 +510,7 @@ test('D1 范围查询与单条写入随目标数据量变化，保留其他账�
   const queries = [];
   const prepare = db.prepare.bind(db);
   db.prepare = (sql) => {
-    if (sql.startsWith('SELECT * FROM receipts')) queries.push(sql);
+    if (/^SELECT (?:\*|receipts\.\*).* FROM receipts(?:\s|$)/.test(sql)) queries.push(sql);
     return prepare(sql);
   };
   let writeStatements;
@@ -554,4 +555,83 @@ test('D1 筛选后保留同日期和更新时间记录的原有顺序', async (t
   insert(db, { ...existing(row('2026-09-20', 20, 'wechat')), id: 'wechat' });
   const response = await handleList(db, request(undefined, db.adminToken, '/api/receipts?granularity=day'));
   assert.deepEqual((await response.json()).data.map((item) => item.id), ['cash', 'wechat']);
+});
+
+test('逐笔接口支持并发追加、弱网重试、日终核对、毛利覆盖与单笔撤销', async (t) => {
+  const db = await setup(t);
+  const write = async (payload, token = db.adminToken) => (await writeItemsPage({
+    env: { DB: db }, request: request(payload, token, '/api/receipt-items')
+  })).json();
+  const read = async (query, token = db.adminToken) => (await getItemsPage({
+    env: { DB: db }, request: request(undefined, token, '/api/receipt-items?' + query)
+  })).json();
+  const base = { action: 'add', channel: 'cash', period: '2026-09-20', productName: '牛奶', profit: '' };
+  const first = { ...base, amount: '10.10', profit: '-2.20', requestId: 'test-receipt-item-0001' };
+  const second = { ...base, amount: '4.20', profit: '0', requestId: 'test-receipt-item-0002' };
+  const [a, repeated, b] = await Promise.all([write(first), write(first), write(second)]);
+  assert.equal(a.code, 0);
+  assert.equal(b.code, 0);
+  assert.deepEqual(a, repeated);
+  assert.equal(db.receipts()[0].amount, 14.30);
+  assert.equal(db.receipts()[0].people, 2);
+  assert.equal((await write({ ...first, amount: '20' })).code, 409);
+  assert.equal((await invoke(handleCreate, db, row(base.period, 20, 'cash'))).code, 409);
+  const preview = await invoke(handleImport, db, { preview: true, rows: [row(base.period, 20, 'cash')] });
+  assert.equal(preview.data.blocked, true);
+  assert.match(preview.data.rows[0].message, /逐笔/);
+  const receiptId = a.data.receiptId;
+  assert.equal((await handleDelete(db, request(undefined, db.adminToken), receiptId)).status, 409);
+  assert.equal((await handleUpdate(db, request(row(base.period, 20, 'cash'), db.adminToken), receiptId)).status, 409);
+  const reconcile = {
+    action: 'reconcile', id: receiptId, people: 5, expectedUpdatedAt: db.receipts()[0].updatedAt
+  };
+  assert.equal((await write({ ...reconcile, amount: '10', requestId: 'test-reconcile-invalid' })).code, 400);
+  assert.equal((await write({ ...reconcile, amount: '80', requestId: 'test-reconcile-valid-1' })).code, 0);
+  assert.equal(db.receipts()[0].amount, 80);
+  assert.equal((await write({ ...reconcile, amount: '90', requestId: 'test-reconcile-stale-1' })).code, 409);
+  const c = await write({ ...base, amount: '5', requestId: 'test-receipt-item-0003' });
+  assert.equal(c.code, 0);
+  const stats = 'from=2026-09-01&to=2026-09-20&today=2026-09-20';
+  assert.deepEqual((await read(stats)).data, {
+    days: [{ period: base.period, covered: 2, profitCents: -220, coveredAmountCents: 1430 }],
+    todayPeople: 6, monthPeople: 6
+  });
+  assert.equal((await read('receiptId=' + receiptId)).data.items.length, 3);
+  const undo = { action: 'undo', id: a.data.id, requestId: 'test-receipt-undo-0001' };
+  const other = await invoke(handleUsersCreate, db, { id: 'staff-test', name: '员工', password: adminPassword });
+  assert.equal(other.code, 0);
+  const login = await invoke(handleUsersLogin, db, { account: 'staff-test', password: adminPassword });
+  const otherToken = login.data.token;
+  assert.equal((await read('receiptId=' + receiptId, otherToken)).code, 404);
+  assert.equal((await write(undo, otherToken)).code, 404);
+  assert.deepEqual((await read(stats, otherToken)).data.days, []);
+  const undone = await write(undo);
+  assert.equal(undone.code, 0);
+  assert.deepEqual(await write(undo), undone);
+  assert.equal((await write({ ...undo, requestId: 'test-receipt-undo-0002' })).code, 0);
+  assert.equal(db.receipts()[0].amount, 74.90);
+  assert.equal(db.receipts()[0].people, 5);
+  assert.equal((await read(stats)).data.days[0].profitCents, 0);
+});
+
+test('逐笔接口保护仅有月汇总的渠道，原子批次失败后可安全重试', async (t) => {
+  const db = await setup(t);
+  const monthly = { ...row('2026-09', 400, 'cash'), granularity: 'month' };
+  insert(db, existing(monthly));
+  const payload = { action: 'add', period: '2026-09-20', channel: 'cash', amount: '10', requestId: 'test-item-batch-write' };
+  const post = (body) => writeItemsPage({ env: { DB: db }, request: request(body, db.adminToken) });
+  assert.equal((await post(payload)).status, 409);
+  assert.equal(db.receipts().length, 1);
+  const newPayload = { ...payload, channel: 'alipay' };
+  const log = t.mock.method(console, 'error', () => {});
+  db.failAt = 2;
+  assert.equal((await post(newPayload)).status, 500);
+  assert.equal(log.mock.calls.length, 1);
+  assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS count FROM receipt_items').get().count, 0);
+  assert.equal(db.receipts().length, 1);
+  db.failAt = -1;
+  const saved = await (await post(newPayload)).json();
+  assert.equal(saved.code, 0);
+  assert.equal((await post({ action: 'undo', id: saved.data.id, requestId: 'test-item-batch-undo-1' })).status, 200);
+  assert.equal(db.receipts().length, 1);
 });

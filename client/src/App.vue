@@ -717,7 +717,7 @@
             </div>
             <ImportReconciliation v-if="importPlan" :plan="importPlan" />
             <p v-if="importChecking" class="action-hint" role="status">正在核对现有台账，尚未写入任何记录。</p>
-            <p v-if="importPlan && importPlan.blocked" class="action-hint">存在日/月汇总冲突，整批暂停导入，请修正文件后重新核对。</p>
+            <p v-if="importPlan && importPlan.blocked" class="action-hint">存在无法导入的记录，请按核对结果处理后重试。</p>
             <el-checkbox v-if="importPlan && importPlan.needsConfirmation && !importPlan.blocked" v-model="importConfirmed" class="import-confirmation">
               我已核对金额差额，确认替换 {{ importPlan.counts.conflict }} 行冲突数据及相关月汇总口径变化
             </el-checkbox>

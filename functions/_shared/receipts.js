@@ -34,6 +34,15 @@ const INDEX_SQL = [
   'CREATE INDEX IF NOT EXISTS idx_receipts_channel_period ON receipts (channel, period)'
 ];
 
+async function ensureReceiptItems(db) {
+  await db.batch([
+    db.prepare('CREATE TABLE IF NOT EXISTS receipt_items (id TEXT PRIMARY KEY, userId TEXT NOT NULL, receiptId TEXT NOT NULL, period TEXT NOT NULL, productName TEXT NOT NULL, amountCents INTEGER NOT NULL CHECK (amountCents > 0), profitCents INTEGER, createdAt TEXT NOT NULL, voidedAt TEXT)'),
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_receipt_items_user_period ON receipt_items(userId, period) WHERE voidedAt IS NULL'),
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_receipt_items_parent ON receipt_items(userId, receiptId) WHERE voidedAt IS NULL')
+  ]);
+}
+
+const ITEM_PROTECTION_MESSAGE = '该日已有逐笔记账，请在小程序台账核对全天总额或撤销单笔';
 const initializedDatabases = new WeakSet();
 
 function json(data = null, message = 'success', code = 0, status = 200) {
@@ -487,9 +496,10 @@ export async function ensureDatabase(db, initialPassword) {
 
   // 标记表仅在全部旧库迁移完成后创建。新隔离实例只需一次只读检查。
   const marker = await db.prepare(
-    "SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'receipt_request_results'"
+    "SELECT name FROM sqlite_master WHERE name IN ('receipt_request_results', 'idx_receipt_items_parent')"
   ).run();
-  if (marker.results?.length) {
+  const marks = new Set(marker.results?.map(({ name }) => name));
+  if (marks.has('receipt_request_results')) {
     if (initialPassword && initialPassword !== DEFAULT_PASSWORD) {
       const { results } = await db.prepare('SELECT passwordHash, passwordSalt FROM users WHERE id = ?')
         .bind(DEFAULT_USER.id).run();
@@ -499,6 +509,7 @@ export async function ensureDatabase(db, initialPassword) {
         await ensureDefaultUser(db, initialPassword);
       }
     }
+    if (!marks.has('idx_receipt_items_parent')) await ensureReceiptItems(db);
     initializedDatabases.add(db);
     return;
   }
@@ -515,6 +526,7 @@ export async function ensureDatabase(db, initialPassword) {
   await db.prepare(
     'CREATE TABLE IF NOT EXISTS receipt_request_results (userId TEXT NOT NULL, requestId TEXT NOT NULL, requestHash TEXT NOT NULL, result TEXT NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY (userId, requestId))'
   ).run();
+  await ensureReceiptItems(db);
   initializedDatabases.add(db);
 }
 
@@ -523,7 +535,7 @@ async function receiptRevision(db) {
   return Number(results[0].revision);
 }
 
-async function readReceipts(db, { userId, channel, granularity, period, prefix, prefixes, id } = {}) {
+async function readReceipts(db, { userId, channel, granularity, period, prefix, prefixes, id, withItems = false } = {}) {
   const conditions = [];
   const parameters = [];
   for (const [column, value] of Object.entries({ userId, channel, granularity, period, id })) {
@@ -541,7 +553,10 @@ async function readReceipts(db, { userId, channel, granularity, period, prefix, 
     for (const item of prefixes) parameters.push(item, `${item}~`);
   }
   const where = conditions.length ? ` WHERE ${conditions.join(' AND ')}` : '';
-  const query = await db.prepare(`SELECT * FROM receipts${where} ORDER BY period DESC, updatedAt DESC, rowid ASC`)
+  const columns = withItems
+    ? 'receipts.*, EXISTS (SELECT 1 FROM receipt_items WHERE receipt_items.userId = receipts.userId AND receiptId = receipts.id AND voidedAt IS NULL) AS hasItems'
+    : '*';
+  const query = await db.prepare(`SELECT ${columns} FROM receipts${where} ORDER BY period DESC, updatedAt DESC, rowid ASC`)
     .bind(...parameters).run();
   const { results, meta } = query;
   if (meta?.duration >= 100 || (meta?.rows_read > 1000 && Math.random() < 0.1)) {
@@ -558,7 +573,7 @@ async function readReceipts(db, { userId, channel, granularity, period, prefix, 
     : [];
 }
 
-async function writeReceipts(db, userId, previousReceipts, nextReceipts, expectedRevision, requestRecord) {
+async function writeReceipts(db, userId, previousReceipts, nextReceipts, expectedRevision, requestRecord, itemStatements = []) {
   const guardId = crypto.randomUUID();
   const previous = new Map(previousReceipts.map((item) => [item.id, item]));
   const next = new Map(nextReceipts.map((item) => [item.id, item]));
@@ -566,6 +581,7 @@ async function writeReceipts(db, userId, previousReceipts, nextReceipts, expecte
   const changed = nextReceipts.filter((item) => JSON.stringify(previous.get(item.id)) !== JSON.stringify(item));
   const statements = [
     db.prepare('INSERT INTO receipt_write_guards (id, valid) SELECT ?, CASE WHEN revision = ? THEN 1 ELSE 0 END FROM receipt_revision WHERE id = 1').bind(guardId, expectedRevision),
+    ...itemStatements,
     ...removed.map((item) => db.prepare('DELETE FROM receipts WHERE userId = ? AND id = ?').bind(userId, item.id)),
     ...changed.map((item) => previous.has(item.id)
       ? db.prepare(
@@ -619,10 +635,10 @@ async function prepareRequest(db, userId, body, operation) {
   return { id: body.requestId, hash, response };
 }
 
-async function saveReceiptChanges(db, userId, previous, next, revision, requestRecord, data, message) {
+async function saveReceiptChanges(db, userId, previous, next, revision, requestRecord, data, message, itemStatements = []) {
   const record = requestRecord.id ? { ...requestRecord, result: { data, message } } : null;
   try {
-    await writeReceipts(db, userId, previous, next, revision, record);
+    await writeReceipts(db, userId, previous, next, revision, record, itemStatements);
   } catch (error) {
     // 同一提交可能已经在另一个请求中完成，必须先核对已提交结果。
     if (record) {
@@ -775,7 +791,8 @@ export async function handleList(db, request) {
     channel,
     granularity: granularity === 'day' ? 'day' : null,
     period: granularity === 'day' ? period : null,
-    prefix: granularity === 'month' && period ? period : parentPeriod
+    prefix: granularity === 'month' && period ? period : parentPeriod,
+    withItems: granularity !== 'month'
   });
   const result = attachDerivedMonthFlags(receipts)
     .filter((item) => (granularity ? item.granularity === granularity : true))
@@ -925,7 +942,7 @@ export async function handleCreate(db, request) {
   const submission = await prepareRequest(db, userId, body, 'create');
   if (submission.response) return submission.response;
   const expectedRevision = await receiptRevision(db);
-  const receipts = await readReceipts(db, { userId, channel: value.channel, prefix: value.period.slice(0, 7) });
+  const receipts = await readReceipts(db, { userId, channel: value.channel, prefix: value.period.slice(0, 7), withItems: true });
   if (value.granularity === 'month' && hasDayDataForMonth(receipts, value.channel, value.period)) {
     return fail(409, '该月已有日数据，月统计将自动汇总日数据，不支持再录入月数据');
   }
@@ -937,6 +954,7 @@ export async function handleCreate(db, request) {
       item.period === value.period
   );
   if (duplicated) {
+    if (duplicated.hasItems) return fail(409, ITEM_PROTECTION_MESSAGE);
     const appended = appendToReceipt(duplicated, value, body);
     if (appended.error) return fail(409, appended.error);
     const nextReceipts = receipts.map((item) => item.id === duplicated.id ? appended.value : item);
@@ -967,11 +985,11 @@ export async function handleImport(db, request) {
   const submission = body.preview === true ? {} : await prepareRequest(db, userId, body, 'import');
   if (submission.response) return submission.response;
   const expectedRevision = await receiptRevision(db);
-  const receipts = await readReceipts(db, { userId });
+  const receipts = await readReceipts(db, { userId, withItems: true });
   const plan = buildImportPlan(values, receipts);
   const previewToken = await importPreviewToken(userId, values, receipts);
   if (body.preview === true) return json({ ...plan, previewToken }, '核对完成，尚未写入');
-  if (plan.blocked) return fail(409, '存在文件重复或日/月汇总冲突，请先修正文件并重新核对');
+  if (plan.blocked) return fail(409, '存在受保护的逐笔汇总、文件重复或日/月冲突，请检查预览');
   if (body.previewToken !== previewToken) return fail(409, '台账或导入内容已变化，请重新核对后再确认');
   if (plan.needsConfirmation && body.confirmed !== true) return fail(409, '存在同周期同渠道冲突或月汇总口径变化，请明确确认后再导入');
   const nextReceipts = applyImportPlan(values, receipts, plan, userId, () => crypto.randomUUID().replace(/-/g, '').slice(0, 10), new Date().toISOString());
@@ -993,8 +1011,9 @@ export async function handleUpdate(db, request, id) {
   const submission = await prepareRequest(db, userId, body, `update:${id}`);
   if (submission.response) return submission.response;
   const expectedRevision = await receiptRevision(db);
-  const [existing] = await readReceipts(db, { userId, id });
+  const [existing] = await readReceipts(db, { userId, id, withItems: true });
   if (!existing) return fail(404, '数据不存在');
+  if (existing.hasItems) return fail(409, ITEM_PROTECTION_MESSAGE);
   const related = await readReceipts(db, { userId, channel: value.channel, prefix: value.period.slice(0, 7) });
   const receipts = related.some((item) => item.id === id) ? related : [...related, existing];
   const index = receipts.findIndex((item) => item.id === id);
@@ -1031,10 +1050,141 @@ export async function handleDelete(db, request, id) {
   if (auth.response) return auth.response;
   const userId = auth.userId;
   const expectedRevision = await receiptRevision(db);
-  const receipts = await readReceipts(db, { userId, id });
+  const receipts = await readReceipts(db, { userId, id, withItems: true });
+  if (receipts[0]?.hasItems) return fail(409, ITEM_PROTECTION_MESSAGE);
   const nextReceipts = receipts.filter((item) => item.id !== id);
   if (nextReceipts.length === receipts.length) return fail(404, '数据不存在');
 
   await writeReceipts(db, userId, receipts, nextReceipts, expectedRevision, null);
   return json({ id }, '删除成功');
+}
+
+function itemMoney(value) {
+  if (typeof value !== 'string' || !/^-?\d+(?:\.\d{1,2})?$/.test(value.trim())) return null;
+  const cents = Math.round(Number(value) * 100);
+  return Number.isSafeInteger(cents) && Math.abs(cents) <= 99999999999 ? cents : null;
+}
+
+async function readItemTotals(db, userId, receiptId) {
+  const { results } = await db.prepare(
+    'SELECT COUNT(*) AS count, COALESCE(SUM(amountCents), 0) AS amountCents FROM receipt_items WHERE userId = ? AND receiptId = ? AND voidedAt IS NULL'
+  ).bind(userId, receiptId).run();
+  return results[0];
+}
+
+export async function handleReceiptItemsRead(db, request) {
+  const { userId, response } = await requireCurrentUser(db, request);
+  if (response) return response;
+  const params = new URL(request.url).searchParams;
+  const receiptId = params.get('receiptId');
+  if (receiptId) {
+    const offset = Number(params.get('offset') || 0);
+    if (!Number.isSafeInteger(offset) || offset < 0) return fail(400, '分页参数不正确');
+    const [receipt] = await readReceipts(db, { userId, id: receiptId, granularity: 'day' });
+    if (!receipt) return fail(404, '日汇总不存在');
+    const { results } = await db.prepare(
+      'SELECT id, productName, amountCents, profitCents, createdAt FROM receipt_items WHERE userId = ? AND receiptId = ? AND voidedAt IS NULL ORDER BY createdAt DESC, id DESC LIMIT 51 OFFSET ?'
+    ).bind(userId, receiptId, offset).run();
+    return json({ items: results.slice(0, 50), hasMore: results.length > 50 });
+  }
+
+  const from = normalizePeriod('day', params.get('from'));
+  const to = normalizePeriod('day', params.get('to'));
+  const today = normalizePeriod('day', params.get('today'));
+  if (!from || !to || !today || from > today || today > to || Number(to.slice(0, 4)) - Number(from.slice(0, 4)) > 40) {
+    return fail(400, '毛利统计日期范围不正确');
+  }
+  const { results } = await db.prepare(
+    'SELECT period, COUNT(*) AS covered, SUM(profitCents) AS profitCents, SUM(amountCents) AS coveredAmountCents FROM receipt_items WHERE userId = ? AND period BETWEEN ? AND ? AND voidedAt IS NULL AND profitCents IS NOT NULL GROUP BY period ORDER BY period'
+  ).bind(userId, from, to).run();
+  const month = today.slice(0, 7);
+  const receipts = await readReceipts(db, { userId, prefix: month });
+  const toDate = receipts.filter((row) => row.granularity === 'month' || row.period <= today);
+  return json({
+    days: results,
+    todayPeople: summarizeReceipts(toDate.filter((row) => row.period === today)).total.people,
+    monthPeople: summarizeReceipts(buildEffectiveMonthRecords(toDate)).total.people
+  });
+}
+
+async function addReceiptItem(db, userId, body, submission, revision) {
+  const channel = normalizeChannel(body.channel);
+  const period = normalizePeriod('day', body.period);
+  const amountCents = itemMoney(body.amount);
+  const profitCents = body.profit == null || body.profit === '' ? null : itemMoney(body.profit);
+  const productName = typeof body.productName === 'string' ? body.productName.trim() : '';
+  if (!channel || !period) return fail(400, '请选择有效的日期和收款渠道');
+  if (!(amountCents > 0)) return fail(400, '收款金额须大于 0，最多两位小数');
+  if (body.profit != null && body.profit !== '' && profitCents === null) return fail(400, '毛利金额格式不正确');
+  if (productName.length > 60) return fail(400, '商品名最多 60 字');
+
+  const month = period.slice(0, 7);
+  const related = await readReceipts(db, { userId, channel, prefix: month });
+  if (related.some((row) => row.granularity === 'month') && !hasDayDataForMonth(related, channel, month)) {
+    return fail(409, '该渠道本月只有月汇总，请先核对月账并补齐日记录');
+  }
+  const existing = related.find((row) => row.granularity === 'day' && row.period === period);
+  const now = new Date().toISOString();
+  const receipt = existing
+    ? { ...existing, amount: (Math.round(existing.amount * 100) + amountCents) / 100, people: existing.people + 1, updatedAt: nextReceiptUpdatedAt(existing.updatedAt) }
+    : { id: crypto.randomUUID(), userId, granularity: 'day', channel, period, date: period, amount: amountCents / 100, people: 1, createdAt: now, updatedAt: now };
+  const item = { id: crypto.randomUUID(), receiptId: receipt.id, period, channel, productName, amountCents, profitCents, createdAt: now };
+  const insert = db.prepare(
+    'INSERT INTO receipt_items (id, userId, receiptId, period, productName, amountCents, profitCents, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
+  ).bind(item.id, userId, item.receiptId, period, productName, amountCents, profitCents, now);
+  return saveReceiptChanges(db, userId, existing ? [existing] : [], [receipt], revision, submission, item, '已记一笔', [insert]);
+}
+
+async function undoReceiptItem(db, userId, body, submission, revision) {
+  if (typeof body.id !== 'string') return fail(400, '缺少逐笔记录标识');
+  const { results: [item] } = await db.prepare(
+    'SELECT * FROM receipt_items WHERE id = ? AND userId = ?'
+  ).bind(body.id, userId).run();
+  if (!item) return fail(404, '逐笔记录不存在');
+  if (item.voidedAt) return json({ id: item.id }, '已撤销');
+  const [receipt] = await readReceipts(db, { userId, id: item.receiptId, granularity: 'day' });
+  if (!receipt) return fail(409, '日汇总已变化，请重新核对');
+  const remainingCents = Math.round(receipt.amount * 100) - item.amountCents;
+  const remainingPeople = receipt.people - 1;
+  if (remainingCents < 0 || remainingPeople < 0) return fail(409, '日汇总低于明细，请重新核对');
+  const next = { ...receipt, amount: remainingCents / 100, people: remainingPeople, updatedAt: nextReceiptUpdatedAt(receipt.updatedAt) };
+  const markVoided = db.prepare('UPDATE receipt_items SET voidedAt = ? WHERE userId = ? AND id = ?')
+    .bind(new Date().toISOString(), userId, item.id);
+  return saveReceiptChanges(db, userId, [receipt], remainingCents || remainingPeople ? [next] : [], revision, submission,
+    { id: item.id }, '已撤销', [markVoided]);
+}
+
+async function reconcileReceiptItems(db, userId, body, submission, revision) {
+  const amountCents = itemMoney(body.amount);
+  const people = body.people;
+  if (amountCents === null || amountCents < 0 || !Number.isSafeInteger(people) || people < 0) {
+    return fail(400, '请输入有效的全天金额与笔数');
+  }
+  if (typeof body.id !== 'string') return fail(400, '缺少日汇总标识');
+  const [receipt] = await readReceipts(db, { userId, id: body.id, granularity: 'day' });
+  if (!receipt) return fail(404, '日汇总不存在');
+  if (receipt.updatedAt !== body.expectedUpdatedAt) return fail(409, '日汇总已更新，请刷新后核对');
+  const totals = await readItemTotals(db, userId, receipt.id);
+  if (amountCents < totals.amountCents || people < totals.count) return fail(400, '全天金额和笔数不能低于已记明细，请先撤销错记的记录');
+  const next = { ...receipt, amount: amountCents / 100, people, updatedAt: nextReceiptUpdatedAt(receipt.updatedAt) };
+  return saveReceiptChanges(db, userId, [receipt], amountCents || people ? [next] : [], revision, submission, next, '已核对全天总额');
+}
+
+export async function handleReceiptItemsWrite(db, request) {
+  const { userId, response } = await requireCurrentUser(db, request);
+  if (response) return response;
+  const body = await request.json().catch(() => null);
+  const actions = { add: addReceiptItem, undo: undoReceiptItem, reconcile: reconcileReceiptItems };
+  if (!body || !Object.hasOwn(actions, body.action) || !body.requestId) return fail(400, '无效的逐笔操作或提交标识');
+  const submission = await prepareRequest(db, userId, body, 'item-' + body.action);
+  if (submission.response) return submission.response;
+  // 并发追加或撤销可在新快照上重算。核对总额依赖人工看到的版本。
+  for (let attempt = 0; ; attempt += 1) {
+    const revision = await receiptRevision(db);
+    try {
+      return await actions[body.action](db, userId, body, submission, revision);
+    } catch (error) {
+      if (attempt >= 2 || body.action === 'reconcile' || !String(error?.message).includes('CHECK constraint failed')) throw error;
+    }
+  }
 }
