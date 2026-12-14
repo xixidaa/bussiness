@@ -34,6 +34,15 @@ const INDEX_SQL = [
   'CREATE INDEX IF NOT EXISTS idx_receipts_channel_period ON receipts (channel, period)'
 ];
 
+const DAILY_PROFITS_SQL = `CREATE TABLE IF NOT EXISTS daily_profits (
+  userId TEXT NOT NULL,
+  period TEXT NOT NULL,
+  profitCents INTEGER NOT NULL,
+  createdAt TEXT NOT NULL,
+  updatedAt TEXT NOT NULL,
+  PRIMARY KEY (userId, period)
+)`;
+
 async function ensureReceiptItems(db) {
   await db.batch([
     db.prepare('CREATE TABLE IF NOT EXISTS receipt_items (id TEXT PRIMARY KEY, userId TEXT NOT NULL, receiptId TEXT NOT NULL, period TEXT NOT NULL, productName TEXT NOT NULL, amountCents INTEGER NOT NULL CHECK (amountCents > 0), profitCents INTEGER, createdAt TEXT NOT NULL, voidedAt TEXT)'),
@@ -496,7 +505,7 @@ export async function ensureDatabase(db, initialPassword) {
 
   // 标记表仅在全部旧库迁移完成后创建。新隔离实例只需一次只读检查。
   const marker = await db.prepare(
-    "SELECT name FROM sqlite_master WHERE name IN ('receipt_request_results', 'idx_receipt_items_parent')"
+    "SELECT name FROM sqlite_master WHERE name IN ('receipt_request_results', 'idx_receipt_items_parent', 'daily_profits')"
   ).run();
   const marks = new Set(marker.results?.map(({ name }) => name));
   if (marks.has('receipt_request_results')) {
@@ -510,6 +519,7 @@ export async function ensureDatabase(db, initialPassword) {
       }
     }
     if (!marks.has('idx_receipt_items_parent')) await ensureReceiptItems(db);
+    if (!marks.has('daily_profits')) await db.prepare(DAILY_PROFITS_SQL).run();
     initializedDatabases.add(db);
     return;
   }
@@ -527,6 +537,7 @@ export async function ensureDatabase(db, initialPassword) {
     'CREATE TABLE IF NOT EXISTS receipt_request_results (userId TEXT NOT NULL, requestId TEXT NOT NULL, requestHash TEXT NOT NULL, result TEXT NOT NULL, createdAt INTEGER NOT NULL, PRIMARY KEY (userId, requestId))'
   ).run();
   await ensureReceiptItems(db);
+  await db.prepare(DAILY_PROFITS_SQL).run();
   initializedDatabases.add(db);
 }
 
@@ -1094,9 +1105,23 @@ export async function handleReceiptItemsRead(db, request) {
   if (!from || !to || !today || from > today || today > to || Number(to.slice(0, 4)) - Number(from.slice(0, 4)) > 40) {
     return fail(400, '毛利统计日期范围不正确');
   }
-  const { results } = await db.prepare(
-    'SELECT period, COUNT(*) AS covered, SUM(profitCents) AS profitCents, SUM(amountCents) AS coveredAmountCents FROM receipt_items WHERE userId = ? AND period BETWEEN ? AND ? AND voidedAt IS NULL AND profitCents IS NOT NULL GROUP BY period ORDER BY period'
-  ).bind(userId, from, to).run();
+  // 每天只选一种毛利来源。全店日毛利使用各渠道日汇总，零笔数也允许登记。
+  const { results } = await db.prepare(`
+    SELECT d.period, 'daily' AS source, d.profitCents,
+      COALESCE(SUM(r.people), 0) AS covered,
+      COALESCE(SUM(CAST(ROUND(r.amount * 100) AS INTEGER)), 0) AS coveredAmountCents
+    FROM daily_profits d
+    LEFT JOIN receipts r ON r.userId = d.userId AND r.period = d.period AND r.granularity = 'day'
+    WHERE d.userId = ? AND d.period BETWEEN ? AND ?
+    GROUP BY d.period, d.profitCents
+    UNION ALL
+    SELECT i.period, 'items' AS source, SUM(i.profitCents), COUNT(*), SUM(i.amountCents)
+    FROM receipt_items i
+    WHERE i.userId = ? AND i.period BETWEEN ? AND ? AND i.voidedAt IS NULL AND i.profitCents IS NOT NULL
+      AND NOT EXISTS (SELECT 1 FROM daily_profits d WHERE d.userId = i.userId AND d.period = i.period)
+    GROUP BY i.period
+    ORDER BY 1
+  `).bind(userId, from, to, userId, from, to).run();
   const month = today.slice(0, 7);
   const receipts = await readReceipts(db, { userId, prefix: month });
   const toDate = receipts.filter((row) => row.granularity === 'month' || row.period <= today);
@@ -1187,4 +1212,61 @@ export async function handleReceiptItemsWrite(db, request) {
       if (attempt >= 2 || body.action === 'reconcile' || !String(error?.message).includes('CHECK constraint failed')) throw error;
     }
   }
+}
+
+function profitPeriod(value) {
+  const day = normalizePeriod('day', value);
+  const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+  return day && day >= '2020-01-01' && day <= today ? day : null;
+}
+
+export async function handleDailyProfitRead(db, request) {
+  const { userId, response } = await requireCurrentUser(db, request);
+  if (response) return response;
+  const period = profitPeriod(new URL(request.url).searchParams.get('period'));
+  if (!period) return fail(400, '请选择 2020 年至今天的有效日期');
+  const { results: [record] } = await db.prepare(`
+    SELECT
+      (SELECT COALESCE(SUM(CAST(ROUND(amount * 100) AS INTEGER)), 0) FROM receipts
+        WHERE userId = ? AND period = ? AND granularity = 'day') AS amountCents,
+      (SELECT SUM(profitCents) FROM receipt_items
+        WHERE userId = ? AND period = ? AND voidedAt IS NULL) AS itemProfitCents,
+      d.profitCents, d.updatedAt
+    FROM (SELECT 1) LEFT JOIN daily_profits d ON d.userId = ? AND d.period = ?
+  `).bind(userId, period, userId, period, userId, period).run();
+  return json({ period, ...record });
+}
+
+export async function handleDailyProfitWrite(db, request) {
+  const { userId, response } = await requireCurrentUser(db, request);
+  if (response) return response;
+  const body = await request.json().catch(() => null);
+  const period = profitPeriod(body?.period);
+  if (!period || !body.requestId || !['save', 'clear'].includes(body.action)) return fail(400, '无效的日毛利提交');
+  const clear = body.action === 'clear';
+  const profitCents = clear ? null : itemMoney(body.profit);
+  if (!clear && profitCents === null) return fail(400, '请输入有效的毛利金额，最多两位小数');
+  const submission = await prepareRequest(db, userId, body, 'daily-profit');
+  if (submission.response) return submission.response;
+
+  const revision = await receiptRevision(db);
+  const { results: [existing] } = await db.prepare(
+    'SELECT updatedAt FROM daily_profits WHERE userId = ? AND period = ?'
+  ).bind(userId, period).run();
+  if ((existing?.updatedAt ?? null) !== body.expectedUpdatedAt || (clear && !existing)) {
+    return await storedRequest(db, userId, submission.id, submission.hash)
+      ?? fail(409, '全店毛利已变化，请重新加载后核对');
+  }
+
+  const updatedAt = clear ? null : existing ? nextReceiptUpdatedAt(existing.updatedAt) : new Date().toISOString();
+  const statement = clear
+    ? db.prepare('DELETE FROM daily_profits WHERE userId = ? AND period = ?').bind(userId, period)
+    : db.prepare(`INSERT INTO daily_profits (userId, period, profitCents, createdAt, updatedAt)
+        VALUES (?, ?, ?, ?, ?) ON CONFLICT(userId, period) DO UPDATE SET
+        profitCents = excluded.profitCents, updatedAt = excluded.updatedAt`)
+      .bind(userId, period, profitCents, updatedAt, updatedAt);
+  // 日毛利独立于 receipts，显式更新共享版本，让同一快照的并发写入整体回滚。
+  return saveReceiptChanges(db, userId, [], [], revision, submission,
+    { period, profitCents, updatedAt }, clear ? '已清除全店毛利' : '已保存全店毛利',
+    [statement, db.prepare('UPDATE receipt_revision SET revision = revision + 1 WHERE id = 1')]);
 }
