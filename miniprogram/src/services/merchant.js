@@ -9,9 +9,9 @@ export const sessionUser = shallowRef(null);
 let sessionCheck;
 let requestSequence = 0;
 // 写操作计数：看板据此判断是否因录入/编辑变化而需要重新拉取（tab 缓存失效用）
-let mutationCount = 0;
+const mutationCount = shallowRef(0);
 export function getMutationCount() {
-  return mutationCount;
+  return mutationCount.value;
 }
 
 export const storage = {
@@ -98,7 +98,7 @@ async function send(method, path, data) {
         }
         if (status >= 200 && status < 300 && body?.code === 0) {
           // /receipts/trends 虽是 POST，但属读操作，不使看板缓存失效。
-          if (method !== 'GET' && path !== '/receipts/trends') mutationCount += 1;
+          if (method !== 'GET' && path !== '/receipts/trends') mutationCount.value += 1;
           appendLog('info', '请求成功', { ...detail(), status });
           resolve({ data: body.data, status });
           return;
@@ -135,6 +135,11 @@ async function send(method, path, data) {
 }
 
 export const receiptApi = createReceiptApi(send);
+export const receiptItemsApi = {
+  read: (query) => send('GET', '/receipt-items', query),
+  write: (payload) => send('POST', '/receipt-items', payload),
+  undo: (id) => send('POST', '/receipt-items', { action: 'undo', id, requestId: 'undo-' + id })
+};
 const userApi = createUserApi(send);
 
 export async function signIn(account, password) {

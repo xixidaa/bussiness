@@ -152,6 +152,7 @@ export async function todayEntryTarget(period, channel, list, chooseChannel) {
   }
   const record = channel ? records.find((row) => row.channel === channel) : records[0];
   if (!record) return { error: '该渠道记录已变更，请刷新后重试' };
+  if (record.hasItems) return { ledgerReceipt: record };
   return { url: `${base}&channel=${record.channel}&id=${encodeURIComponent(record.id)}` };
 }
 

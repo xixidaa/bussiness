@@ -2,6 +2,7 @@
 import { computed, nextTick, reactive, ref, shallowRef } from 'vue';
 import { onHide, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import { useDialog, useToast } from '@wot-ui/ui';
+import LedgerReceiptItems from '../../components/LedgerReceiptItems.vue';
 import ReceiptPeriodPicker from '../../components/ReceiptPeriodPicker.vue';
 import { filterLedgerRows, ledgerQuery, parseLedgerFilters } from '../../services/ledger.js';
 import { receiptApi, requireUser, sessionUser } from '../../services/merchant.js';
@@ -22,6 +23,7 @@ const blankFilters = () => ({ dateMode: 'single', start: '', end: '', remark: ''
 const toast = useToast('receipt-ledger-toast');
 const dialog = useDialog('receipt-delete-dialog');
 const openedId = ref(null);
+const expandedReceiptId = ref(null);
 const deleting = ref(false);
 let navigating = false;
 const granularity = ref('day');
@@ -192,7 +194,7 @@ function openReports() {
   uni.navigateTo({ url: '/pages/reports/index' });
 }
 
-onHide(() => { openedId.value = null; });
+onHide(() => { openedId.value = null; expandedReceiptId.value = null; });
 onShow(() => {
   navigating = false;
   today.value = todayPeriod();
@@ -200,7 +202,9 @@ onShow(() => {
   if (filter) {
     granularity.value = filter.granularity;
     parentPeriod.value = filter.parentPeriod;
-    applied.value = blankFilters();
+    applied.value = { ...blankFilters(), start: filter.period || '' };
+    Object.assign(draft, applied.value);
+    expandedReceiptId.value = filter.receiptId || null;
     advancedOpen.value = false;
     sourceRows.value = null;
     if (filter.saved) nextTick(() => {
@@ -292,7 +296,7 @@ onPullDownRefresh(async () => {
       </view>
       <view v-if="!visible.length && !loading" class="panel muted">当前筛选范围暂无收款记录</view>
       <view v-for="row in visible" :key="row.id" class="record">
-        <wd-swipe-action :model-value="openedId === row.id ? 'right' : 'close'"
+        <wd-swipe-action :disabled="!!row.hasItems" :model-value="openedId === row.id ? 'right' : 'close'"
           @update:model-value="changeSwipe(row.id, $event)">
           <view class="record-body">
             <view class="record-heading">
@@ -307,13 +311,18 @@ onPullDownRefresh(async () => {
             <view v-if="row.isOverridden" class="muted">该月统计按日明细汇总</view>
             <view v-if="row.remark" class="remark">{{ row.remark }}</view>
           </view>
-          <template #right>
+          <template v-if="!row.hasItems" #right>
             <view class="record-actions">
               <view class="record-action edit" role="button" hover-class="pressed" @tap.stop="edit(row)">编辑</view>
               <view class="record-action delete" role="button" hover-class="pressed" @tap.stop="removeReceipt(row)">删除</view>
             </view>
           </template>
         </wd-swipe-action>
+        <wd-button v-if="row.granularity === 'day'" size="small" variant="text"
+          @click="expandedReceiptId = expandedReceiptId === row.id ? null : row.id">
+          {{ expandedReceiptId === row.id ? '收起明细' : row.hasItems ? '逐笔明细与核对' : '核对全天总额' }}
+        </wd-button>
+        <ledger-receipt-items v-if="expandedReceiptId === row.id" :row="row" @changed="load" />
       </view>
       <wd-button v-if="visible.length < filtered.records.length" variant="soft" :round="false" block @click="limit += 20">加载更多</wd-button>
     </template>

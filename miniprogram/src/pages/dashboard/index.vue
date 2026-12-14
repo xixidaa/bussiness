@@ -3,6 +3,8 @@ import { computed, reactive, ref, shallowRef } from 'vue';
 import { onHide, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import { dashboardChange, dashboardChannelRows } from '../../../../client/src/utils/dashboard.js';
 import DashboardChannelMix from '../../components/DashboardChannelMix.vue';
+import DashboardProfit from '../../components/DashboardProfit.vue';
+import QuickReceipt from '../../components/QuickReceipt.vue';
 import DashboardDailyCards from '../../components/DashboardDailyCards.vue';
 import ReceiptChart from '../../components/ReceiptChart.vue';
 import ReceiptPeriodPicker from '../../components/ReceiptPeriodPicker.vue';
@@ -11,7 +13,7 @@ import { annualChannelAnalysis, annualTrend } from '../../services/annual-dashbo
 import { createTripleTap, openDebugLog } from '../../services/debug-log.js';
 import { createTrendBatcher, dashboardTrend, estimateMonthTotal, loadDailyOverview, loadDashboard, monthToDateComparison, todayEntryTarget } from '../../services/dashboard.js';
 import { getMutationCount, getSessionToken, receiptApi, requireUser, sessionUser, signOut } from '../../services/merchant.js';
-import { channels, formatLocalPeriod, formatMoney, periodTimestamp, todayPeriod } from '../../services/period.js';
+import { channels, formatLocalPeriod, formatMoney, periodTimestamp, selectReceiptInLedger, todayPeriod } from '../../services/period.js';
 import { changeText, dueReports, loadReport, shareText } from '../../services/reports.js';
 import { useNetworkRecovery } from '../../services/use-network-recovery.js';
 
@@ -49,6 +51,9 @@ const reportCards = computed(() => {
 const loading = ref(false);
 const leaving = ref(false);
 const openingToday = ref(false);
+const quickOpen = ref(false);
+const profitRefresh = ref(0);
+const profitSelection = computed(buildSelection);
 const error = ref('');
 const logoutError = ref('');
 const metric = ref('amount');
@@ -263,6 +268,7 @@ function buildSelection() {
 }
 
 async function load({ refreshDaily = false } = {}) {
+  if (refreshDaily) profitRefresh.value += 1;
   const version = ++sequence;
   today.value = todayPeriod();
   const selection = buildSelection();
@@ -386,15 +392,38 @@ function openPicker() {
   periodPicker.value?.open();
 }
 
+// 带标题的轻提示：wd-toast 仅支持 icon+msg，这里用页面浮层保留标题与完整文案。
+const projectionTip = ref('');
+const projectionStyle = ref('');
+const projectionArrow = ref('');
+let projectionTimer = null;
 function showProjection() {
   const projection = monthProjection.value;
   if (!projection) return;
-  uni.showModal({
-    title: '本月收益预估',
-    content: `本月已收 ${formatMoney(summary.value.total.amount)}，过去 ${projection.elapsed} 天日均 ${formatMoney(projection.daily)}。按此估算，${projection.daysInMonth} 天全月约 ${formatMoney(projection.estimated)}。\n\n仅为按当前进度的推算，实际以月末收款为准。`,
-    showCancel: false,
-    confirmText: '知道了'
-  });
+  projectionTip.value = `本月已收 ${formatMoney(summary.value.total.amount)}，过去 ${projection.elapsed} 天日均 ${formatMoney(projection.daily)}。按此估算，${projection.daysInMonth} 天全月约 ${formatMoney(projection.estimated)}。仅为按当前进度的推算，实际以月末收款为准。`;
+  clearTimeout(projectionTimer);
+  projectionTimer = setTimeout(() => { projectionTip.value = ''; }, 8000);
+  projectionStyle.value = '';
+  projectionArrow.value = '';
+  if (!uni.createSelectorQuery) return;
+  // 横向由 CSS 固定左右边距（32rpx），仅按图标计算纵向位置与箭头水平位置。
+  uni.createSelectorQuery().select('#projection-anchor').boundingClientRect((rect) => {
+    if (!rect) return;
+    const info = uni.getWindowInfo ? uni.getWindowInfo() : uni.getSystemInfoSync();
+    const rpx = info.windowWidth / 750;
+    const marginPx = 32 * rpx;
+    const bottom = info.windowHeight - rect.top + 12;
+    projectionStyle.value = `bottom:${Math.round(bottom)}px;`;
+    const center = rect.left + rect.width / 2;
+    const arrowHalf = 12 * rpx;
+    const tipInner = info.windowWidth - marginPx * 2;
+    const arrowLeft = Math.min(Math.max(center - marginPx - arrowHalf, 20), tipInner - 20 - arrowHalf * 2);
+    projectionArrow.value = `left:${Math.round(arrowLeft)}px;`;
+  }).exec();
+}
+function closeProjection() {
+  clearTimeout(projectionTimer);
+  projectionTip.value = '';
 }
 
 function toggleYear(year) {
@@ -436,7 +465,10 @@ async function openToday(day, channel) {
     });
     if (!active() || !target) return;
     if (target.error) uni.showToast({ title: target.error, icon: 'none' });
-    else await uni.navigateTo({ url: target.url });
+    else if (target.ledgerReceipt) {
+      selectReceiptInLedger(target.ledgerReceipt, { openItems: true, receiptId: target.ledgerReceipt.id });
+      await uni.switchTab({ url: '/pages/ledger/index' });
+    } else await uni.navigateTo({ url: target.url });
   } catch (failure) {
     if (active() && !failure.errMsg?.includes('cancel')) {
       uni.showToast({ title: '打开录入失败，请重试', icon: 'none' });
@@ -471,7 +503,7 @@ onShow(() => {
   }
   load({ refreshDaily: true });
 });
-onHide(() => { dailySequence++; });
+onHide(() => { dailySequence++; closeProjection(); });
 onPullDownRefresh(async () => {
   try { await load({ refreshDaily: true }); }
   finally { uni.stopPullDownRefresh(); }
@@ -480,6 +512,16 @@ onPullDownRefresh(async () => {
 
 <template>
   <view class="screen dashboard">
+    <view v-if="projectionTip" class="projection-mask" @tap="closeProjection" @touchmove.stop.prevent>
+      <view class="projection-tip" :style="projectionStyle" @tap.stop>
+        <view class="projection-tip-head">
+          <view class="projection-tip-icon">i</view>
+          <text class="projection-tip-title">本月收益预估</text>
+        </view>
+        <text class="projection-tip-body">{{ projectionTip }}</text>
+        <view class="projection-tip-arrow" :style="projectionArrow" />
+      </view>
+    </view>
     <view v-if="networkMessage" class="notice muted" role="status">{{ networkMessage }}</view>
     <view v-if="sessionUser" class="dashboard-header">
       <text class="dashboard-heading" @tap="onHeadingTap">{{ sessionUser.storeName || sessionUser.name }}</text>
@@ -581,7 +623,7 @@ onPullDownRefresh(async () => {
         <view class="chart-heading">
           <view class="chart-title-wrap">
             <text class="section-title">{{ chart.title }}</text>
-            <text v-if="monthProjection" class="info-icon" role="button" aria-label="本月收益预估" @tap="showProjection">ⓘ</text>
+            <text v-if="monthProjection" id="projection-anchor" class="info-icon" role="button" aria-label="本月收益预估" @tap="showProjection">ⓘ</text>
           </view>
           <view class="chart-switch">
             <wd-segmented custom-class="receipt-segmented receipt-segmented-inline" :options="metrics" :value="metric" @change="metric = $event.value">
@@ -607,7 +649,7 @@ onPullDownRefresh(async () => {
               <view class="legend-mark" :style="{ backgroundColor: item.color }" /><text>{{ item.label }}</text>
             </view>
           </view>
-          <receipt-chart :labels="chart.labels" :series="chart.series" :bars="chart.bars" :area="!isYearComparison" :selectable="!isAnnualTotal"
+          <receipt-chart v-if="!quickOpen" :labels="chart.labels" :series="chart.series" :bars="chart.bars" :area="!isYearComparison" :selectable="!isAnnualTotal"
             :selected-index="activeChartIndex" @select="selectedIndex = $event" />
         </template>
         <view v-else-if="!isYearComparison" class="chart-empty muted">{{ filters.range === 'current' ? '所选月份暂无日记录' : '所选时间范围暂无记录' }}</view>
@@ -649,14 +691,80 @@ onPullDownRefresh(async () => {
         </view>
       </view>
 
-      <dashboard-channel-mix :data="mixData" :annual="isYearComparison"
+      <dashboard-channel-mix v-if="!quickOpen" :data="mixData" :annual="isYearComparison"
         :year="mixYear" :choices="mixChoices" :month-comparison="monthComparison"
         @update:year="mixYear = $event" />
     </template>
+    <dashboard-profit v-if="sessionUser" :selection="profitSelection" :refresh="profitRefresh" :chart-visible="!quickOpen" />
+    <quick-receipt @visibility="quickOpen = $event" @changed="load({ refreshDaily: true })" />
+    <view class="quick-receipt-spacing" />
   </view>
 </template>
 
 <style scoped lang="scss">
+.quick-receipt-spacing { height: 116rpx; }
+.projection-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 900;
+  background: rgba(16, 36, 58, .18);
+}
+.projection-tip {
+  position: absolute;
+  left: 32rpx;
+  right: 32rpx;
+  box-sizing: border-box;
+  padding: 30rpx 34rpx 26rpx;
+  background: rgba(255, 253, 248, .94);
+  backdrop-filter: blur(12px);
+  border: 1rpx solid rgba(220, 229, 226, .8);
+  border-radius: 20rpx;
+  box-shadow: 0 14rpx 48rpx rgba(16, 36, 58, .22);
+  max-height: 70vh;
+  overflow-y: auto;
+}
+.projection-tip-head {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  margin-bottom: 16rpx;
+}
+.projection-tip-icon {
+  flex: 0 0 34rpx;
+  width: 34rpx;
+  height: 34rpx;
+  line-height: 34rpx;
+  text-align: center;
+  border-radius: 50%;
+  background: #0f625a;
+  color: #fffdf8;
+  font-size: 24rpx;
+  font-weight: 700;
+}
+.projection-tip-title {
+  font-size: 30rpx;
+  font-weight: 700;
+  color: #142334;
+}
+.projection-tip-body {
+  display: block;
+  font-size: 26rpx;
+  line-height: 1.7;
+  color: #33475a;
+}
+.projection-tip-arrow {
+  position: absolute;
+  left: 50%;
+  bottom: -12rpx;
+  width: 24rpx;
+  height: 24rpx;
+  background: rgba(255, 253, 248, .94);
+  border-right: 1rpx solid rgba(220, 229, 226, .8);
+  border-bottom: 1rpx solid rgba(220, 229, 226, .8);
+  transform: rotate(45deg);
+  pointer-events: none;
+}
+
 .dashboard { padding-top: 24rpx; }
 .dashboard {
   .report-cards { padding: 0; overflow: hidden; background: #e4f2ed; border-color: #c7e4d9; }

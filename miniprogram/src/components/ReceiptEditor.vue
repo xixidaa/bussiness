@@ -4,9 +4,9 @@ import { useDialog, useToast } from '@wot-ui/ui';
 import { createEntrySession, receiptPayload } from '../../../client/src/utils/entry-session.js';
 import { createReceiptRequestId } from '../../../shared/receipt-api.js';
 import ReceiptPeriodPicker from './ReceiptPeriodPicker.vue';
-import ReceiptSelectPicker from './ReceiptSelectPicker.vue';
+import ReceiptChannelChoice from './ReceiptChannelChoice.vue';
 import { receiptApi, sessionUser, storage } from '../services/merchant.js';
-import { channels, money, todayPeriod } from '../services/period.js';
+import { money, todayPeriod } from '../services/period.js';
 
 defineOptions({ options: { styleIsolation: 'shared' } });
 
@@ -165,7 +165,7 @@ function resumeAfterReview() {
     <view v-if="draftRestored" class="entry-draft">已恢复草稿</view>
 
     <view class="panel entry-card">
-      <view class="entry-pickers receipt-control-grid">
+      <view class="entry-pickers">
         <view class="entry-field" :class="{ 'has-error': fieldError?.key === 'period' }">
           <text class="field-label">收款日期</text>
           <receipt-period-picker :model-value="form.period" :precision="form.granularity" :today="today" :disabled="busy"
@@ -174,7 +174,7 @@ function resumeAfterReview() {
         </view>
         <view class="entry-field">
           <text class="field-label">收款渠道</text>
-          <receipt-select-picker v-model="form.channel" :options="channels" :disabled="busy" title="收款渠道" />
+          <receipt-channel-choice :model-value="form.channel" :disabled="busy" @update:model-value="updateField('channel', $event)" />
         </view>
       </view>
 
@@ -240,6 +240,7 @@ function resumeAfterReview() {
     flex-direction: column;
     gap: 22rpx;
   }
+  .entry-pickers { display: grid; gap: 20rpx; }
   .entry-field { min-width: 0; }
   .entry-amount {
     :deep(.receipt-input) {

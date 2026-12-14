@@ -18,6 +18,7 @@ let frame;
 let disposed = false;
 
 function labelValue(value) {
+  if (value < 0) return '−' + labelValue(-value);
   if (value >= 100000000) return `${Number((value / 100000000).toPrecision(2))}亿`;
   if (value >= 10000) return `${Number((value / 10000).toPrecision(2))}万`;
   return String(Number(value.toFixed(2)));
@@ -29,13 +30,18 @@ function drawTrend({ ctx, width, height }) {
   const plotWidth = width - padding.left - padding.right;
   const plotHeight = height - padding.top - padding.bottom;
   const bottom = height - padding.bottom;
-  const values = props.series.flatMap(({ points }) => points.map(({ value }) => value));
-  const maximum = Math.max(3, ...values.filter(Number.isFinite));
-  const scale = 10 ** Math.floor(Math.log10(maximum / 3));
-  const step = [1, 2, 2.5, 5, 10].find((candidate) => candidate * scale >= maximum / 3) * scale;
+  const values = props.series.flatMap(({ points }) => points.map(({ value }) => value)).filter(Number.isFinite);
+  const minimum = Math.min(0, ...values);
+  const maximum = Math.max(minimum < 0 ? 0 : 3, ...values);
+  const target = (maximum - minimum) / 3;
+  const scale = 10 ** Math.floor(Math.log10(target));
+  const step = [1, 2, 2.5, 5, 10].find((candidate) => candidate >= target / scale) * scale;
+  const below = Math.ceil(-minimum / step);
+  const divisions = Math.max(3, below + Math.ceil(maximum / step));
+  const lowest = -below * step;
   const interval = plotWidth / count;
   const x = (index) => padding.left + interval * (index + 0.5);
-  const y = (value) => bottom - value / (step * 3) * plotHeight;
+  const y = (value) => bottom - (value - lowest) / (step * divisions) * plotHeight;
 
   ctx.font = '10px sans-serif';
   ctx.lineWidth = 1;
@@ -43,8 +49,8 @@ function drawTrend({ ctx, width, height }) {
   ctx.strokeStyle = '#e3ebe8';
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
-  for (let index = 0; index <= 3; index++) {
-    const level = index * step;
+  for (let index = 0; index <= divisions; index++) {
+    const level = (index - below) * step;
     const lineY = y(level);
     ctx.beginPath();
     ctx.moveTo(padding.left, lineY);
@@ -80,7 +86,7 @@ function drawTrend({ ctx, width, height }) {
         if (!Number.isFinite(point.value)) return;
         ctx.fillStyle = point.color ?? color;
         const barTop = y(point.value);
-        ctx.fillRect(x(index) + offset - barWidth / 2, barTop, barWidth - 2, bottom - barTop);
+        ctx.fillRect(x(index) + offset - barWidth / 2, Math.min(barTop, y(0)), barWidth - 2, Math.abs(y(0) - barTop));
       });
       return;
     }
@@ -91,9 +97,9 @@ function drawTrend({ ctx, width, height }) {
       fill.addColorStop(1, 'rgba(15,118,110,0.02)');
       ctx.fillStyle = fill;
       ctx.beginPath();
-      ctx.moveTo(x(0), bottom);
+      ctx.moveTo(x(0), y(0));
       points.forEach(({ value }, index) => ctx.lineTo(x(index), y(value)));
-      ctx.lineTo(x(count - 1), bottom);
+      ctx.lineTo(x(count - 1), y(0));
       ctx.closePath();
       ctx.fill();
     }
@@ -113,7 +119,8 @@ function drawTrend({ ctx, width, height }) {
 
     ctx.fillStyle = color;
     points.forEach(({ value, hasData, isToday }, index) => {
-      if (!Number.isFinite(value) || (!isToday && index !== props.selectedIndex && (count > 12 || !hasData))) return;
+      const isolated = !Number.isFinite(points[index - 1]?.value) && !Number.isFinite(points[index + 1]?.value);
+      if (!Number.isFinite(value) || (!isToday && index !== props.selectedIndex && (!hasData || (count > 12 && !isolated)))) return;
       ctx.beginPath();
       ctx.arc(x(index), y(value), index === props.selectedIndex ? 4 : 2.3, 0, Math.PI * 2);
       if (isToday) {
