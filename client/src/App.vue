@@ -256,7 +256,7 @@
             <article v-for="item in metricCards" :key="item.key" class="metric-card" :class="item.className">
               <span>{{ item.label }}</span>
               <strong>{{ item.value }}</strong>
-              <small>{{ item.note }}</small>
+              <small :class="{ 'comparison-up': item.changePercent > 0, 'comparison-down': item.changePercent < 0 }">{{ item.note }}</small>
             </article>
           </section>
 
@@ -349,7 +349,7 @@
                   <div class="mix-row-values">
                     <strong>{{ money(item.value) }}</strong>
                     <span>占比 {{ item.percent }}%</span>
-                    <small>{{ item.change }}</small>
+                    <small :class="{ 'comparison-up': dashboardChange(item.value, item.previousValue).percent > 0, 'comparison-down': dashboardChange(item.value, item.previousValue).percent < 0 }">{{ item.change }}</small>
                   </div>
                 </div>
                 <el-empty v-if="positiveShareRows.length === 0" :image-size="56" description="当前范围暂无渠道数据" />
@@ -366,7 +366,7 @@
                 </div>
               </div>
               <div class="alert-list">
-                <div v-for="item in anomalyRows" :key="item.key" class="alert-item" :class="item.level">
+                <div v-for="item in anomalyRows" :key="item.key" class="alert-item" :class="[item.level, { 'comparison-down': item.key === 'drop' }]">
                   <el-icon><Warning /></el-icon>
                   <div>
                     <strong>{{ item.title }}</strong>
@@ -1292,7 +1292,7 @@ const metricCards = computed(() => {
   const current = visibleSummary.value;
   const year = filterSummaryByChannel(coreSummary.year, analytics.channel);
   return [
-    { key: 'period-amount', label: '当前范围收款金额', value: money(current.total.amount), note: buildDeltaNote(current.total.amount, visibleCompareSummary.value.total.amount), className: 'card-green' },
+    { key: 'period-amount', label: '当前范围收款金额', value: money(current.total.amount), note: buildDeltaNote(current.total.amount, visibleCompareSummary.value.total.amount), changePercent: dashboardChange(current.total.amount, visibleCompareSummary.value.total.amount).percent, className: 'card-green' },
     { key: 'period-people', label: '当前范围录入人数', value: `${current.total.people} 人`, note: '录入人数求和，未去重；不等于交易笔数', className: 'card-blue' },
     { key: 'period-average', label: '平均每人收款', value: current.total.people ? formatAverage(averageFromSummary(current)) : '暂无人数数据', note: '当前范围收款金额 ÷ 录入人数', className: 'card-amber' },
     { key: 'year', label: `本年收款金额（${getCurrentPeriod('year')}）`, value: money(year.total.amount), note: `独立展示本年；渠道：${analytics.channel === 'all' ? '全部' : channelText(analytics.channel)}`, className: 'card-rose' }
