@@ -142,14 +142,14 @@ const mixData = computed(() => {
     rows: dashboardChannelRows(summary.value, previousSummary.value, channels)
       .map((row) => {
         const color = channelColors[row.key];
-        if (!baseline) return { ...row, color };
+        if (!baseline) return { ...row, color, changePercent: dashboardChange(row.value, row.previousValue).percent };
         const comparison = monthToDateComparison(monthToDate.value, row.key);
         const { previousStatus, value, percent } = comparison.rows[0];
         const change = comparison.status === 'incomplete' || previousStatus === 'incomplete'
           ? '仅有月汇总，无法按日对比'
           : previousStatus === 'error' ? '上月数据加载失败'
           : percent === null ? '上月同期无可比收款' : `较上月同期 ${changeText(percent)}`;
-        return { ...row, color, previousValue: value, change };
+        return { ...row, color, previousValue: value, change, changePercent: comparison.status === 'present' && previousStatus === 'present' ? percent : null };
       })
   };
 });
@@ -207,6 +207,24 @@ function formatYoY({ yoy, status, previousStatus, useFullYear }) {
   const basis = useFullYear ? '较上年全年' : '同比';
   if (yoy === 0) return `${basis}持平`;
   return `${basis}${yoy > 0 ? '增长' : '下降'} ${Math.abs(yoy).toFixed(1)}%`;
+}
+
+// 设计稿：同比标签拆为「方向 + 基准文案 + 百分比」三段展示。
+function yoyDisplay(item) {
+  const { yoy, status, previousStatus } = item;
+  if (status !== 'present') return null;
+  if (previousStatus === 'incomplete') return { text: '上年该月缺少日明细' };
+  if (previousStatus === 'missing') return { text: '上年同期无记录' };
+  if (yoy === null) return { text: '上期为零，无法计算涨跌幅' };
+  // 标签统一「同比增长/下降」；基期为全年时在卡片底部用黄色小字单独说明。
+  if (yoy === 0) return { text: '同比持平', neutral: true };
+  return {
+    arrow: yoy > 0 ? '↑' : '↓',
+    text: `同比${yoy > 0 ? '增长' : '下降'}`,
+    percent: `${Math.abs(yoy).toFixed(1)}%`,
+    down: yoy < 0,
+    up: yoy > 0
+  };
 }
 
 function comparisonChange({ percent }) {
@@ -481,7 +499,7 @@ onPullDownRefresh(async () => {
             <template v-if="card.preview.data.current.hasData">
               <text class="report-name">{{ formatMoney(card.preview.data.current.amount) }}</text>
               <text v-if="card.type === 'week' && card.preview.data.unsplit" class="report-label">仅含日明细</text>
-              <text v-else-if="card.preview.data.change.amount !== null" class="report-label">较上期 {{ changeText(card.preview.data.change.amount) }}</text>
+              <text v-else-if="card.preview.data.change.amount !== null" class="report-label" :class="{ 'is-up': card.preview.data.change.amount > 0, 'is-down': card.preview.data.change.amount < 0 }">较上期 {{ changeText(card.preview.data.change.amount) }}</text>
               <text v-else class="report-label">{{ card.preview.data.current.people }} 笔</text>
             </template>
             <text v-else>{{ card.type === 'week' ? '暂无日明细' : '暂无记录' }}</text>
@@ -548,11 +566,11 @@ onPullDownRefresh(async () => {
               <text v-if="row.value !== null" class="comparison-value">{{ formatMoney(row.value) }}</text>
               <text v-else-if="row.previousStatus === 'incomplete'" class="comparison-note">仅有月汇总</text>
               <text v-else-if="row.previousStatus === 'error'" class="comparison-note">加载失败，下拉重试</text>
-              <text class="change" :class="{ 'is-down': row.percent !== null && row.percent < 0 }">{{ comparisonChange(row) }}</text>
+              <text class="change" :class="{ 'is-up': row.percent > 0, 'is-down': row.percent !== null && row.percent < 0 }">{{ comparisonChange(row) }}</text>
             </view>
           </view>
         </template>
-        <text v-else class="change" :class="{ 'is-down': change.percent !== null && change.percent < 0 }">{{ change.text }}</text>
+        <text v-else class="change" :class="{ 'is-up': change.percent > 0, 'is-down': change.percent !== null && change.percent < 0 }">{{ change.text }}</text>
         <view class="overview-metrics">
           <view><text>收款笔数</text><text class="metric-value">{{ summary.total.people }} 笔</text></view>
           <view><text>客单价</text><text class="metric-value">{{ summary.total.people ? formatMoney(summary.total.amount / summary.total.people) : '暂无笔数数据' }}</text></view>
@@ -595,25 +613,37 @@ onPullDownRefresh(async () => {
         <view v-else-if="!isYearComparison" class="chart-empty muted">{{ filters.range === 'current' ? '所选月份暂无日记录' : '所选时间范围暂无记录' }}</view>
         <view v-if="chartDetails.length" class="chart-details">
           <view v-if="isYearComparison && !isAnnualTotal" class="detail-heading">{{ chart.labels[activeChartIndex] }}</view>
-          <view v-for="item in chartDetails" :key="item.key" class="detail-row">
-            <view v-if="isYearComparison">
-              <view class="legend-item">
-                <view class="legend-mark" :style="{ backgroundColor: item.color }" /><text>{{ item.name }}</text>
+          <view v-for="item in chartDetails" :key="item.key" class="detail-card">
+            <view class="detail-card-body" :class="{ 'has-comparison': isYearComparison && item.hasData && yoyDisplay(item), 'is-today': item.isToday, 'detail-card-body--monthly': isYearComparison && !isAnnualTotal }">
+              <view class="detail-ident" :class="{ 'detail-ident--centered': !item.cutoffLabel }">
+                <view class="detail-ident-name">
+                  <view class="detail-dot" :style="{ backgroundColor: item.color }" />
+                  <text class="detail-year">{{ item.name }}</text>
+                </view>
+                <text v-if="item.cutoffLabel" class="detail-cutoff muted">{{ item.cutoffLabel.replaceAll(' ', '') }}</text>
               </view>
-              <text v-if="item.cutoffLabel" class="detail-cutoff muted">{{ item.cutoffLabel }}</text>
-            </view>
-            <view v-else>
-              <text>{{ item.period }} · {{ item.name }}</text>
-              <text v-if="item.isToday" class="detail-cutoff muted">今日进行中，尚未结束</text>
-            </view>
-            <view class="detail-value">
-              <text>{{ detailValue(item) }}</text>
-              <text v-if="isAnnualTotal && item.hasData && item.previousValue !== null" class="yoy muted">
-                {{ item.previousLabel }} · {{ metric === 'amount' ? formatMoney(item.previousValue) : item.previousValue + ' 笔' }}
-              </text>
-              <text v-if="isYearComparison && item.hasData" class="yoy muted" :class="{ 'yoy-up': item.yoy > 0, 'yoy-down': item.yoy < 0 }">
-                {{ formatYoY(item) }}
-              </text>
+              <view class="detail-main">
+                <text class="detail-amount">{{ detailValue(item) }}</text>
+                <text v-if="isAnnualTotal && item.hasData && item.previousValue !== null" class="detail-basis muted">
+                  {{ item.previousLabel }} · {{ metric === 'amount' ? formatMoney(item.previousValue) : item.previousValue + ' 笔' }}
+                </text>
+              </view>
+              <text v-if="item.isToday" class="detail-today">今日进行中</text>
+              <view v-if="isYearComparison && item.hasData && yoyDisplay(item)" class="detail-side">
+                <view class="detail-yoy"
+                :class="{ 'detail-yoy--down': yoyDisplay(item).down, 'detail-yoy--up': yoyDisplay(item).up }">
+                <template v-if="yoyDisplay(item).percent">
+                  <view class="detail-yoy-heading">
+                    <text class="detail-yoy-arrow">{{ yoyDisplay(item).arrow }}</text>
+                    <text class="detail-yoy-label">{{ yoyDisplay(item).text }}</text>
+                  </view>
+                  <text class="detail-yoy-percent"
+                    :class="{ 'detail-yoy-percent--long': yoyDisplay(item).percent.length > 7 }">{{ yoyDisplay(item).percent }}</text>
+                </template>
+                <text v-else class="detail-yoy-note">{{ yoyDisplay(item).text }}</text>
+                </view>
+                <text v-if="item.useFullYear" class="detail-footnote">较去年全年</text>
+              </view>
             </view>
           </view>
         </view>
@@ -758,8 +788,11 @@ onPullDownRefresh(async () => {
 .overview { color: #fff; border-color: transparent; background: linear-gradient(120deg, #154943, #176b60); }
 .overview-top { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4rpx 12rpx; color: #d6eee8; font-size: 24rpx; }
 .total { margin: 8rpx 0 12rpx; font-size: 58rpx; line-height: 1.15; font-weight: 700; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
-.change { display: inline-block; padding: 5rpx 12rpx; border-radius: 8rpx; background: #d0ebe2; color: #124b43; font-size: 23rpx; }
-.change.is-down { color: #86304a; background: #f4dbe3; }
+.change { display: inline-block; padding: 5rpx 12rpx; border-radius: 8rpx; background: #edf1f4; color: #667789; font-size: 23rpx; }
+.change.is-up { color: #b42336; background: #fbe9ec; }
+.change.is-down { color: #15803d; background: #e7f4eb; }
+.report-label.is-up { color: #b42336; }
+.report-label.is-down { color: #15803d; }
 .overview-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 18rpx; border-top: 1rpx solid rgba(255,255,255,.28); margin-top: 20rpx; padding-top: 17rpx; font-size: 23rpx; color: #d6eee8; }
 .metric-value { display: block; margin-top: 5rpx; font-size: 28rpx; font-weight: 600; color: #fff; overflow-wrap: anywhere; }
 .chart-heading, .chart-options {
@@ -779,12 +812,117 @@ onPullDownRefresh(async () => {
 .legend-mark { flex: 0 0 13rpx; width: 13rpx; height: 13rpx; border-radius: 50%; }
 .chart-empty { padding: 30rpx 0 12rpx; font-size: 25rpx; }
 .cutoff { margin-left: auto; font-size: 22rpx; text-align: right; }
-.chart-details { background: #edf3f0; padding: 10rpx 15rpx; border-radius: 12rpx; }
-.detail-heading { padding: 4rpx 0; font-size: 23rpx; font-weight: 700; }
-.detail-row { display: flex; justify-content: space-between; align-items: baseline; gap: 12rpx; padding: 9rpx 0; font-size: 23rpx; }
-.detail-row + .detail-row { border-top: 1rpx solid #dce5e2; }
-.detail-cutoff { display: block; margin: 3rpx 0 0 21rpx; font-size: 21rpx; }
-.detail-value { min-width: 0; text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.chart-details {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+  padding: 12rpx;
+  border-radius: 24rpx;
+  background: #f0f6f4;
+}
+.detail-heading { padding: 2rpx 4rpx; font-size: 23rpx; font-weight: 700; }
+.detail-card {
+  overflow: hidden;
+  border: 1rpx solid #deebe6;
+  border-radius: 24rpx;
+  background: radial-gradient(ellipse at left bottom, #e1f2ed 0%, transparent 55%),
+    linear-gradient(120deg, #fff 45%, #f7fbf9);
+  box-shadow: 0 3rpx 10rpx rgba(20, 73, 67, .05);
+
+  .detail-card-body {
+    display: grid;
+    grid-template-columns: 140rpx minmax(0, 1fr);
+    align-items: start;
+    gap: 14rpx;
+    padding: 24rpx 18rpx;
+
+    &.has-comparison { grid-template-columns: 140rpx minmax(0, 1fr) 124rpx; }
+    &--monthly { align-items: center; }
+    &.is-today {
+      grid-template-columns: 140rpx minmax(0, 1fr) auto;
+      align-items: center;
+    }
+  }
+  .detail-ident {
+    position: relative;
+    min-width: 0;
+    padding-left: 22rpx;
+    padding-top: 4rpx;
+
+    &--centered {
+      align-self: center;
+      padding-top: 0;
+    }
+  }
+  .detail-ident-name { display: flex; align-items: center; min-height: 34rpx; }
+  .detail-dot {
+    position: absolute;
+    left: 0;
+    width: 14rpx;
+    height: 14rpx;
+    border-radius: 50%;
+  }
+  .detail-year { font-size: 25rpx; font-weight: 700; color: #142334; line-height: 1.4; }
+  .detail-cutoff {
+    display: block;
+    margin-top: 6rpx;
+    font-size: 18rpx;
+    line-height: 1.5;
+    white-space: nowrap;
+  }
+  .detail-main {
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    gap: 6rpx;
+    padding-left: 16rpx;
+    border-left: 1rpx solid #dce8e2;
+    font-variant-numeric: tabular-nums;
+    overflow-wrap: anywhere;
+  }
+  .detail-side {
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 6rpx;
+    min-width: 0;
+  }
+  .detail-amount { font-size: 32rpx; font-weight: 700; color: #142334; line-height: 1.35; }
+  .detail-basis { font-size: 20rpx; line-height: 1.5; }
+  .detail-today { color: #b77910; font-size: 21rpx; font-weight: 500; white-space: nowrap; text-align: right; }
+  .detail-yoy {
+    box-sizing: border-box;
+    min-width: 0;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 4rpx;
+    padding: 12rpx 8rpx;
+    border-radius: 20rpx;
+    background: #edf1f4;
+    color: #667789;
+
+    &--up { background: #fbe9ec; color: #b42336; }
+    &--down { background: #e7f4eb; color: #15803d; }
+  }
+  .detail-yoy-heading { display: flex; align-items: center; justify-content: center; gap: 4rpx; }
+  .detail-yoy-arrow { flex: 0 0 auto; font-size: 18rpx; font-weight: 700; line-height: 1; }
+  .detail-yoy-label { font-size: 18rpx; white-space: nowrap; }
+  .detail-yoy-percent {
+    display: block;
+    font-size: 26rpx;
+    font-weight: 700;
+    line-height: 1.2;
+    white-space: nowrap;
+    font-variant-numeric: tabular-nums;
+
+    &--long { font-size: 20rpx; }
+  }
+  .detail-yoy-note { font-size: 19rpx; line-height: 1.5; overflow-wrap: anywhere; }
+  .detail-footnote { display: block; font-size: 18rpx; line-height: 24rpx; color: #b45309; text-align: right; white-space: nowrap; }
+}
 
 
 

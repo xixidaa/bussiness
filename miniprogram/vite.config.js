@@ -5,6 +5,10 @@ import uni from '@dcloudio/vite-plugin-uni';
 
 const require = createRequire(import.meta.url);
 
+const readme = readFileSync(new URL('../README.md', import.meta.url), 'utf8');
+const buildVersion = readme.match(/^当前版本号 \*\*`(\d+\.\d+\.\d+)`\*\*。\r?$/m)?.[1];
+if (!buildVersion) throw new Error('请在根目录 README.md 中填写微信小程序版本号');
+
 function inlineWotIcons() {
   const file = require.resolve('@wot-ui/ui/components/wd-icon/iconfont.ttf');
   const source = `url("data:font/ttf;base64,${readFileSync(file).toString('base64')}") format("truetype")`;
@@ -25,6 +29,7 @@ function inlineWotIcons() {
 
 export default defineConfig(() => ({
   plugins: [uni()],
+  define: { __RECEIPT_BUILD_VERSION__: JSON.stringify(buildVersion) },
   css: process.env.UNI_PLATFORM === 'mp-weixin'
     ? { postcss: { plugins: [inlineWotIcons()] } }
     : {}

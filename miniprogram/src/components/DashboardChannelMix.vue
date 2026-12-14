@@ -53,7 +53,7 @@ function formatYoY({ yoy, status, previousStatus }) {
             <text v-if="annual && row.hasData" class="yoy muted" :class="{ 'yoy-up': row.yoy > 0, 'yoy-down': row.yoy < 0 }">
               {{ formatYoY(row) }}
             </text>
-            <text v-if="!annual && (row.previousValue > 0 || (props.monthComparison && row.value > 0))" class="yoy muted">{{ row.change }}</text>
+            <text v-if="!annual && (row.previousValue > 0 || (props.monthComparison && row.value > 0))" class="yoy muted" :class="{ 'yoy-up': row.changePercent > 0, 'yoy-down': row.changePercent < 0 }">{{ row.change }}</text>
           </view>
         </view>
       </view>
@@ -80,6 +80,6 @@ function formatYoY({ yoy, status, previousStatus }) {
 .mix-layout--annual { flex-wrap: wrap; }
 .mix-layout--annual .mix-rows { min-width: min(100%, 310rpx); }
 .yoy { display: block; margin-top: 3rpx; font-size: 21rpx; }
-.yoy-up { color: #0f625a; }
-.yoy-down { color: #973753; }
+.yoy-up { color: #b42336; }
+.yoy-down { color: #15803d; }
 </style>

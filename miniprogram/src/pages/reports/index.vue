@@ -130,7 +130,7 @@ onPullDownRefresh(async () => {
           <view class="metric-title">{{ partial ? '已记录日明细金额' : '收款总额' }}</view>
           <view class="total">{{ formatMoney(report.current.amount) }}</view>
           <view v-if="report.change.amount !== null" class="changes">
-            <text class="badge" :class="{ down: report.change.amount < 0 }">较上期 {{ changeText(report.change.amount) }}</text>
+            <text class="badge" :class="{ up: report.change.amount > 0, down: report.change.amount < 0, neutral: report.change.amount === 0 }">较上期 {{ changeText(report.change.amount) }}</text>
             <text v-if="report.change.amount !== 0">{{ report.change.amount > 0 ? '多收' : '少收' }} {{ formatMoney(Math.abs(report.current.amount - report.previous.amount)) }}</text>
           </view>
           <text v-else-if="!partial && !report.previousUnsplit" class="baseline">{{ report.previous.hasData ? '上期金额为零' : '上期暂无记录' }}</text>
@@ -138,12 +138,12 @@ onPullDownRefresh(async () => {
             <view>
               <text>收款笔数</text>
               <text class="number">{{ report.current.people }} 笔</text>
-              <text v-if="report.change.people !== null" class="badge" :class="{ down: report.change.people < 0 }">较上期 {{ changeText(report.change.people) }}</text>
+              <text v-if="report.change.people !== null" class="badge" :class="{ up: report.change.people > 0, down: report.change.people < 0, neutral: report.change.people === 0 }">较上期 {{ changeText(report.change.people) }}</text>
             </view>
             <view>
               <text>客单价</text>
               <text class="number">{{ average(report.current.average) }}</text>
-              <text v-if="report.change.average !== null" class="badge" :class="{ down: report.change.average < 0 }">较上期 {{ changeText(report.change.average) }}</text>
+              <text v-if="report.change.average !== null" class="badge" :class="{ up: report.change.average > 0, down: report.change.average < 0, neutral: report.change.average === 0 }">较上期 {{ changeText(report.change.average) }}</text>
               <text v-else-if="report.current.average === null">笔数为零，无法计算</text>
             </view>
           </view>
@@ -230,7 +230,9 @@ onPullDownRefresh(async () => {
 .metric-title, .empty { margin-top: 28rpx; }
 .total { font-size: 58rpx; font-weight: 700; line-height: 1.25; margin: 4rpx 0 12rpx; }
 .badge { display: inline-block; font-size: 23rpx; padding: 4rpx 12rpx; border-radius: 9rpx; background: #d0ebe2; color: #124b43; }
-.badge.down { color: #86304a; background: #f4dbe3; }
+.badge.up { color: #b42336; background: #fbe9ec; }
+.badge.down { color: #15803d; background: #e7f4eb; }
+.badge.neutral { color: #667789; background: #edf1f4; }
 .changes { gap: 16rpx; }
 .metrics, .prior { border-top: 1rpx solid rgba(255,255,255,.24); margin-top: 22rpx; padding-top: 16rpx; }
 .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16rpx; }
@@ -245,7 +247,7 @@ onPullDownRefresh(async () => {
 .name { white-space: nowrap; }
 .dot { width: 13rpx; height: 13rpx; border-radius: 50%; }
 .amount { margin-left: auto; font-weight: 600; }
-.positive { color: #0f625a; }
-.negative { color: #973753; }
+.positive { color: #b42336; }
+.negative { color: #15803d; }
 .insight { margin-top: 12rpx; padding: 14rpx 16rpx; background: #eaf3ef; border-radius: 12rpx; color: #174e47; }
 </style>

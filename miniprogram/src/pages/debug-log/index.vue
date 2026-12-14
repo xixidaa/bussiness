@@ -4,6 +4,7 @@ import { ref } from 'vue';
 import { clearLogs, getLogs } from '../../services/debug-log.js';
 
 const logs = ref([]);
+const buildVersion = __RECEIPT_BUILD_VERSION__;
 const showDetail = ref('');
 
 function load() {
@@ -62,7 +63,7 @@ function copyAll() {
   const text = logs.value.map(detail).join('\n---\n');
   if (!text) return;
   uni.setClipboardData({
-    data: text,
+    data: `当前包版本：v${buildVersion}\n---\n${text}`,
     success: () => uni.showToast({ title: '已复制', icon: 'success' })
   });
 }
@@ -77,6 +78,7 @@ onShow(load);
         <text class="title">诊断日志</text>
         <text class="muted">{{ logs.length }} 条</text>
       </view>
+      <text class="muted">当前包版本 v{{ buildVersion }}</text>
       <view class="debug-actions">
         <wd-button size="small" :round="false" variant="soft" :disabled="!logs.length" @click="copyAll">复制全部</wd-button>
         <wd-button size="small" :round="false" variant="soft" :disabled="!logs.length" @click="clear">清空</wd-button>

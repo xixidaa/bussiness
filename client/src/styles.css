@@ -1830,3 +1830,16 @@ input {
     flex-shrink: 0;
   }
 }
+
+/* 收款对比统一采用红涨绿跌，渠道及年份配色保持独立。 */
+.metric-card small.comparison-up,
+.mix-row-values small.comparison-up { color: #b42336; }
+.metric-card small.comparison-down,
+.mix-row-values small.comparison-down { color: #15803d; }
+
+.metric-card small.comparison-up,
+.metric-card small.comparison-down { align-self: flex-start; padding: 3px 7px; border-radius: 6px; }
+.metric-card small.comparison-up { background: #fbe9ec; }
+.metric-card small.comparison-down { background: #e7f4eb; }
+.alert-item.comparison-down { color: #15803d; background: #e7f4eb; }
+.alert-item.comparison-down span { color: #15803d; }
