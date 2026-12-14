@@ -1,4 +1,4 @@
-export function ledgerQuery({ granularity, parentPeriod, channel, start, end }) {
+export function ledgerQuery({ granularity, parentPeriod, channel = 'all', start, end }) {
   const params = { granularity };
   const parentLength = granularity === 'day' ? 7 : 4;
   if (!start && !end) params.parentPeriod = parentPeriod;
