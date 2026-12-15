@@ -5,9 +5,11 @@ import { createTripleTap, openDebugLog } from '../../services/debug-log.js';
 import { hasSessionToken, restoreSession, signIn } from '../../services/merchant.js';
 import { useNetworkRecovery } from '../../services/use-network-recovery.js';
 
+const DEFAULT_ACCOUNT = 'admin';
+const DEFAULT_PASSWORD = 'Pass123456';
 const onTitleTap = createTripleTap(openDebugLog);
-const account = ref('');
-const password = ref('');
+const account = ref(DEFAULT_ACCOUNT);
+const password = ref(DEFAULT_PASSWORD);
 const error = ref('');
 const loading = ref(false);
 // 冷启动先遮住登录表单，避免有会话时表单一闪而过

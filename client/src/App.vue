@@ -993,6 +993,8 @@ const USER_PROFILE_KEY = 'merchant-receipt-user-profiles-v2';
 const LOG_KEY = 'merchant-receipt-operation-logs-v2';
 const DRAFT_KEY = 'merchant-receipt-draft-v2';
 const DEFAULT_USER_ID = 'admin';
+const DEFAULT_LOGIN_ACCOUNT = 'admin';
+const DEFAULT_LOGIN_PASSWORD = 'Pass123456';
 
 const channelOptions = [
   { value: 'wechat', label: '微信' },
@@ -1175,7 +1177,7 @@ const importWizard = reactive({
 
 const userForm = reactive({ name: '', password: '' });
 const authMode = ref('login');
-const authForm = reactive({ account: '', password: '', confirmPassword: '' });
+const authForm = reactive({ account: DEFAULT_LOGIN_ACCOUNT, password: DEFAULT_LOGIN_PASSWORD, confirmPassword: '' });
 const editingId = ref('');
 
 const logFilters = reactive({
@@ -1847,7 +1849,8 @@ function clearSession() {
   isLoggedIn.value = false;
   currentUserId.value = '';
   authMode.value = 'login';
-  authForm.password = '';
+  authForm.account = DEFAULT_LOGIN_ACCOUNT;
+  authForm.password = DEFAULT_LOGIN_PASSWORD;
   authForm.confirmPassword = '';
   records.value = [];
   trendRows.value = [];
