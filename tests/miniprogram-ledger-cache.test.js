@@ -174,6 +174,18 @@ test('缓存命中与查询切换都会作废在途旧响应', async () => {
   assert.deepEqual(page.sourceRows.value.map((item) => item.id), ['day']);
 });
 
+test('月记录筛选合计按有效金额和笔数统计', async () => {
+  const page = createPage();
+  const first = page.load();
+  (await started(page, 0)).resolve({ data: [{
+    ...row('month-effective', '2026-06'), granularity: 'month', amount: 100, people: 10,
+    effectiveAmount: 30, effectivePeople: 3
+  }] });
+  await first;
+  assert.equal(page.filtered.value.amount, 30);
+  assert.equal(page.filtered.value.people, 3);
+});
+
 test('缓存最多保留 8 条查询，超出后淘汰最旧条目', async () => {
   const page = createPage();
   const months = ['2026-12', '2026-11', '2026-10', '2026-09', '2026-08', '2026-07', '2026-06', '2026-05', '2026-04'];

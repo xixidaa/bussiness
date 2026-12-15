@@ -22,16 +22,18 @@ export function parseLedgerFilters({ dateMode, start, end: rangeEnd, remark, min
 }
 
 export function filterLedgerRows(rows, { start, end, remark, min, max }) {
+  const amountOf = (row) => row.effectiveAmount ?? row.amount;
+  const peopleOf = (row) => row.effectivePeople ?? row.people;
   const records = rows.filter((row) =>
     (!start || row.period >= start) && (!end || row.period <= end) &&
     (!remark || row.remark.toLowerCase().includes(remark)) &&
-    (min === null || row.amount >= min) && (max === null || row.amount <= max));
-  // 台账汇总按当前筛选的原始记录计算，与看板的日明细优先口径独立。
+    (min === null || amountOf(row) >= min) && (max === null || amountOf(row) <= max));
+  // 存在日明细的月记录按日汇总值统计，与看板和年度对比口径一致。
   let cents = 0;
   let people = 0;
   for (const record of records) {
-    cents += Math.round(record.amount * 100);
-    people += record.people;
+    cents += Math.round(amountOf(record) * 100);
+    people += peopleOf(record);
   }
   return { records, amount: cents / 100, people };
 }

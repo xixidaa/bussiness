@@ -213,3 +213,12 @@ test('台账校验区间上下界，只汇总命中备注、金额和日期的�
   assert.deepEqual(filterLedgerRows([...eligible, ...extra], filters), { records: eligible, amount: 3.2, people: 23 });
   assert.deepEqual(filterLedgerRows(extra, filters), { records: [], amount: 0, people: 0 });
 });
+
+test('台账月记录按有效金额和笔数统计，金额范围也按有效金额筛选', () => {
+  const rows = [
+    { id: 'month', period: '2026-06', amount: 100, people: 10, remark: '', effectiveAmount: 30, effectivePeople: 3 },
+    { id: 'derived', period: '2026-07', amount: 20, people: 2, remark: '' }
+  ];
+  const filters = parseLedgerFilters({ ...inputs, min: '25', max: '40' });
+  assert.deepEqual(filterLedgerRows(rows, filters), { records: [rows[0]], amount: 30, people: 3 });
+});

@@ -63,6 +63,9 @@ const filterCount = computed(() => {
 const filtered = computed(() => sourceRows.value && sourceOwner.value === sessionUser.value?.id
   ? filterLedgerRows(sourceRows.value, filters.value) : null);
 const visible = computed(() => filtered.value?.records.slice(0, limit.value));
+// 月记录有日明细时按日汇总值展示，与合计、看板口径一致。
+const recordAmount = (row) => row.effectiveAmount ?? row.amount;
+const recordPeople = (row) => row.effectivePeople ?? row.people;
 let sequence = 0;
 let activeQuery = '';
 // 同账号、同查询且没有本地写入时，短时间内复用最近一次成功列表。
@@ -343,13 +346,13 @@ onPullDownRefresh(async () => {
                   <wd-tag size="small" :round="false" :color="tagColors[row.channel].text"
                     :bg-color="tagColors[row.channel].background">{{ channelLabel[row.channel] }}</wd-tag>
                 </view>
-                <view class="record-details muted">收款笔数 {{ row.people }} 笔</view>
+                <view class="record-details muted">收款笔数 {{ recordPeople(row) }} 笔</view>
                 <view v-if="row.itemProfitCents !== undefined" class="record-details muted">
                   渠道毛利 <text class="record-profit">{{ row.itemProfitCents === null ? '—' : formatMoney(row.itemProfitCents / 100) }}</text>
                 </view>
               </view>
-              <text class="amount" :class="{ 'amount-long': row.amount >= 100000, 'amount-extra-long': row.amount >= 10000000 }">
-                {{ formatMoney(row.amount) }}
+              <text class="amount" :class="{ 'amount-long': recordAmount(row) >= 100000, 'amount-extra-long': recordAmount(row) >= 10000000 }">
+                {{ formatMoney(recordAmount(row)) }}
               </text>
             </view>
             <view v-if="row.isOverridden || row.derivedFrom === 'day'" class="muted">该月统计按日明细汇总</view>
