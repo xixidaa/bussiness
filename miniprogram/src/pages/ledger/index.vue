@@ -39,9 +39,12 @@ const error = ref('');
 const limit = ref(20);
 const filters = computed(() => parseLedgerFilters(applied.value));
 // 小程序端不提供渠道筛选，台账固定查询全部渠道。
-const query = computed(() => ledgerQuery({
-  granularity: granularity.value, parentPeriod: parentPeriod.value, ...filters.value
-}));
+const query = computed(() => {
+  const params = ledgerQuery({ granularity: granularity.value, parentPeriod: parentPeriod.value, ...filters.value });
+  // 月记录同时展示仅有日记录的渠道月份，派生卡片只读。
+  if (granularity.value === 'month') params.includeDerived = 1;
+  return params;
+});
 const isDaily = computed(() => granularity.value === 'day');
 const dateModes = computed(() => [
   { value: 'single', payload: isDaily.value ? '指定日期' : '指定月份' },
@@ -330,7 +333,7 @@ onPullDownRefresh(async () => {
       </view>
       <view v-if="!visible.length && !loading" class="panel muted">当前筛选范围暂无收款记录</view>
       <view v-for="row in visible" :key="row.id" class="record">
-        <wd-swipe-action :disabled="!!row.hasItems" :model-value="openedId === row.id ? 'right' : 'close'"
+        <wd-swipe-action :disabled="!!row.hasItems || row.derivedFrom === 'day'" :model-value="openedId === row.id ? 'right' : 'close'"
           @update:model-value="changeSwipe(row.id, $event)">
           <view class="record-body">
             <view class="record-summary">
@@ -349,10 +352,10 @@ onPullDownRefresh(async () => {
                 {{ formatMoney(row.amount) }}
               </text>
             </view>
-            <view v-if="row.isOverridden" class="muted">该月统计按日明细汇总</view>
+            <view v-if="row.isOverridden || row.derivedFrom === 'day'" class="muted">该月统计按日明细汇总</view>
             <view v-if="row.remark" class="remark">{{ row.remark }}</view>
           </view>
-          <template v-if="!row.hasItems" #right>
+          <template v-if="!row.hasItems && row.derivedFrom !== 'day'" #right>
             <view class="record-actions">
               <view class="record-action edit" role="button" hover-class="pressed" @tap.stop="edit(row)">编辑</view>
               <view class="record-action delete" role="button" hover-class="pressed" @tap.stop="removeReceipt(row)">删除</view>

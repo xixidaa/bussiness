@@ -163,6 +163,7 @@ test('缓存命中与查询切换都会作废在途旧响应', async () => {
 
   page.changeGranularity('month');
   await started(page, 1);
+  assert.deepEqual(page.state.list[1].params, { granularity: 'month', parentPeriod: '2026', includeDerived: 1 });
   assert.equal(page.state.list.length, 2);
   page.changeGranularity('day');
   assert.equal(page.state.list.length, 2);
