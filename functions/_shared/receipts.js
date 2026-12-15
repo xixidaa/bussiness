@@ -698,6 +698,62 @@ function attachDerivedMonthFlags(receipts) {
   });
 }
 
+// 月记录视图可按需补全“只有日记录、没有月记录”的渠道月份，供小程序只读展示；默认不返回。
+function buildDerivedMonthRows(receipts, { userId, channel, period, parentPeriod }) {
+  const manualMonths = new Set(
+    receipts
+      .filter((item) => item.granularity === 'month'
+        && (!channel || item.channel === channel)
+        && (period ? item.period === period : true)
+        && (parentPeriod ? getParentPeriod('month', item.period) === parentPeriod : true))
+      .map((item) => monthKey(item.channel, item.period))
+  );
+  const inScope = (item) => {
+    if (item.granularity !== 'day' || (channel && item.channel !== channel)) return false;
+    const month = item.period.slice(0, 7);
+    if (period) return month === period;
+    if (parentPeriod) return month.slice(0, 4) === parentPeriod;
+    return true;
+  };
+  const derived = new Map();
+
+  for (const item of receipts) {
+    if (!inScope(item)) continue;
+    const month = item.period.slice(0, 7);
+    const key = monthKey(item.channel, month);
+    if (manualMonths.has(key)) continue;
+    const current = derived.get(key) || {
+      id: `derived-${item.channel}-${month}`,
+      userId,
+      channel: item.channel,
+      granularity: 'month',
+      period: month,
+      date: `${month}-01`,
+      amount: 0,
+      people: 0,
+      entryMode: 'manual',
+      remark: '',
+      attachmentStatus: 'none',
+      createdAt: item.createdAt,
+      updatedAt: item.updatedAt,
+      derivedFrom: 'day',
+      isOverridden: false,
+      effectiveAmount: null,
+      effectivePeople: null
+    };
+    current.amount += Number(item.amount);
+    current.people += Number(item.people);
+    if (item.createdAt < current.createdAt) current.createdAt = item.createdAt;
+    if (item.updatedAt > current.updatedAt) current.updatedAt = item.updatedAt;
+    derived.set(key, current);
+  }
+
+  return [...derived.values()].map((item) => ({
+    ...item,
+    amount: Math.round(item.amount * 100) / 100
+  }));
+}
+
 export async function handleHealth() {
   return json({ status: 'running' });
 }
@@ -842,6 +898,7 @@ export async function handleList(db, request) {
   if (url.searchParams.has('period') && !period) return fail(400, '日期格式与粒度不匹配');
   if (granularity && !validateParentPeriod(granularity, parentPeriod)) return fail(400, '父级日期格式不正确');
 
+  const includeDerived = granularity === 'month' && url.searchParams.get('includeDerived') === '1';
   const receipts = await readReceipts(db, {
     userId,
     channel,
@@ -854,8 +911,11 @@ export async function handleList(db, request) {
     .filter((item) => (granularity ? item.granularity === granularity : true))
     .filter((item) => (period ? item.period === period : true))
     .filter((item) => (parentPeriod ? getParentPeriod(item.granularity, item.period) === parentPeriod : true))
-    .filter((item) => (channel ? item.channel === channel : true))
-    .sort((left, right) => right.period.localeCompare(left.period) || right.updatedAt.localeCompare(left.updatedAt));
+    .filter((item) => (channel ? item.channel === channel : true));
+  if (includeDerived) {
+    result.push(...buildDerivedMonthRows(receipts, { userId, channel, period, parentPeriod }));
+  }
+  result.sort((left, right) => right.period.localeCompare(left.period) || right.updatedAt.localeCompare(left.updatedAt));
 
   return json(await attachItemProfits(db, userId, result));
 }

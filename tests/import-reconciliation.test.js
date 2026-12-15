@@ -783,3 +783,51 @@ test('台账返回日记录与月记录的逐笔毛利合计，跳过未填与�
   const otherDays = await list('granularity=day&period=2026-09-01&channel=wechat', otherLogin.data.token);
   assert.deepEqual(otherDays.data.map((item) => [item.amount, item.itemProfitCents]), [[60, 600]]);
 });
+
+test('月记录可按需补全仅有日记录的渠道月份，默认列表保持不变', async (t) => {
+  const db = await setup(t);
+  const add = async (body, token = db.adminToken) => {
+    const response = await writeItemsPage({ env: { DB: db }, request: request(body, token) });
+    const result = await response.json();
+    assert.equal(result.code, 0);
+    return result.data;
+  };
+  await add({ action: 'add', channel: 'wechat', period: '2026-07-01', amount: '10', profit: '10', requestId: 'derived-item-0001' });
+  await add({ action: 'add', channel: 'wechat', period: '2026-07-02', amount: '20', profit: '-2.50', requestId: 'derived-item-0002' });
+  await add({ action: 'add', channel: 'cash', period: '2026-08-03', amount: '15', profit: '3', requestId: 'derived-item-0003' });
+  await add({ action: 'add', channel: 'wechat', period: '2026-06-10', amount: '40', profit: '4', requestId: 'derived-item-0004' });
+  insert(db, {
+    ...existing({ granularity: 'month', period: '2026-06', channel: 'wechat', amount: 999, people: 9, remark: '', entryMode: 'manual', attachmentStatus: 'none' }),
+    id: 'manual-june-wechat'
+  });
+  assert.equal((await invoke(handleUsersCreate, db, { id: 'derived-staff', name: '派生店员', password: adminPassword })).code, 0);
+  const login = await invoke(handleUsersLogin, db, { account: 'derived-staff', password: adminPassword });
+  await add({ action: 'add', channel: 'wechat', period: '2026-09-01', amount: '50', profit: '5', requestId: 'derived-item-0005' }, login.data.token);
+
+  const list = async (query, token = db.adminToken) =>
+    (await handleList(db, request(undefined, token, '/api/receipts?' + query))).json();
+
+  const manualOnly = await list('granularity=month&parentPeriod=2026');
+  assert.deepEqual(manualOnly.data.map((item) => [item.period, item.channel]), [['2026-06', 'wechat']]);
+
+  const derived = await list('granularity=month&parentPeriod=2026&includeDerived=1');
+  assert.deepEqual(derived.data.map((item) => [item.period, item.channel, item.derivedFrom || null]), [
+    ['2026-08', 'cash', 'day'], ['2026-07', 'wechat', 'day'], ['2026-06', 'wechat', null]
+  ]);
+  const july = derived.data.find((item) => item.period === '2026-07');
+  assert.deepEqual([july.amount, july.people, july.itemProfitCents], [30, 2, 750]);
+  const august = derived.data.find((item) => item.period === '2026-08');
+  assert.deepEqual([august.amount, august.people, august.itemProfitCents], [15, 1, 300]);
+  const june = derived.data.find((item) => item.period === '2026-06');
+  assert.equal(june.isOverridden, true);
+  assert.equal(june.amount, 999);
+
+  const scoped = await list('granularity=month&period=2026-07&includeDerived=1');
+  assert.deepEqual(scoped.data.map((item) => [item.period, item.channel, item.derivedFrom]), [['2026-07', 'wechat', 'day']]);
+
+  const dayView = await list('granularity=day&period=2026-07-01&includeDerived=1');
+  assert.deepEqual(dayView.data.map((item) => [item.period, item.granularity]), [['2026-07-01', 'day']]);
+
+  const other = await list('granularity=month&parentPeriod=2026&includeDerived=1', login.data.token);
+  assert.deepEqual(other.data.map((item) => [item.period, item.channel, item.derivedFrom]), [['2026-09', 'wechat', 'day']]);
+});
