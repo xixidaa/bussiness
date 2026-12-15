@@ -7,6 +7,11 @@ defineProps({
   opening: { type: Boolean, default: false }
 });
 const emit = defineEmits(['open']);
+
+function profitText(day) {
+  if (day.profitStatus === 'loading') return '…';
+  return day.profitStatus === 'ready' && day.profitCents !== null ? formatMoney(day.profitCents / 100) : '—';
+}
 </script>
 
 <template>
@@ -39,6 +44,10 @@ const emit = defineEmits(['open']);
           </view>
         </template>
         <text v-else class="daily-empty muted">{{ day.error ? '加载失败，下拉重试' : '暂无日明细' }}</text>
+        <view class="daily-profit">
+          <text class="muted">总毛利</text>
+          <text class="daily-profit-value">{{ profitText(day) }}</text>
+        </view>
       </view>
     </view>
     <view v-else-if="error" class="panel error">{{ error }}，请下拉重试</view>
@@ -59,6 +68,17 @@ const emit = defineEmits(['open']);
 .daily-people, .daily-empty { display: block; margin-top: 6rpx; font-size: 24rpx; }
 .daily-share { display: flex; height: 8rpx; margin: 12rpx 0 8rpx; overflow: hidden; border-radius: 10rpx; > view { flex-basis: 0; } }
 .daily-channel { align-items: center; flex-wrap: wrap; padding: 3rpx 0; font-variant-numeric: tabular-nums; }
+.daily-profit {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 4rpx 8rpx;
+  margin-top: 9rpx;
+  padding-top: 8rpx;
+  border-top: 1rpx solid #edf2f1;
+  font-size: 24rpx;
+}
+.daily-profit-value { color: #142334; font-weight: 600; font-variant-numeric: tabular-nums; }
 .legend-item { display: flex; align-items: center; gap: 8rpx; white-space: nowrap; font-size: 23rpx; }
 .legend-mark { flex: 0 0 13rpx; width: 13rpx; height: 13rpx; border-radius: 50%; }
 </style>

@@ -11,8 +11,8 @@ import ReceiptPeriodPicker from '../../components/ReceiptPeriodPicker.vue';
 import ReceiptSelectPicker from '../../components/ReceiptSelectPicker.vue';
 import { annualChannelAnalysis, annualTrend } from '../../services/annual-dashboard.js';
 import { createTripleTap, openDebugLog } from '../../services/debug-log.js';
-import { createTrendBatcher, dashboardTrend, estimateMonthTotal, loadDailyOverview, loadDashboard, monthToDateComparison, todayEntryTarget } from '../../services/dashboard.js';
-import { getMutationCount, getSessionToken, receiptApi, requireUser, sessionUser, signOut } from '../../services/merchant.js';
+import { createTrendBatcher, dashboardTrend, estimateMonthTotal, loadDailyOverview, loadDailyProfit, loadDashboard, monthToDateComparison, todayEntryTarget } from '../../services/dashboard.js';
+import { getMutationCount, getSessionToken, receiptApi, receiptItemsApi, requireUser, sessionUser, signOut } from '../../services/merchant.js';
 import { channels, formatLocalPeriod, formatMoney, periodTimestamp, selectReceiptInLedger, todayPeriod } from '../../services/period.js';
 import { changeText, dueReports, loadReport, shareText } from '../../services/reports.js';
 import { useNetworkRecovery } from '../../services/use-network-recovery.js';
@@ -39,6 +39,7 @@ const mixChoices = computed(() => filters.years.map(yearChoice));
 const mixYear = ref(String(currentYear.value));
 const dashboard = shallowRef(null);
 const dailyOverview = shallowRef({ userId: null, date: '', rows: null, error: '' });
+const dailyProfits = shallowRef({ userId: null, date: '', days: null, error: '', loaded: false });
 const previews = shallowRef(null);
 const reportNames = { week: '上周概览', month: '上月概览', year: '上年概览' };
 const reportCards = computed(() => {
@@ -111,14 +112,21 @@ const monthProjection = computed(() => {
 
 const dailyRows = computed(() => {
   const overview = dailyOverview.value;
+  const profits = dailyProfits.value;
   if (overview.userId !== sessionUser.value?.id || overview.date !== today.value || !overview.rows) return null;
-  return overview.rows.map((row, index) => ({
-    ...row,
-    isToday: index === 0,
-    label: index === 0 ? '今日' : '昨日',
-    channels: row.summary ? channels.filter(({ value }) =>
-      row.summary[value].amount > 0 || row.summary[value].people > 0) : []
-  }));
+  const profitReady = profits.userId === overview.userId && profits.date === overview.date;
+  return overview.rows.map((row, index) => {
+    const profit = profitReady ? profits.days?.[row.date] : null;
+    return {
+      ...row,
+      isToday: index === 0,
+      label: index === 0 ? '今日' : '昨日',
+      channels: row.summary ? channels.filter(({ value }) =>
+        row.summary[value].amount > 0 || row.summary[value].people > 0) : [],
+      profitStatus: !profitReady || !profits.loaded ? 'loading' : profits.error ? 'error' : 'ready',
+      profitCents: profit ? profit.profitCents : null
+    };
+  });
 });
 const previousSummary = computed(() => !isYearComparison.value && dashboard.value?.scope.previousSummary);
 const change = computed(() => summary.value && dashboardChange(summary.value.total.amount, previousSummary.value.total.amount));
@@ -288,10 +296,16 @@ async function load({ refreshDaily = false } = {}) {
       return { error: '加载看板失败，请重试' };
     }) : null;
     const daily = dailyOverview.value;
-    const shouldLoadDaily = token && (refreshDaily || daily.userId !== sessionUser.value?.id || daily.date !== selection.today);
+    const profits = dailyProfits.value;
+    const shouldLoadDaily = token && (refreshDaily
+      || daily.userId !== sessionUser.value?.id || daily.date !== selection.today
+      || profits.userId !== sessionUser.value?.id || profits.date !== selection.today);
     const versionOfDaily = shouldLoadDaily ? ++dailySequence : 0;
     const dailyPromise = shouldLoadDaily
       ? loadDailyOverview(selection.today, trendRequest).then((rows) => ({ rows }), (failure) => ({ failure }))
+      : null;
+    const profitPromise = shouldLoadDaily
+      ? loadDailyProfit(selection.today, receiptItemsApi.read).then((result) => ({ result }), (failure) => ({ failure }))
       : null;
     // 和看板、速览在同一轮登记查询，复用已请求的月趋势和日明细。
     const previewRequests = shouldLoadDaily ? dueReports(selection.today).map((period) => ({
@@ -312,7 +326,10 @@ async function load({ refreshDaily = false } = {}) {
     const userId = session.data.id;
     const dailyActive = () => versionOfDaily === dailySequence && sessionUser.value?.id === userId
       && token === getSessionToken() && mutation === getMutationCount();
-    if (shouldLoadDaily) previews.value = null;
+    if (shouldLoadDaily) {
+      previews.value = null;
+      dailyProfits.value = { userId, date: selection.today, days: null, error: '', loaded: false };
+    }
     const previewTasks = previewRequests.map(async ({ type, request }) => {
       const result = await request;
       if (!dailyActive()) return;
@@ -327,6 +344,16 @@ async function load({ refreshDaily = false } = {}) {
         dailyOverview.value = { userId, date: selection.today, rows: null, error: '速览加载失败' };
       } else {
         dailyOverview.value = { userId, date: selection.today, rows, error: '' };
+      }
+    })();
+    const profitTask = profitPromise && (async () => {
+      const { result, failure } = await profitPromise;
+      if (!dailyActive()) return;
+      if (failure || result?.error) {
+        console.error('加载今日和昨日毛利失败', failure || result?.error);
+        dailyProfits.value = { userId, date: selection.today, days: null, error: '毛利加载失败', loaded: true };
+      } else {
+        dailyProfits.value = { userId, date: selection.today, days: result.days, error: '', loaded: true };
       }
     })();
 
@@ -347,7 +374,7 @@ async function load({ refreshDaily = false } = {}) {
       }
       loading.value = false;
     })();
-    await Promise.all([dailyTask, dashboardTask, ...previewTasks]);
+    await Promise.all([dailyTask, profitTask, dashboardTask, ...previewTasks]);
   } catch (failure) {
     if (version !== sequence) return;
     console.error('加载经营看板失败', failure);
@@ -494,8 +521,11 @@ async function logout() {
 onShow(() => {
   const cached = cachedDashboard(buildSelection());
   dashboard.value = cached;
-  // 隐藏页面会作废尚未返回的速览和概览，不能仅凭图表缓存跳过加载。
-  if (cached && dailyRows.value && reportCards.value.every((card) => card.preview?.data)) {
+  const profits = dailyProfits.value;
+  const profitReady = profits.userId === sessionUser.value?.id && profits.date === today.value
+    && profits.loaded && !profits.error;
+  // 隐藏页面会作废尚未返回的速览、毛利和概览，不能仅凭图表缓存跳过加载。
+  if (cached && dailyRows.value && profitReady && reportCards.value.every((card) => card.preview?.data)) {
     sequence += 1;
     error.value = '';
     loading.value = false;

@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyDashboardSummary, sumDashboardRows } from '../client/src/utils/dashboard.js';
-import { dashboardTrend, loadDailyOverview, loadDashboard, monthToDateComparison, todayEntryTarget } from '../miniprogram/src/services/dashboard.js';
+import { dashboardTrend, loadDailyOverview, loadDailyProfit, loadDashboard, monthToDateComparison, todayEntryTarget } from '../miniprogram/src/services/dashboard.js';
 import { filterLedgerRows, ledgerQuery, parseLedgerFilters } from '../miniprogram/src/services/ledger.js';
 
 function row(period, amount, people = 0, cash = 0) {
@@ -146,6 +146,35 @@ test('今日和昨日跨年按实际日期获取，单侧网络失败后另一�
     ? { error: '模拟断线', status: 0 }
     : { data: [record] });
   assert.deepEqual(rows, [{ date: '2027-01-01', error: '模拟断线' }, { date: '2026-12-31', summary: record.summary }]);
+});
+
+test('今日和昨日毛利一次读取两天，跨月跨年与闰日按实际前一天', async () => {
+  const queries = [];
+  const read = async (query) => {
+    queries.push(query);
+    return { data: { days: [
+      { period: query.today, source: 'daily', profitCents: 0 },
+      { period: query.from, source: 'items', profitCents: -250 }
+    ] } };
+  };
+  const result = await loadDailyProfit('2027-01-01', read);
+  assert.deepEqual(queries, [{ from: '2026-12-31', to: '2027-01-01', today: '2027-01-01' }]);
+  assert.equal(result.days['2027-01-01'].source, 'daily');
+  assert.equal(result.days['2027-01-01'].profitCents, 0);
+  assert.equal(result.days['2026-12-31'].profitCents, -250);
+  assert.equal(result.days['2026-12-30'], undefined);
+
+  assert.deepEqual((await loadDailyProfit('2026-03-01', read)).days, {
+    '2026-03-01': { period: '2026-03-01', source: 'daily', profitCents: 0 },
+    '2026-02-28': { period: '2026-02-28', source: 'items', profitCents: -250 }
+  });
+  assert.deepEqual(queries[1], { from: '2026-02-28', to: '2026-03-01', today: '2026-03-01' });
+  const leap = await loadDailyProfit('2024-03-01', read);
+  assert.deepEqual(queries[2], { from: '2024-02-29', to: '2024-03-01', today: '2024-03-01' });
+  assert.equal(leap.days['2024-02-29'].profitCents, -250);
+
+  const failure = await loadDailyProfit('2026-12-11', async () => ({ error: '模拟断线', status: 0 }));
+  assert.deepEqual(failure, { error: '模拟断线' });
 });
 
 const inputs = { dateMode: 'single', start: '', end: '', remark: '', min: '', max: '' };

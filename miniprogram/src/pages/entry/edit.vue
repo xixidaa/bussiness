@@ -1,6 +1,6 @@
 <script setup>
 import { ref, shallowRef } from 'vue';
-import { onLoad } from '@dcloudio/uni-app';
+import { onLoad, onShow } from '@dcloudio/uni-app';
 import ReceiptEditor from '../../components/ReceiptEditor.vue';
 import { receiptApi, requireUser, sessionUser } from '../../services/merchant.js';
 import { selectReceiptInLedger } from '../../services/period.js';
@@ -12,6 +12,7 @@ const fromDashboard = ref(false);
 const newPeriod = ref('');
 const error = ref('');
 const loading = ref(false);
+const refresh = ref(0);
 const networkMessage = useNetworkRecovery(() => !record.value && !newPeriod.value ? load() : undefined);
 let selection;
 
@@ -50,6 +51,7 @@ onLoad((options) => {
   fromDashboard.value = options.from === 'dashboard';
   load();
 });
+onShow(() => { refresh.value += 1; });
 
 function returnToSource(savedRecord) {
   if (savedRecord && !fromDashboard.value) selectReceiptInLedger(savedRecord, { saved: true });
@@ -68,7 +70,7 @@ function openLedger(receipt) {
   <view class="screen">
     <view v-if="networkMessage" class="notice muted" role="status">{{ networkMessage }}</view>
     <receipt-editor v-if="(record || newPeriod) && sessionUser?.id === owner"
-      :record="record" :new-period="newPeriod" :user-id="owner"
+      :record="record" :new-period="newPeriod" :user-id="owner" :refresh="refresh"
       @saved="returnToSource" @view-ledger="openLedger" />
     <view v-else-if="loading" class="loading-notice muted notice">
       <wd-loading size="16" /><text>正在加载记录…</text>

@@ -78,16 +78,25 @@ function selectPeriod(anchor, offset = 0) {
   load();
 }
 
+// 跨天返回或下拉刷新时，仍停留在最新一期则自动切到新的最新一期。
+function refreshToday() {
+  const previousLatest = latest.value;
+  today.value = todayPeriod();
+  if (selected.value.type === previousLatest.type && selected.value.start === previousLatest.start) {
+    selected.value = latest.value;
+  }
+}
+
 onLoad((options) => {
   if (reportTypes.some(({ value }) => value === options.type)) type.value = options.type;
   selected.value = latest.value;
 });
 onShow(() => {
-  today.value = todayPeriod();
+  refreshToday();
   load();
 });
 onPullDownRefresh(async () => {
-  today.value = todayPeriod();
+  refreshToday();
   try { await load(); }
   finally { uni.stopPullDownRefresh(); }
 });

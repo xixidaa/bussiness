@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { computed, reactive, ref, shallowRef } from '../miniprogram/node_modules/vue/index.mjs';
-import { createTrendBatcher, estimateMonthTotal, loadDailyOverview, loadDashboard } from '../miniprogram/src/services/dashboard.js';
+import { createTrendBatcher, estimateMonthTotal, loadDailyOverview, loadDailyProfit as loadTwoDayProfit, loadDashboard } from '../miniprogram/src/services/dashboard.js';
 import { dueReports, loadReport } from '../miniprogram/src/services/reports.js';
 
 const page = await readFile(new URL('../miniprogram/src/pages/dashboard/index.vue', import.meta.url), 'utf8');
@@ -36,9 +36,11 @@ function createPage({ currentUser = { id: 'admin' }, overrides = {} } = {}) {
       return request.promise;
     },
     loadDailyOverview: () => pendingDaily.promise,
+    loadDailyProfit: (today, read) => loadTwoDayProfit(today, read),
+    receiptItemsApi: { read: async () => ({ data: { days: [] } }) },
     ...overrides
   };
-  const execute = new Function(...Object.keys(dependencies), `${script}\nreturn { load, changeRange, dashboard, dailyOverview, reportCards, loading };`);
+  const execute = new Function(...Object.keys(dependencies), `${script}\nreturn { load, changeRange, dashboard, dailyOverview, dailyProfits, dailyRows, reportCards, loading };`);
   return { ...execute(...Object.values(dependencies)), state, sessionUser, pendingSession, pendingDaily, pendingDashboards };
 }
 
@@ -142,4 +144,105 @@ test('隐藏后速览和周报未完成，返回时即使图表已缓存也会�
   assert.equal(page.dailyOverview.value.rows[0].date, '2026-12-14');
   assert.equal(page.reportCards.value[0].preview.data.current.amount, 12);
   assert.ok(page.dashboard.value.refreshed);
+});
+
+test('今日/昨日总毛利一次读取两天，独立于速览展示零值与缺失', async () => {
+  const queries = [];
+  const page = createPage({ overrides: {
+    receiptItemsApi: { read: async (query) => {
+      queries.push(query);
+      return { data: { days: [
+        { period: '2026-12-11', source: 'daily', profitCents: 0 },
+        { period: '2026-12-10', source: 'items', profitCents: -250 }
+      ] } };
+    } }
+  } });
+  const loading = page.load({ refreshDaily: true });
+  page.pendingDashboards[0].resolve({ data: {} });
+  page.pendingDaily.resolve([{ date: '2026-12-11', summary: null }, { date: '2026-12-10', error: '速览失败' }]);
+  page.pendingSession.resolve({ data: page.sessionUser.value });
+  await loading;
+  assert.deepEqual(queries, [{ from: '2026-12-10', to: '2026-12-11', today: '2026-12-11' }]);
+  assert.deepEqual(page.dailyRows.value.map((row) => [row.profitStatus, row.profitCents]), [
+    ['ready', 0], ['ready', -250]
+  ]);
+});
+
+test('毛利未填或加载失败时保持速览并回退占位', async () => {
+  const empty = createPage({ overrides: { receiptItemsApi: { read: async () => ({ data: { days: [] } }) } } });
+  const loading = empty.load({ refreshDaily: true });
+  empty.pendingDashboards[0].resolve({ data: {} });
+  empty.pendingDaily.resolve([{ date: '2026-12-11', summary: null }, { date: '2026-12-10', summary: null }]);
+  empty.pendingSession.resolve({ data: empty.sessionUser.value });
+  await loading;
+  assert.deepEqual(empty.dailyRows.value.map((row) => [row.profitStatus, row.profitCents]), [
+    ['ready', null], ['ready', null]
+  ]);
+  assert.equal(empty.dailyOverview.value.rows.length, 2);
+
+  const failed = createPage({ overrides: { receiptItemsApi: { read: async () => ({ error: '断线', status: 0 }) } } });
+  const failing = failed.load({ refreshDaily: true });
+  failed.pendingDashboards[0].resolve({ data: {} });
+  failed.pendingDaily.resolve([{ date: '2026-12-11', summary: null }]);
+  failed.pendingSession.resolve({ data: failed.sessionUser.value });
+  await failing;
+  assert.equal(failed.dailyRows.value[0].profitStatus, 'error');
+  assert.equal(failed.dailyProfits.value.error, '毛利加载失败');
+});
+
+test('毛利未就绪时 onShow 不跳过加载，旧响应失效且写入后一起刷新', async () => {
+  const dashboards = [];
+  const daily = [];
+  const reads = [];
+  const page = createPage({ overrides: {
+    loadDashboard: () => {
+      const request = deferred();
+      dashboards.push(request);
+      return request.promise;
+    },
+    loadDailyOverview: () => {
+      const request = deferred();
+      daily.push(request);
+      return request.promise;
+    },
+    receiptItemsApi: { read: () => {
+      const request = deferred();
+      reads.push(request);
+      return request.promise;
+    } }
+  } });
+  const first = page.load({ refreshDaily: true });
+  dashboards[0].resolve({ data: { generation: 1 } });
+  daily[0].resolve([{ date: '2026-12-11', summary: null }]);
+  await new Promise(setImmediate);
+  assert.equal(page.dailyRows.value[0].profitStatus, 'loading');
+
+  page.state.hide();
+  page.state.show();
+  assert.equal(dashboards.length, 2);
+  assert.equal(daily.length, 2);
+  assert.equal(reads.length, 2);
+  reads[0].resolve({ data: { days: [{ period: '2026-12-11', profitCents: 100 }] } });
+  dashboards[1].resolve({ data: { generation: 2 } });
+  daily[1].resolve([{ date: '2026-12-11', summary: null }]);
+  reads[1].resolve({ data: { days: [{ period: '2026-12-11', profitCents: 900 }] } });
+  await first;
+  await new Promise(setImmediate);
+  assert.equal(page.dashboard.value.generation, 2);
+  assert.equal(page.dailyProfits.value.days['2026-12-11'].profitCents, 900);
+  assert.equal(page.dailyRows.value[0].profitCents, 900);
+
+  page.state.mutation += 1;
+  page.state.hide();
+  page.state.show();
+  assert.equal(dashboards.length, 3);
+  assert.equal(daily.length, 3);
+  assert.equal(reads.length, 3);
+  dashboards[2].resolve({ data: { generation: 3 } });
+  daily[2].resolve([{ date: '2026-12-11', summary: null }]);
+  reads[2].resolve({ data: { days: [] } });
+  await new Promise(setImmediate);
+  assert.equal(page.dashboard.value.generation, 3);
+  assert.equal(page.dailyRows.value[0].profitStatus, 'ready');
+  assert.equal(page.dailyRows.value[0].profitCents, null);
 });

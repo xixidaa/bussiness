@@ -19,7 +19,7 @@ const props = defineProps({
 });
 const emit = defineEmits(['saved', 'view-ledger']);
 
-const today = todayPeriod();
+const today = ref(todayPeriod());
 const granularities = [{ value: 'day', payload: '日度' }, { value: 'month', payload: '月度' }];
 // 看板快捷录入与台账编辑均为独立页面，不读写录入 Tab 的选择和草稿。
 const standalone = Boolean(props.record || props.newPeriod);
@@ -31,7 +31,7 @@ const dialog = useDialog(dialogSelector);
 const toast = useToast('receipt-create-toast');
 const entrySession = createEntrySession({
   storage, userId: standalone ? null : props.userId,
-  defaults: { granularity: 'day', period: props.newPeriod || today, channel: 'wechat' }
+  defaults: { granularity: 'day', period: props.newPeriod || today.value, channel: 'wechat' }
 });
 const restored = props.record ? null : entrySession.restore();
 const form = reactive(props.record ? { ...props.record } : restored.form);
@@ -44,6 +44,8 @@ const requiresReview = ref(false);
 const busy = computed(() => saving.value || Boolean(pendingWrite.value) || requiresReview.value);
 
 if (!standalone) watch(form, () => entrySession.saveDraft(form));
+// 录入页常驻不销毁，回到页面或跨天后刷新可选的日期上限。
+watch(() => props.refresh, () => { today.value = todayPeriod(); });
 
 function changeGranularity(granularity) {
   if (busy.value || profitBusy.value) return;
@@ -69,7 +71,7 @@ function updateField(key, value) {
 
 function validate() {
   const periodDate = form.granularity === 'month' ? `${form.period}-01` : form.period;
-  if (periodDate < '2020-01-01' || periodDate > today) {
+  if (periodDate < '2020-01-01' || periodDate > today.value) {
     return { key: 'period', message: '请选择有效的收款日期' };
   }
   if (!Number.isFinite(Number(form.amount)) || Number(form.amount) <= 0) {

@@ -138,6 +138,15 @@ export async function loadDailyOverview(today, trendRequest) {
   });
 }
 
+// 今日/昨日总毛利：一次读取两天，接口已按“全店日毛利优先，否则逐笔合计”给出每天的有效值。
+export async function loadDailyProfit(today, readItems) {
+  const from = shiftDashboardPeriod(today, -1, 'day');
+  const response = await readItems({ from, to: today, today });
+  if (response.error) return { error: response.error };
+  const days = Object.fromEntries((response.data?.days || []).map((row) => [row.period, row]));
+  return { days };
+}
+
 // 速览只有汇总，按当日原始记录确定编辑目标，避免把合计当成单渠道金额。
 export async function todayEntryTarget(period, channel, list, chooseChannel) {
   const result = await list({ granularity: 'day', period });

@@ -5,7 +5,7 @@ import { useDialog, useToast } from '@wot-ui/ui';
 import LedgerReceiptItems from '../../components/LedgerReceiptItems.vue';
 import ReceiptPeriodPicker from '../../components/ReceiptPeriodPicker.vue';
 import { filterLedgerRows, ledgerQuery, parseLedgerFilters } from '../../services/ledger.js';
-import { receiptApi, requireUser, sessionUser } from '../../services/merchant.js';
+import { getMutationCount, getSessionToken, receiptApi, requireUser, sessionUser } from '../../services/merchant.js';
 import { channelLabel, formatMoney, takeLedgerFilter, todayPeriod } from '../../services/period.js';
 import { useNetworkRecovery } from '../../services/use-network-recovery.js';
 
@@ -62,14 +62,41 @@ const filtered = computed(() => sourceRows.value && sourceOwner.value === sessio
 const visible = computed(() => filtered.value?.records.slice(0, limit.value));
 let sequence = 0;
 let activeQuery = '';
+// 同账号、同查询且没有本地写入时，短时间内复用最近一次成功列表。
+const LEDGER_CACHE_TTL = 30_000;
+const LEDGER_CACHE_LIMIT = 8;
+const ledgerCache = new Map();
 
-async function load() {
+function cachedRows(userId, token, queryKey) {
+  const cached = ledgerCache.get(userId + '|' + queryKey);
+  return cached && cached.token === token && cached.mutation === getMutationCount()
+    && Date.now() - cached.at < LEDGER_CACHE_TTL ? cached.rows : null;
+}
+
+async function load({ force = false } = {}) {
   openedId.value = null;
   const version = ++sequence;
   const params = query.value;
   const queryKey = JSON.stringify(params);
+  const token = getSessionToken();
+  const mutation = getMutationCount();
+  const userId = sessionUser.value?.id;
+  if (force && userId) ledgerCache.delete(userId + '|' + queryKey);
   if (activeQuery !== queryKey) sourceRows.value = null;
   activeQuery = queryKey;
+
+  if (!force && userId && token) {
+    const rows = cachedRows(userId, token, queryKey);
+    if (rows) {
+      sourceOwner.value = userId;
+      sourceRows.value = rows;
+      limit.value = 20;
+      error.value = '';
+      loading.value = false;
+      return;
+    }
+  }
+
   loading.value = true;
   error.value = '';
   try {
@@ -79,14 +106,21 @@ async function load() {
       if (session.status !== 401) error.value = session.error;
       return;
     }
+    if (token && token !== getSessionToken()) return;
 
     const result = await receiptApi.list(params);
-    if (version !== sequence || sessionUser.value?.id !== session.data.id) return;
+    if (version !== sequence || sessionUser.value?.id !== session.data.id
+      || token !== getSessionToken() || mutation !== getMutationCount()) return;
     if (result.error) error.value = result.error;
     else {
       sourceOwner.value = session.data.id;
       sourceRows.value = result.data;
       limit.value = 20;
+      const key = session.data.id + '|' + queryKey;
+      if (!ledgerCache.has(key) && ledgerCache.size >= LEDGER_CACHE_LIMIT) {
+        ledgerCache.delete(ledgerCache.keys().next().value);
+      }
+      ledgerCache.set(key, { rows: result.data, at: Date.now(), mutation, token });
     }
   } catch (failure) {
     if (version !== sequence) return;
@@ -179,11 +213,11 @@ async function removeReceipt(row) {
     if (sessionUser.value?.id !== owner) return;
     if (result.error) {
       toast.error(result.error);
-      if (result.status === 404) await load();
+      if (result.status === 404) await load({ force: true });
       return;
     }
     toast.success('已删除');
-    await load();
+    await load({ force: true });
   } finally {
     deleting.value = false;
   }
@@ -214,7 +248,7 @@ onShow(() => {
   load();
 });
 onPullDownRefresh(async () => {
-  try { await load(); }
+  try { await load({ force: true }); }
   finally { uni.stopPullDownRefresh(); }
 });
 </script>
@@ -278,7 +312,7 @@ onPullDownRefresh(async () => {
     </wd-card>
     <wd-card v-if="error" custom-class="wot-panel">
       <view class="error notice">{{ error }}</view>
-      <wd-button variant="soft" :round="false" block :disabled="loading" @click="load">重试</wd-button>
+      <wd-button variant="soft" :round="false" block :disabled="loading" @click="load({ force: true })">重试</wd-button>
     </wd-card>
     <view v-if="loading" class="loading-notice muted notice">
       <wd-loading size="16" /><text>正在加载台账…</text>
@@ -307,6 +341,9 @@ onPullDownRefresh(async () => {
                     :bg-color="tagColors[row.channel].background">{{ channelLabel[row.channel] }}</wd-tag>
                 </view>
                 <view class="record-details muted">收款笔数 {{ row.people }} 笔</view>
+                <view v-if="row.itemProfitCents !== undefined" class="record-details muted">
+                  渠道毛利 <text class="record-profit">{{ row.itemProfitCents === null ? '—' : formatMoney(row.itemProfitCents / 100) }}</text>
+                </view>
               </view>
               <text class="amount" :class="{ 'amount-long': row.amount >= 100000, 'amount-extra-long': row.amount >= 10000000 }">
                 {{ formatMoney(row.amount) }}
@@ -327,7 +364,7 @@ onPullDownRefresh(async () => {
           <text>{{ expandedReceiptId === row.id ? '收起明细' : '逐笔明细与核对' }}</text>
           <wd-icon :name="expandedReceiptId === row.id ? 'arrow-up' : 'arrow-right'" size="30rpx" />
         </view>
-        <ledger-receipt-items v-if="row.hasItems && expandedReceiptId === row.id" :row="row" @changed="load" />
+        <ledger-receipt-items v-if="row.hasItems && expandedReceiptId === row.id" :row="row" @changed="load({ force: true })" />
       </view>
       <wd-button v-if="visible.length < filtered.records.length" variant="soft" :round="false" block @click="limit += 20">加载更多</wd-button>
     </template>
@@ -417,6 +454,7 @@ onPullDownRefresh(async () => {
   }
   .record-label { font-weight: 600; white-space: nowrap; }
   .record-details { margin-top: 10rpx; }
+  .record-profit { color: #33475a; font-variant-numeric: tabular-nums; }
   .amount { font-weight: 700; color: #0f625a; }
   .record-summary .amount {
     flex-shrink: 0;
