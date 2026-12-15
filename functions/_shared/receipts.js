@@ -780,6 +780,51 @@ export async function handleUsersCreate(db, request) {
   return json({ id, name, role: 'user', storeName: '', createdAt: now, updatedAt: now }, '新增成功');
 }
 
+function nextMonthPeriod(period) {
+  const [year, month] = period.split('-').map(Number);
+  return month === 12 ? `${year + 1}-01` : `${year}-${String(month + 1).padStart(2, '0')}`;
+}
+
+// 台账卡片只按逐笔毛利汇总：日记录按 receiptId，月记录按渠道与月份；
+// 两次聚合查询覆盖整页记录，撤销与未填毛利的逐笔均不参与。
+async function attachItemProfits(db, userId, receipts) {
+  const dayIds = receipts.filter((item) => item.granularity === 'day').map((item) => item.id);
+  const monthRows = receipts.filter((item) => item.granularity === 'month');
+  const dayProfits = new Map();
+  const monthProfits = new Map();
+
+  for (let start = 0; start < dayIds.length; start += 50) {
+    const ids = dayIds.slice(start, start + 50);
+    const { results } = await db.prepare(
+      `SELECT receiptId, SUM(profitCents) AS profitCents FROM receipt_items
+       WHERE userId = ? AND voidedAt IS NULL AND profitCents IS NOT NULL
+         AND receiptId IN (${ids.map(() => '?').join(',')})
+       GROUP BY receiptId`
+    ).bind(userId, ...ids).run();
+    for (const row of results || []) dayProfits.set(row.receiptId, Number(row.profitCents));
+  }
+
+  if (monthRows.length) {
+    const periods = monthRows.map((item) => item.period).sort();
+    const { results } = await db.prepare(
+      `SELECT r.channel AS channel, substr(i.period, 1, 7) AS month, SUM(i.profitCents) AS profitCents
+       FROM receipt_items i
+       JOIN receipts r ON r.userId = i.userId AND r.id = i.receiptId
+       WHERE i.userId = ? AND i.voidedAt IS NULL AND i.profitCents IS NOT NULL
+         AND i.period >= ? AND i.period < ?
+       GROUP BY r.channel, month`
+    ).bind(userId, `${periods[0]}-01`, `${nextMonthPeriod(periods[periods.length - 1])}-01`).run();
+    for (const row of results || []) monthProfits.set(monthKey(row.channel, row.month), Number(row.profitCents));
+  }
+
+  return receipts.map((item) => ({
+    ...item,
+    itemProfitCents: item.granularity === 'day'
+      ? dayProfits.get(item.id) ?? null
+      : monthProfits.get(monthKey(item.channel, item.period)) ?? null
+  }));
+}
+
 export async function handleList(db, request) {
   const auth = await requireCurrentUser(db, request);
   if (auth.response) return auth.response;
@@ -812,7 +857,7 @@ export async function handleList(db, request) {
     .filter((item) => (channel ? item.channel === channel : true))
     .sort((left, right) => right.period.localeCompare(left.period) || right.updatedAt.localeCompare(left.updatedAt));
 
-  return json(result);
+  return json(await attachItemProfits(db, userId, result));
 }
 
 export async function handleSingle(db, request) {

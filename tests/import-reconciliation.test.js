@@ -727,3 +727,59 @@ test('全店毛利独立于收款笔数与账号，校验日期、金额和并�
   assert.equal((await other.stats()).data.days[0].profitCents, 0);
   assert.equal((await api.day(period)).data.profitCents, -3001);
 });
+
+test('台账返回日记录与月记录的逐笔毛利合计，跳过未填与撤销并隔离账号', async (t) => {
+  const db = await setup(t);
+  const add = async (body, token = db.adminToken) => {
+    const response = await writeItemsPage({ env: { DB: db }, request: request(body, token) });
+    const result = await response.json();
+    assert.equal(result.code, 0);
+    return result.data;
+  };
+  const wechat = await add({ action: 'add', channel: 'wechat', period: '2026-09-01', amount: '100', profit: '10', requestId: 'ledger-profit-item-01' });
+  await add({ action: 'add', channel: 'wechat', period: '2026-09-02', amount: '50', profit: '-2.50', requestId: 'ledger-profit-item-02' });
+  await add({ action: 'add', channel: 'wechat', period: '2026-09-03', amount: '20', profit: '0', requestId: 'ledger-profit-item-03' });
+  await add({ action: 'add', channel: 'alipay', period: '2026-09-01', amount: '30', profit: '', requestId: 'ledger-profit-item-04' });
+  await add({ action: 'add', channel: 'alipay', period: '2026-09-01', amount: '10', profit: '3', requestId: 'ledger-profit-item-06' });
+  await add({ action: 'add', channel: 'other', period: '2026-09-05', amount: '15', profit: '', requestId: 'ledger-profit-item-07' });
+  const voided = await add({ action: 'add', channel: 'cash', period: '2026-09-04', amount: '40', profit: '5', requestId: 'ledger-profit-item-05' });
+  const undo = await (await writeItemsPage({
+    env: { DB: db }, request: request({ action: 'undo', id: voided.id, requestId: 'ledger-profit-undo-01' }, db.adminToken)
+  })).json();
+  assert.equal(undo.code, 0);
+
+  assert.equal((await invoke(handleUsersCreate, db, { id: 'ledger-staff', name: '台账店员', password: adminPassword })).code, 0);
+  const otherLogin = await invoke(handleUsersLogin, db, { account: 'ledger-staff', password: adminPassword });
+  await add({ action: 'add', channel: 'wechat', period: '2026-09-01', amount: '60', profit: '6', requestId: 'ledger-profit-other-01' }, otherLogin.data.token);
+
+  insert(db, {
+    ...existing({ granularity: 'month', period: '2026-09', channel: 'wechat', amount: 1000, people: 20, remark: '', entryMode: 'manual', attachmentStatus: 'none' }),
+    id: 'month-wechat-sept'
+  });
+  insert(db, { ...existing(row('2026-08-15', 80, 'other')), id: 'legacy-day' });
+
+  const list = async (query, token = db.adminToken) =>
+    (await handleList(db, request(undefined, token, '/api/receipts?' + query))).json();
+
+  const days = await list('granularity=day&parentPeriod=2026-09');
+  const byKey = new Map(days.data.map((item) => [item.channel + '@' + item.period, item]));
+  assert.equal(byKey.get('wechat@2026-09-01').itemProfitCents, 1000);
+  assert.equal(byKey.get('wechat@2026-09-02').itemProfitCents, -250);
+  assert.equal(byKey.get('wechat@2026-09-03').itemProfitCents, 0);
+  assert.equal(byKey.get('alipay@2026-09-01').itemProfitCents, 300);
+  assert.equal(byKey.get('other@2026-09-05').itemProfitCents, null);
+  assert.equal(byKey.has('cash@2026-09-04'), false);
+  assert.equal((await list('granularity=day&period=2026-08-15')).data[0].itemProfitCents, null);
+
+  const month = (await list('granularity=month&parentPeriod=2026')).data
+    .find((item) => item.period === '2026-09' && item.channel === 'wechat');
+  assert.equal(month.itemProfitCents, 750);
+  assert.equal(month.amount, 1000);
+
+  const filtered = await list('granularity=day&period=2026-09-01&channel=wechat');
+  assert.deepEqual(filtered.data.map((item) => [item.id, item.amount, item.itemProfitCents]),
+    [[wechat.receiptId, 100, 1000]]);
+
+  const otherDays = await list('granularity=day&period=2026-09-01&channel=wechat', otherLogin.data.token);
+  assert.deepEqual(otherDays.data.map((item) => [item.amount, item.itemProfitCents]), [[60, 600]]);
+});
