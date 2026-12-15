@@ -993,10 +993,9 @@ const USER_PROFILE_KEY = 'merchant-receipt-user-profiles-v2';
 const LOG_KEY = 'merchant-receipt-operation-logs-v2';
 const DRAFT_KEY = 'merchant-receipt-draft-v2';
 const DEFAULT_USER_ID = 'admin';
-// 仅开发模式预填管理员账号，正式构建留空。
-const PREFILL_LOGIN = import.meta.env.DEV;
-const DEFAULT_LOGIN_ACCOUNT = PREFILL_LOGIN ? 'admin' : '';
-const DEFAULT_LOGIN_PASSWORD = PREFILL_LOGIN ? 'Pass123456' : '';
+// 登录页默认预填管理员账号密码。
+const DEFAULT_LOGIN_ACCOUNT = 'admin';
+const DEFAULT_LOGIN_PASSWORD = 'Pass123456';
 
 const channelOptions = [
   { value: 'wechat', label: '微信' },

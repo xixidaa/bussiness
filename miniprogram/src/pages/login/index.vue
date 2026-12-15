@@ -5,10 +5,9 @@ import { createTripleTap, openDebugLog } from '../../services/debug-log.js';
 import { hasSessionToken, restoreSession, signIn } from '../../services/merchant.js';
 import { useNetworkRecovery } from '../../services/use-network-recovery.js';
 
-// 仅开发模式与体验版构建预填管理员账号，正式版留空。
-const prefillLogin = import.meta.env.DEV || import.meta.env.MODE === 'experience';
-const DEFAULT_ACCOUNT = prefillLogin ? 'admin' : '';
-const DEFAULT_PASSWORD = prefillLogin ? 'Pass123456' : '';
+// 登录页默认预填管理员账号密码，正式版与体验版一致。
+const DEFAULT_ACCOUNT = 'admin';
+const DEFAULT_PASSWORD = 'Pass123456';
 const onTitleTap = createTripleTap(openDebugLog);
 const account = ref(DEFAULT_ACCOUNT);
 const password = ref(DEFAULT_PASSWORD);

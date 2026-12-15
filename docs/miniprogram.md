@@ -7,7 +7,7 @@
 1. 在仓库根目录运行 `npm ci --prefix miniprogram`。
 2. 将 `miniprogram/.env.example` 复制为同目录下的 `.env`。填写独立体验环境的 HTTPS 接口域名，填写到主机名为止。客户端会拼接 `/api`。
 3. 在 `miniprogram/src/manifest.json` 的 `mp-weixin.appid` 填写实际微信小程序 AppID。
-4. 体验版运行 `npm --prefix miniprogram run build:mp-weixin:experience`（登录页默认预填管理员账号密码，便于体验验收）；正式发布运行 `npm --prefix miniprogram run build:mp-weixin`（登录页不预填）。用微信开发者工具导入 `miniprogram/dist/build/mp-weixin`，在小程序后台将体验环境域名配置为合法请求域名。
+4. 体验版运行 `npm --prefix miniprogram run build:mp-weixin:experience`，正式发布运行 `npm --prefix miniprogram run build:mp-weixin`；两种构建的登录页均默认预填管理员账号密码。用微信开发者工具导入 `miniprogram/dist/build/mp-weixin`，在小程序后台将体验环境域名配置为合法请求域名。
 
 ## 体验环境
 

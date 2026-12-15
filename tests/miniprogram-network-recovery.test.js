@@ -72,12 +72,10 @@ test('恢复前再次断网时不刷新，当前可见页面订阅在隐藏和�
 
 test('冷启动网络失败保留重新连接入口，重连成功进入看板，401 才显示登录', async () => {
   const file = await readFile(new URL('../miniprogram/src/pages/login/index.vue', import.meta.url), 'utf8');
-  const script = file.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .+;\s*$/gm, '')
-    .replace(/import\.meta\.env/g, 'env');
+  const script = file.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .+;\s*$/gm, '');
   let result = { status: 0, error: '网络连接失败' }, recover, onLoad, navigated = 0;
   const deps = {
     ref: shallowRef,
-    env: { DEV: true, MODE: 'development' },
     onLoad: (fn) => onLoad = fn,
     createTripleTap: () => () => {}, openDebugLog() {},
     hasSessionToken: () => true,
@@ -98,27 +96,18 @@ test('冷启动网络失败保留重新连接入口，重连成功进入看板�
   assert.equal(page.recoveryError.value, '');
 });
 
-test('登录页仅开发模式和体验版构建预填管理员账号密码，正式版留空', async () => {
+test('登录页默认预填管理员账号密码，不区分正式版与体验版', async () => {
   const file = await readFile(new URL('../miniprogram/src/pages/login/index.vue', import.meta.url), 'utf8');
-  const script = file.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .+;\s*$/gm, '')
-    .replace(/import\.meta\.env/g, 'env');
-  const render = (env) => {
-    const deps = {
-      ref: shallowRef, env, onLoad() {},
-      createTripleTap: () => () => {}, openDebugLog() {},
-      hasSessionToken: () => false,
-      restoreSession: async () => ({ status: 401 }),
-      useNetworkRecovery: () => shallowRef(''),
-      uni: { switchTab() {} }
-    };
-    return new Function(...Object.keys(deps), script + '\nreturn { account, password };')(...Object.values(deps));
+  const script = file.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .+;\s*$/gm, '');
+  const deps = {
+    ref: shallowRef, onLoad() {},
+    createTripleTap: () => () => {}, openDebugLog() {},
+    hasSessionToken: () => false,
+    restoreSession: async () => ({ status: 401 }),
+    useNetworkRecovery: () => shallowRef(''),
+    uni: { switchTab() {} }
   };
-  for (const env of [{ DEV: true, MODE: 'development' }, { DEV: false, MODE: 'experience' }]) {
-    const page = render(env);
-    assert.equal(page.account.value, 'admin');
-    assert.equal(page.password.value, 'Pass123456');
-  }
-  const production = render({ DEV: false, MODE: 'production' });
-  assert.equal(production.account.value, '');
-  assert.equal(production.password.value, '');
+  const page = new Function(...Object.keys(deps), script + '\nreturn { account, password };')(...Object.values(deps));
+  assert.equal(page.account.value, 'admin');
+  assert.equal(page.password.value, 'Pass123456');
 });
