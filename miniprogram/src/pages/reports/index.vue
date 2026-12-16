@@ -3,9 +3,11 @@ import { computed, ref, shallowRef } from 'vue';
 import { onLoad, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import ReceiptChart from '../../components/ReceiptChart.vue';
 import ReceiptPeriodPicker from '../../components/ReceiptPeriodPicker.vue';
-import { receiptApi, requireUser, sessionUser } from '../../services/merchant.js';
+import ReportInsights from '../../components/ReportInsights.vue';
+import { getMutationCount, getSessionToken, receiptApi, receiptItemsApi, requireUser, sessionUser } from '../../services/merchant.js';
 import { formatMoney, todayPeriod } from '../../services/period.js';
-import { changeText, loadReport, reportTypes, reportWindow, shareText } from '../../services/reports.js';
+import { changeText, loadReport, loadReportProfit, reportTypes, reportWindow, shareText } from '../../services/reports.js';
+import { buildReportInsights } from '../../services/report-insights.js';
 import { useNetworkRecovery } from '../../services/use-network-recovery.js';
 
 const networkMessage = useNetworkRecovery(load);
@@ -24,22 +26,74 @@ const loading = ref(false);
 const error = ref('');
 const owner = ref(null);
 const data = shallowRef(null);
+const profit = shallowRef(null);
+const profitLoading = ref(false);
+const profitError = ref('');
 const report = computed(() => owner.value === sessionUser.value?.id ? data.value : null);
+const insights = computed(() => report.value
+  ? buildReportInsights({ type: type.value, report: report.value, profit: profit.value })
+  : { insights: [], notes: [] });
 const selectedIndex = ref(0);
 const point = computed(() => report.value?.trend?.series[0].points[selectedIndex.value]);
 const partial = computed(() => type.value === 'week' && !!report.value?.unsplit);
 const unit = computed(() => type.value === 'year' ? '个月' : '天');
 let sequence = 0;
+const REPORT_CACHE_TTL = 30_000;
+const reportCache = new Map();
 
 function average(value) {
   return value === null ? '—' : formatMoney(value);
 }
 
-async function load() {
+function cacheKey() {
+  const userId = sessionUser.value?.id;
+  if (!userId) return '';
+  const window = selected.value;
+  return `${userId}|${window.type}|${window.start}|${window.end}`;
+}
+
+function cachedReport() {
+  const key = cacheKey();
+  const token = getSessionToken();
+  if (!key || !token) return null;
+  const cached = reportCache.get(key);
+  return cached && cached.token === token && cached.mutation === getMutationCount()
+    && Date.now() - cached.at < REPORT_CACHE_TTL ? cached : null;
+}
+
+function applyCached(cached) {
+  sequence += 1;
+  owner.value = sessionUser.value?.id ?? null;
+  earliest.value = cached.data.earliest;
+  selectedIndex.value = cached.data.trend?.peak ?? 0;
+  data.value = cached.data;
+  profit.value = cached.profit;
+  profitError.value = '';
+  profitLoading.value = false;
+  loading.value = false;
+  error.value = '';
+}
+
+function storeCache(key, reportData, profitData, token, mutation) {
+  if (!key || !token || mutation !== getMutationCount()) return;
+  if (!reportCache.has(key) && reportCache.size >= 8) {
+    reportCache.delete(reportCache.keys().next().value);
+  }
+  reportCache.set(key, { data: reportData, profit: profitData, at: Date.now(), token, mutation });
+}
+
+async function load({ force = false } = {}) {
   const version = ++sequence;
+  if (force) {
+    const key = cacheKey();
+    if (key) reportCache.delete(key);
+  }
   loading.value = true;
   error.value = '';
   data.value = null;
+  profit.value = null;
+  profitLoading.value = false;
+  profitError.value = '';
   try {
     const session = await requireUser();
     if (version !== sequence) return;
@@ -47,35 +101,67 @@ async function load() {
       if (session.status !== 401) error.value = session.error;
       return;
     }
+    const token = getSessionToken();
+    const mutation = getMutationCount();
+    const key = cacheKey();
+    const profitPromise = loadReportProfit(selected.value, receiptItemsApi.read)
+      .catch((failure) => {
+        console.error('加载毛利概览失败', failure);
+        return { error: '毛利加载失败' };
+      });
     const result = await loadReport(selected.value, receiptApi.trend);
-    if (version !== sequence || sessionUser.value?.id !== session.data.id) return;
-    if (result.error) error.value = result.error;
-    else {
-      owner.value = session.data.id;
-      earliest.value = result.data.earliest;
-      selectedIndex.value = result.data.trend?.peak ?? 0;
-      data.value = result.data;
+    if (version !== sequence || sessionUser.value?.id !== session.data.id || token !== getSessionToken()) return;
+    if (result.error) {
+      error.value = result.error;
+      return;
     }
+    owner.value = session.data.id;
+    earliest.value = result.data.earliest;
+    selectedIndex.value = result.data.trend?.peak ?? 0;
+    data.value = result.data;
+    loading.value = false;
+    profitLoading.value = true;
+    const profitResult = await profitPromise;
+    if (version !== sequence || sessionUser.value?.id !== session.data.id || token !== getSessionToken()) return;
+    profitLoading.value = false;
+    if (profitResult?.error) {
+      profitError.value = '毛利数据加载失败，本次结论未包含毛利分析';
+      return;
+    }
+    profit.value = profitResult?.data ?? null;
+    storeCache(key, result.data, profit.value, token, mutation);
   } catch (failure) {
     console.error('加载历史概览失败', failure);
     if (version === sequence) error.value = '加载历史概览失败，请重试';
   } finally {
-    if (version === sequence) loading.value = false;
+    if (version === sequence) {
+      loading.value = false;
+      profitLoading.value = false;
+    }
   }
+}
+
+function refresh() {
+  const cached = cachedReport();
+  if (cached) {
+    applyCached(cached);
+    return;
+  }
+  load();
 }
 
 function changeType(value) {
   if (value === type.value) return;
   type.value = value;
   selected.value = latest.value;
-  load();
+  refresh();
 }
 
 function selectPeriod(anchor, offset = 0) {
   const next = reportWindow(type.value, anchor, offset);
   if (next.end < earliest.value || next.end > latest.value.end || next.start === selected.value.start) return;
   selected.value = next;
-  load();
+  refresh();
 }
 
 // 跨天返回或下拉刷新时，仍停留在最新一期则自动切到新的最新一期。
@@ -93,11 +179,11 @@ onLoad((options) => {
 });
 onShow(() => {
   refreshToday();
-  load();
+  refresh();
 });
 onPullDownRefresh(async () => {
   refreshToday();
-  try { await load(); }
+  try { await load({ force: true }); }
   finally { uni.stopPullDownRefresh(); }
 });
 </script>
@@ -162,6 +248,8 @@ onPullDownRefresh(async () => {
           上期收款 {{ formatMoney(report.previous.amount) }} · {{ report.previous.people }} 笔 · 客单价 {{ average(report.previous.average) }}
         </view>
       </view>
+      <report-insights v-if="report.current.hasData" :insights="insights.insights" :notes="insights.notes"
+        :profit-loading="profitLoading" :profit-error="profitError" />
       <template v-if="report.current.hasData">
         <view class="panel">
           <view class="line">

@@ -2,6 +2,7 @@ import {
   dashboardChange, dashboardPeriodSequence, shiftDashboardPeriod, sumDashboardRows
 } from '../../../client/src/utils/dashboard.js';
 import { channels, formatMoney } from './period.js';
+import { totalProfit } from './receipt-profit.js';
 
 export const reportTypes = [
   { value: 'week', payload: '周概览', precision: 'day' },
@@ -135,4 +136,23 @@ export async function loadReport(window, trendRequest, { preview = false } = {})
     }
   }
   return { data: { ...result, earliest, slices, trend, highlights, dayError: dayFailure?.error } };
+}
+
+// 一次取回本期与上期的逐日毛利，避免按天或按卡片重复请求。
+export async function loadReportProfit(window, readItems) {
+  const previousWindow = reportWindow(window.type, window.start, -1);
+  const result = await readItems({
+    from: previousWindow.start,
+    to: window.end,
+    today: window.end
+  });
+  if (result.error) return result;
+  const rows = Array.isArray(result.data?.days) ? result.data.days : [];
+  return {
+    data: {
+      current: totalProfit(rows, window.start, window.end),
+      previous: totalProfit(rows, previousWindow.start, previousWindow.end),
+      rows
+    }
+  };
 }

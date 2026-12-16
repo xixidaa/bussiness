@@ -15,6 +15,16 @@ const pending = shallowRef(null);
 const latest = shallowRef(null);
 const form = reactive({ channel: 'cash', amount: '', productName: '', profit: '' });
 const pendingKey = (owner) => 'quick-receipt-pending:' + owner;
+const TIP_TEXT = '提示：请注意修改支付方式，每天只提醒一次';
+const tipKey = (owner) => 'quick-receipt-tip-date:' + owner;
+
+function showDailyTip(owner) {
+  const date = todayPeriod();
+  const key = tipKey(owner);
+  if (storage.getItem(key) === date) return;
+  storage.setItem(key, date);
+  uni.showToast({ title: TIP_TEXT, icon: 'none', duration: 3000 });
+}
 
 watch(open, (value) => emit('visibility', value));
 watch(() => sessionUser.value?.id, () => {
@@ -33,6 +43,7 @@ function start() {
   Object.assign(form, pending.value || { channel: 'cash', amount: '', productName: '', profit: '' });
   error.value = pending.value ? '上次保存结果未确认，请重试确认。' : '';
   open.value = true;
+  showDailyTip(owner);
 }
 
 async function save() {

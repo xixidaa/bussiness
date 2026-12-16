@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyDashboardSummary, sumDashboardRows } from '../client/src/utils/dashboard.js';
-import { changeText, dueReports, loadReport, reportWindow, shareText } from '../miniprogram/src/services/reports.js';
+import { changeText, dueReports, loadReport, loadReportProfit, reportWindow, shareText } from '../miniprogram/src/services/reports.js';
 
 function row(period, amount, people = 0, cash = 0) {
   const summary = emptyDashboardSummary();
@@ -117,4 +117,35 @@ test('历史概览可以回看 2020 年以前导入的收款记录', async () =>
   const { data } = await loadReport(reportWindow('year', '2017'), request);
   assert.equal(data.earliest, '2017-09-01');
   assert.equal(data.current.amount, 80);
+});
+
+test('毛利概览一次请求覆盖本期和上期，并按日期拆分汇总', async () => {
+  const queries = [];
+  const readItems = async (query) => {
+    queries.push(query);
+    return {
+      data: {
+        days: [
+          { period: '2025-12-22', source: 'items', profitCents: 100, covered: 1, coveredAmountCents: 1000 },
+          { period: '2026-01-04', source: 'daily', profitCents: 300, covered: 2, coveredAmountCents: 2000 },
+          { period: '2026-01-05', source: 'items', profitCents: 500, covered: 1, coveredAmountCents: 1000 }
+        ]
+      }
+    };
+  };
+  const window = reportWindow('week', '2026-01-04');
+  const { data } = await loadReportProfit(window, readItems);
+  assert.deepEqual(queries, [{ from: '2025-12-22', to: '2026-01-04', today: '2026-01-04' }]);
+  assert.equal(data.current.hasData, true);
+  assert.equal(data.current.profitCents, 300);
+  assert.equal(data.current.covered, 2);
+  assert.equal(data.current.coveredAmountCents, 2000);
+  assert.equal(data.current.fullDays, 1);
+  assert.equal(data.previous.profitCents, 100);
+  assert.equal(data.rows.length, 3);
+});
+
+test('毛利概览接口失败时返回原错误，不生成空汇总', async () => {
+  const result = await loadReportProfit(reportWindow('month', '2026-03'), async () => ({ error: '请求失败' }));
+  assert.deepEqual(result, { error: '请求失败' });
 });
