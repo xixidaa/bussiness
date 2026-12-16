@@ -1,0 +1,52 @@
+<script setup>
+import { computed } from 'vue';
+import ReceiptChannelChoice from './ReceiptChannelChoice.vue';
+import { parseProfitCents, profitRate } from '../services/receipt-profit.js';
+
+const props = defineProps({
+  channel: { type: String, required: true },
+  amount: { type: [String, Number], default: '' },
+  productName: { type: String, default: '' },
+  profit: { type: [String, Number], default: '' },
+  disabled: Boolean,
+  amountFocus: Boolean,
+  showRate: Boolean
+});
+const emit = defineEmits(['update:channel', 'update:amount', 'update:productName', 'update:profit']);
+
+const rate = computed(() => {
+  const amountCents = parseProfitCents(props.amount, false);
+  const text = String(props.profit ?? '').trim();
+  if (!amountCents || !text) return '—';
+  const loss = text.startsWith('-');
+  const profitCents = parseProfitCents(loss ? text.slice(1) : text, loss);
+  return profitCents === null ? '—' : profitRate(profitCents, amountCents);
+});
+</script>
+
+<template>
+  <text class="item-form-label">收款方式</text>
+  <receipt-channel-choice :model-value="channel" :disabled="disabled" @update:model-value="emit('update:channel', $event)" />
+  <text class="item-form-label">收款金额</text>
+  <wd-input :model-value="amount" type="digit" :focus="amountFocus" :disabled="disabled" placeholder="0.00" maxlength="14"
+    @update:model-value="emit('update:amount', $event)">
+    <template #prefix>¥</template>
+  </wd-input>
+  <text class="item-form-label">商品名（选填）</text>
+  <wd-input :model-value="productName" :disabled="disabled" maxlength="60" placeholder="输入商品名"
+    @update:model-value="emit('update:productName', $event)" />
+  <view class="item-form-row">
+    <text class="item-form-label">毛利金额（选填）</text>
+    <text v-if="showRate" class="item-form-rate">毛利率 {{ rate }}</text>
+  </view>
+  <wd-input :model-value="profit" :disabled="disabled" maxlength="15" placeholder="可填负数"
+    @update:model-value="emit('update:profit', $event)">
+    <template #prefix>¥</template>
+  </wd-input>
+</template>
+
+<style scoped>
+.item-form-label { display: block; margin: 20rpx 0 10rpx; font-size: 28rpx; font-weight: 600; }
+.item-form-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12rpx; }
+.item-form-rate { color: #0f625a; font-size: 25rpx; font-weight: 600; font-variant-numeric: tabular-nums; }
+</style>

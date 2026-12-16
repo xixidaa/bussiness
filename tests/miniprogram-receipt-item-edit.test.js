@@ -1,0 +1,216 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
+import { computed, reactive, ref, shallowRef, watch } from '../miniprogram/node_modules/vue/index.mjs';
+import { channelLabel, formatMoney, money } from '../miniprogram/src/services/period.js';
+import { parseProfitCents, profitRate } from '../miniprogram/src/services/receipt-profit.js';
+
+const editorFile = await readFile(new URL('../miniprogram/src/components/ReceiptItemEditor.vue', import.meta.url), 'utf8');
+const fieldsFile = await readFile(new URL('../miniprogram/src/components/ReceiptItemFields.vue', import.meta.url), 'utf8');
+const itemsFile = await readFile(new URL('../miniprogram/src/components/LedgerReceiptItems.vue', import.meta.url), 'utf8');
+
+function scriptOf(file) {
+  return file.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .+;\s*$/gm, '');
+}
+
+const row = (overrides = {}) => ({
+  id: 'receipt-1', channel: 'wechat', period: '2026-12-15', amount: 20, people: 1,
+  updatedAt: '2026-12-15T01:00:00.000Z', ...overrides
+});
+const item = (overrides = {}) => ({
+  id: 'item-1', productName: '牛奶', amountCents: 2000, profitCents: 320, createdAt: '2026-12-15T01:00:00.000Z', ...overrides
+});
+
+function createEditor({ item: initialItem = item(), row: initialRow = row(), write } = {}) {
+  const sessionUser = shallowRef({ id: 'admin' });
+  const writes = [];
+  const events = [];
+  let requestId = 0;
+  const deps = {
+    computed, reactive, ref, shallowRef,
+    createReceiptRequestId: () => 'test-item-request-' + String(++requestId).padStart(4, '0'),
+    receiptItemsApi: {
+      write: async (payload) => {
+        writes.push(payload);
+        return write ? write(payload, writes.length) : { data: { ...payload } };
+      }
+    },
+    sessionUser, channelLabel, money,
+    ReceiptItemFields: {},
+    defineProps: () => ({ item: initialItem, row: initialRow }),
+    defineEmits: () => (event, ...args) => events.push([event, ...args])
+  };
+  const execute = new Function(...Object.keys(deps),
+    `${scriptOf(editorFile)}\nreturn { form, error, pending, saving, submitText, moved, validate, save, close };`);
+  const page = execute(...Object.values(deps));
+  return { ...page, writes, events, sessionUser, row: initialRow, item: initialItem };
+}
+
+test('编辑逐笔弹窗回填原值、校验金额与毛利并实时显示渠道迁移状态', () => {
+  const editor = createEditor();
+  assert.equal(editor.form.channel, 'wechat');
+  assert.equal(editor.form.amount, '20.00');
+  assert.equal(editor.form.profit, '3.20');
+  assert.equal(editor.form.productName, '牛奶');
+  assert.equal(editor.moved.value, false);
+  assert.equal(editor.submitText.value, '保存修改');
+
+  editor.form.channel = 'alipay';
+  assert.equal(editor.moved.value, true);
+  assert.equal(editor.validate(), '');
+  editor.form.amount = '0';
+  assert.match(editor.validate(), /收款金额/);
+  editor.form.amount = '1.001';
+  assert.match(editor.validate(), /收款金额/);
+  editor.form.amount = ' 12.50 ';
+  editor.form.profit = '1.001';
+  assert.match(editor.validate(), /毛利金额/);
+  editor.form.profit = '-2.20';
+  assert.equal(editor.validate(), '');
+  editor.form.profit = '';
+  assert.equal(editor.validate(), '');
+
+  const emptyProfit = createEditor({ item: item({ profitCents: null }) });
+  assert.equal(emptyProfit.form.profit, '');
+});
+
+test('编辑保存提交同一份幂等载荷，网络失败保留待确认载荷重试', async () => {
+  let responses = [
+    { error: '网络请求失败，请检查连接后重试', status: 0 },
+    { data: { id: 'item-1', channel: 'alipay', amountCents: 1250, profitCents: -220 } }
+  ];
+  const editor = createEditor({ write: () => responses.shift() });
+  editor.form.channel = 'alipay';
+  editor.form.amount = ' 12.50 ';
+  editor.form.productName = ' 酸奶 ';
+  editor.form.profit = '-2.20';
+
+  await editor.save();
+  assert.equal(editor.writes.length, 1);
+  assert.deepEqual(editor.writes[0], {
+    action: 'update', id: 'item-1', requestId: 'test-item-request-0001',
+    channel: 'alipay', amount: '12.50', productName: '酸奶', profit: '-2.20',
+    expectedUpdatedAt: '2026-12-15T01:00:00.000Z'
+  });
+  assert.ok(editor.pending.value);
+  assert.match(editor.error.value, /待确认/);
+  assert.equal(editor.submitText.value, '重试保存');
+  assert.equal(editor.events.length, 0);
+
+  await editor.save();
+  assert.equal(editor.writes.length, 2);
+  assert.deepEqual(editor.writes[1], editor.writes[0]);
+  assert.equal(editor.pending.value, null);
+  assert.equal(editor.error.value, '');
+  assert.deepEqual(editor.events, [['saved', { id: 'item-1', channel: 'alipay', amountCents: 1250, profitCents: -220 }]]);
+});
+
+test('编辑遇到业务校验保留弹窗提示，遇到版本冲突或记录不存在交给列表刷新', async () => {
+  const business = createEditor({ write: () => ({ error: '该渠道本月只有月汇总，请先核对月账并补齐日记录', status: 400 }) });
+  business.form.channel = 'alipay';
+  await business.save();
+  assert.equal(business.error.value, '该渠道本月只有月汇总，请先核对月账并补齐日记录');
+  assert.equal(business.pending.value, null);
+  assert.equal(business.events.length, 0);
+
+  const conflict = createEditor({ write: () => ({ error: '日汇总已更新，请刷新后重试', status: 409 }) });
+  await conflict.save();
+  assert.deepEqual(conflict.events, [['failed', '日汇总已更新，请刷新后重试']]);
+  assert.equal(conflict.pending.value, null);
+
+  const invalid = createEditor();
+  invalid.form.amount = '0';
+  await invalid.save();
+  assert.match(invalid.error.value, /收款金额/);
+  assert.equal(invalid.writes.length, 0);
+
+  const pending = createEditor({ write: () => ({ error: '服务暂时不可用', status: 500 }) });
+  await pending.save();
+  assert.ok(pending.pending.value);
+  pending.close();
+  assert.deepEqual(pending.events, [['close', { resync: true }]]);
+  const clean = createEditor();
+  clean.close();
+  assert.deepEqual(clean.events, [['close', { resync: false }]]);
+});
+
+test('逐笔表单按金额与毛利实时计算毛利率，非法或空值显示占位', () => {
+  const props = reactive({ channel: 'cash', amount: '20.00', productName: '', profit: '3.20', disabled: false, showRate: true });
+  const deps = {
+    computed, parseProfitCents, profitRate, ReceiptChannelChoice: {},
+    defineProps: () => props, defineEmits: () => () => {}
+  };
+  const execute = new Function(...Object.keys(deps), `${scriptOf(fieldsFile)}\nreturn { rate };`);
+  const { rate } = execute(...Object.values(deps));
+  assert.equal(rate.value, '16.00%');
+  props.profit = '-2.20';
+  props.amount = '10.10';
+  assert.equal(rate.value, '-21.78%');
+  props.profit = '';
+  assert.equal(rate.value, '—');
+  props.profit = 'abc';
+  assert.equal(rate.value, '—');
+  props.profit = '1';
+  props.amount = '0';
+  assert.equal(rate.value, '—');
+});
+
+test('逐笔明细接入编辑弹窗并在保存、冲突和关闭待确认提交后刷新列表', async () => {
+  const props = reactive({ row: row() });
+  const reads = [];
+  const events = [];
+  const toasts = [];
+  const deps = {
+    ref, shallowRef, watch: () => {}, onMounted() {},
+    createReceiptRequestId: () => 'test-request-id-0001',
+    ReceiptItemEditor: {},
+    receiptItemsApi: {
+      read: async (query) => {
+        reads.push(query);
+        return { data: { items: [item()], hasMore: false } };
+      },
+      write: async () => ({ data: {} }),
+      undo: async () => ({ data: {} })
+    },
+    sessionUser: shallowRef({ id: 'admin' }),
+    channelLabel, formatMoney, profitRate,
+    defineProps: () => props,
+    defineEmits: () => (event, ...args) => events.push([event, ...args]),
+    uni: { showToast: (options) => toasts.push(options) }
+  };
+  const execute = new Function(...Object.keys(deps),
+    `${scriptOf(itemsFile)}\nreturn { editing, error, items, startEdit, closeEditor, editFailed, editSaved };`);
+  const page = execute(...Object.values(deps));
+  const target = item();
+  page.startEdit(target);
+  assert.equal(page.editing.value, target);
+  page.closeEditor({ resync: false });
+  assert.equal(page.editing.value, null);
+  assert.equal(events.length, 0);
+
+  page.startEdit(target);
+  await page.editSaved({ channel: 'alipay', amountCents: 1250 });
+  assert.equal(page.editing.value, null);
+  assert.equal(events.at(-1)[0], 'changed');
+  assert.deepEqual(toasts.at(-1), { title: '已移至支付宝', icon: 'none' });
+  assert.ok(reads.length >= 1);
+
+  page.startEdit(target);
+  await page.editSaved({ channel: 'wechat', amountCents: 1250 });
+  assert.deepEqual(toasts.at(-1), { title: '已保存', icon: 'success' });
+
+  page.startEdit(target);
+  page.editFailed('日汇总已更新，请刷新后重试');
+  assert.equal(page.editing.value, null);
+  assert.deepEqual(toasts.at(-1), { title: '日汇总已更新，请刷新后重试', icon: 'none' });
+  await new Promise(setImmediate);
+
+  page.startEdit(target);
+  const before = reads.length;
+  page.closeEditor({ resync: true });
+  await new Promise(setImmediate);
+  assert.equal(events.at(-1)[0], 'changed');
+  assert.ok(reads.length > before);
+  assert.match(itemsFile, /@click="startEdit\(item\)"[^>]*>编辑</);
+  assert.match(itemsFile, /<receipt-item-editor v-if="editing"/);
+});

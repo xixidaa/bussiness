@@ -3,7 +3,7 @@ import { reactive, ref, shallowRef, watch } from 'vue';
 import { createReceiptRequestId } from '../../../shared/receipt-api.js';
 import { receiptItemsApi, sessionUser, storage } from '../services/merchant.js';
 import { channelLabel, formatMoney, todayPeriod } from '../services/period.js';
-import ReceiptChannelChoice from './ReceiptChannelChoice.vue';
+import ReceiptItemFields from './ReceiptItemFields.vue';
 
 const emit = defineEmits(['changed', 'visibility']);
 const open = ref(false);
@@ -124,18 +124,9 @@ function close() {
           <text>记一笔</text>
           <wd-button size="small" variant="text" :disabled="busy" @click="close">关闭</wd-button>
         </view>
-        <text class="quick-label">收款方式</text>
-        <receipt-channel-choice v-model="form.channel" :disabled="busy || !!pending" />
-        <text class="quick-label">收款金额</text>
-        <wd-input v-model="form.amount" type="digit" :focus="focus" :disabled="busy || !!pending" placeholder="0.00" maxlength="14">
-          <template #prefix>¥</template>
-        </wd-input>
-        <text class="quick-label">商品名（选填）</text>
-        <wd-input v-model="form.productName" :disabled="busy || !!pending" maxlength="60" placeholder="输入商品名" />
-        <text class="quick-label">毛利金额（选填）</text>
-        <wd-input v-model="form.profit" :disabled="busy || !!pending" maxlength="15" placeholder="可填负数">
-          <template #prefix>¥</template>
-        </wd-input>
+        <receipt-item-fields v-model:channel="form.channel" v-model:amount="form.amount"
+          v-model:productName="form.productName" v-model:profit="form.profit"
+          :disabled="busy || !!pending" :amount-focus="focus" show-rate />
         <text v-if="error" class="error quick-error" role="alert">{{ error }}</text>
         <wd-button custom-class="quick-submit" block size="large" :loading="busy" :disabled="busy" @click="save">{{ pending ? '重试确认' : '保存收款' }}</wd-button>
       </view>
@@ -147,7 +138,6 @@ function close() {
 .quick-scroll { height: 78vh; max-height: 540px; }
 .quick-sheet { padding: 24rpx 34rpx 32rpx; }
 .quick-heading { display: flex; justify-content: space-between; align-items: center; font-size: 38rpx; font-weight: 700; }
-.quick-label { display: block; margin: 20rpx 0 10rpx; font-size: 28rpx; font-weight: 600; }
 .quick-sheet > .quick-submit { margin-top: 30rpx; }
 .quick-error { display: block; margin-top: 20rpx; }
 .quick-result { position: fixed; z-index: 98; bottom: 78px; right: 14px; left: 14px; padding: 12rpx 18rpx; background: #fff; border: 1px solid #d6e5e2; border-radius: 16rpx; box-shadow: 0 6rpx 22rpx rgba(16, 36, 58, .125); }

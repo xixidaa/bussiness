@@ -1,8 +1,10 @@
 <script setup>
 import { onMounted, ref, shallowRef, watch } from 'vue';
 import { createReceiptRequestId } from '../../../shared/receipt-api.js';
+import ReceiptItemEditor from './ReceiptItemEditor.vue';
 import { receiptItemsApi, sessionUser } from '../services/merchant.js';
 import { channelLabel, formatMoney } from '../services/period.js';
+import { profitRate } from '../services/receipt-profit.js';
 
 const props = defineProps({ row: { type: Object, required: true } });
 const emit = defineEmits(['changed']);
@@ -17,6 +19,7 @@ const amount = ref('');
 const people = ref('');
 const expectedUpdatedAt = ref('');
 const pending = shallowRef(null);
+const editing = shallowRef(null);
 
 async function load(offset = 0) {
   const owner = sessionUser.value?.id;
@@ -107,6 +110,36 @@ async function undo(item) {
   }
 }
 
+function startEdit(item) {
+  if (busy.value) return;
+  error.value = '';
+  editing.value = item;
+}
+
+function closeEditor({ resync } = {}) {
+  editing.value = null;
+  if (resync) {
+    emit('changed');
+    load();
+  }
+}
+
+function editFailed(message) {
+  editing.value = null;
+  emit('changed');
+  load();
+  uni.showToast({ title: message || '保存失败，请重试', icon: 'none' });
+}
+
+async function editSaved(data) {
+  const moved = data.channel !== props.row.channel;
+  editing.value = null;
+  error.value = '';
+  emit('changed');
+  await load();
+  uni.showToast({ title: moved ? `已移至${channelLabel[data.channel]}` : '已保存', icon: moved ? 'none' : 'success' });
+}
+
 watch(() => props.row.updatedAt, () => { if (!checking.value) load(); });
 onMounted(() => load());
 </script>
@@ -121,9 +154,12 @@ onMounted(() => load());
       <view class="item-name">
         <text class="item-amount">{{ formatMoney(item.amountCents / 100) }}</text>
         <text v-if="item.productName">{{ item.productName }}</text>
-        <text class="muted">{{ new Date(item.createdAt).toTimeString().slice(0, 5) }} · {{ item.profitCents === null ? '毛利未填' : '毛利 ' + formatMoney(item.profitCents / 100) }}</text>
+        <text class="muted">{{ new Date(item.createdAt).toTimeString().slice(0, 5) }} · {{ item.profitCents === null ? '毛利未填' : '毛利 ' + formatMoney(item.profitCents / 100) + ' · 毛利率 ' + profitRate(item.profitCents, item.amountCents) }}</text>
       </view>
-      <wd-button size="small" variant="text" :disabled="busy" @click="undo(item)">撤销</wd-button>
+      <view class="item-actions">
+        <wd-button size="small" variant="text" :disabled="busy" @click="startEdit(item)">编辑</wd-button>
+        <wd-button size="small" variant="text" :disabled="busy" @click="undo(item)">撤销</wd-button>
+      </view>
     </view>
     <text v-if="ready && !items.length && !loading" class="muted">暂无逐笔明细</text>
     <wd-button v-if="hasMore" size="small" variant="text" :loading="loading" :disabled="busy" @click="load(items.length)">加载更多</wd-button>
@@ -147,6 +183,8 @@ onMounted(() => load());
         <wd-button block :loading="busy" :disabled="busy" @click="reconcile">{{ pending ? '重试确认' : '确认渠道总额' }}</wd-button>
       </view>
     </wd-popup>
+    <receipt-item-editor v-if="editing" :item="editing" :row="row"
+      @close="closeEditor" @saved="editSaved" @failed="editFailed" />
   </view>
 </template>
 
@@ -156,6 +194,8 @@ onMounted(() => load());
 .items-head { font-weight: 700; }
 .item-line { padding: 14rpx 0; border-bottom: 1px solid #edf2f1; }
 .item-name { display: grid; gap: 4rpx; min-width: 0; overflow-wrap: anywhere; }
+.item-actions { display: flex; align-items: center; flex-shrink: 0; }
+.item-actions :deep(.wd-button) { padding: 0 8rpx; }
 .item-amount { font-weight: 700; }
 .reconcile-sheet { padding: 28rpx 34rpx; display: grid; gap: 16rpx; }
 .item-label { font-weight: 600; }
