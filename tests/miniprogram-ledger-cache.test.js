@@ -51,7 +51,7 @@ function createPage({ currentUser = { id: 'admin' }, overrides = {} } = {}) {
     ...overrides
   };
   const execute = new Function(...Object.keys(dependencies),
-    `${script}\nreturn { load, sourceRows, sourceOwner, loading, error, limit, filtered, query, granularity, parentPeriod, changeGranularity, ledgerCache };`);
+    `${script}\nreturn { load, sourceRows, sourceOwner, loading, error, limit, filtered, query, granularity, parentPeriod, changeGranularity, ledgerCache, openDetail, closeDetail, handleDetailVisibility, detailRow, detailReceiptId };`);
   return { ...execute(...Object.values(dependencies)), state, sessionUser };
 }
 
@@ -205,4 +205,24 @@ test('缓存最多保留 8 条查询，超出后淘汰最旧条目', async () =>
   page.parentPeriod.value = '2026-05';
   page.load();
   assert.equal(page.state.list.length, 10);
+});
+
+test('逐笔明细从底部卡片打开，不在台账卡片下方展开', async () => {
+  const ledger = createPage();
+  const first = ledger.load();
+  const target = { ...row('detail'), hasItems: true };
+  (await started(ledger, 0)).resolve({ data: [target] });
+  await first;
+
+  assert.equal(ledger.detailRow.value, null);
+  ledger.openDetail(target);
+  assert.equal(ledger.detailReceiptId.value, 'detail');
+  assert.equal(ledger.detailRow.value.id, 'detail');
+  ledger.handleDetailVisibility(false);
+  assert.equal(ledger.detailReceiptId.value, null);
+  assert.equal(ledger.detailRow.value, null);
+
+  assert.match(page, /<wd-popup :model-value="!!detailRow"[^>]*position="bottom"/);
+  assert.match(page, /<ledger-receipt-items v-if="detailRow" :row="detailRow"/);
+  assert.doesNotMatch(page, /<ledger-receipt-items v-if="row\.hasItems/);
 });

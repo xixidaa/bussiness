@@ -179,11 +179,14 @@ test('逐笔明细接入编辑弹窗并在保存、冲突和关闭待确认提�
     uni: { showToast: (options) => toasts.push(options) }
   };
   const execute = new Function(...Object.keys(deps),
-    `${scriptOf(itemsFile)}\nreturn { editing, error, items, startEdit, closeEditor, editFailed, editSaved };`);
+    `${scriptOf(itemsFile)}\nreturn { editing, error, items, openedItemId, startEdit, closeEditor, editFailed, editSaved, changeItemSwipe };`);
   const page = execute(...Object.values(deps));
   const target = item();
+  page.changeItemSwipe(target.id, 'right');
+  assert.equal(page.openedItemId.value, target.id);
   page.startEdit(target);
   assert.equal(page.editing.value, target);
+  assert.equal(page.openedItemId.value, null);
   page.closeEditor({ resync: false });
   assert.equal(page.editing.value, null);
   assert.equal(events.length, 0);
@@ -211,6 +214,8 @@ test('逐笔明细接入编辑弹窗并在保存、冲突和关闭待确认提�
   await new Promise(setImmediate);
   assert.equal(events.at(-1)[0], 'changed');
   assert.ok(reads.length > before);
-  assert.match(itemsFile, /@click="startEdit\(item\)"[^>]*>编辑</);
+  assert.match(itemsFile, /<wd-swipe-action[^>]*:model-value="openedItemId === item\.id/);
+  assert.match(itemsFile, /@tap\.stop="startEdit\(item\)"[^>]*>编辑</);
+  assert.match(itemsFile, /@tap\.stop="undo\(item\)"[^>]*>撤销</);
   assert.match(itemsFile, /<receipt-item-editor v-if="editing"/);
 });

@@ -7,7 +7,7 @@ import { channelLabel, formatMoney } from '../services/period.js';
 import { profitRate } from '../services/receipt-profit.js';
 
 const props = defineProps({ row: { type: Object, required: true } });
-const emit = defineEmits(['changed']);
+const emit = defineEmits(['changed', 'close']);
 const items = ref([]);
 const loading = ref(false);
 const busy = ref(false);
@@ -20,10 +20,12 @@ const people = ref('');
 const expectedUpdatedAt = ref('');
 const pending = shallowRef(null);
 const editing = shallowRef(null);
+const openedItemId = ref(null);
 
 async function load(offset = 0) {
   const owner = sessionUser.value?.id;
   if (!owner || loading.value) return;
+  openedItemId.value = null;
   loading.value = true;
   error.value = '';
   try {
@@ -40,8 +42,14 @@ async function load(offset = 0) {
   }
 }
 
+function changeItemSwipe(id, state) {
+  if (state === 'right') openedItemId.value = id;
+  else if (openedItemId.value === id) openedItemId.value = null;
+}
+
 function startCheck() {
   if (busy.value) return;
+  openedItemId.value = null;
   error.value = '';
   if (!pending.value) {
     expectedUpdatedAt.value = props.row.updatedAt;
@@ -89,6 +97,7 @@ async function reconcile() {
 async function undo(item) {
   const owner = sessionUser.value?.id;
   if (!owner || busy.value) return;
+  openedItemId.value = null;
   busy.value = true;
   try {
     const { confirm } = await uni.showModal({
@@ -112,6 +121,7 @@ async function undo(item) {
 
 function startEdit(item) {
   if (busy.value) return;
+  openedItemId.value = null;
   error.value = '';
   editing.value = item;
 }
@@ -145,30 +155,47 @@ onMounted(() => load());
 </script>
 
 <template>
-  <view class="items-panel">
-    <view class="items-head">
-      <text>逐笔明细</text>
+  <view class="items-sheet">
+    <view class="items-sheet-head">
+      <view class="items-title">
+        <text class="items-heading">逐笔明细</text>
+        <text class="items-meta muted">{{ row.period }} · {{ channelLabel[row.channel] }}</text>
+      </view>
+      <wd-button size="small" variant="text" :disabled="busy" @click="emit('close')">关闭</wd-button>
+    </view>
+    <view class="items-toolbar">
+      <text class="items-hint muted">左滑每笔可编辑或撤销</text>
       <wd-button size="small" variant="soft" :disabled="busy" @click="startCheck">核对渠道总额</wd-button>
     </view>
-    <view v-for="item in items" :key="item.id" class="item-line">
-      <view class="item-name">
-        <text class="item-amount">{{ formatMoney(item.amountCents / 100) }}</text>
-        <text v-if="item.productName">{{ item.productName }}</text>
-        <text class="muted">{{ new Date(item.createdAt).toTimeString().slice(0, 5) }} · {{ item.profitCents === null ? '毛利未填' : '毛利 ' + formatMoney(item.profitCents / 100) + ' · 毛利率 ' + profitRate(item.profitCents, item.amountCents) }}</text>
+    <scroll-view scroll-y class="items-scroll">
+      <view v-for="item in items" :key="item.id" class="item-swipe">
+        <wd-swipe-action :disabled="busy" :model-value="openedItemId === item.id ? 'right' : 'close'"
+          @update:model-value="changeItemSwipe(item.id, $event)">
+          <view class="item-line">
+            <view class="item-name">
+              <text class="item-amount">{{ formatMoney(item.amountCents / 100) }}</text>
+              <text v-if="item.productName" class="item-product">{{ item.productName }}</text>
+              <text class="muted item-meta">{{ new Date(item.createdAt).toTimeString().slice(0, 5) }} · {{ item.profitCents === null ? '毛利未填' : '毛利 ' + formatMoney(item.profitCents / 100) + ' · 毛利率 ' + profitRate(item.profitCents, item.amountCents) }}</text>
+            </view>
+            <wd-icon name="arrow-left" size="26rpx" color="#9aa9a6" />
+          </view>
+          <template #right>
+            <view class="item-actions">
+              <view class="item-action edit" role="button" hover-class="pressed" @tap.stop="startEdit(item)">编辑</view>
+              <view class="item-action delete" role="button" hover-class="pressed" @tap.stop="undo(item)">撤销</view>
+            </view>
+          </template>
+        </wd-swipe-action>
       </view>
-      <view class="item-actions">
-        <wd-button size="small" variant="text" :disabled="busy" @click="startEdit(item)">编辑</wd-button>
-        <wd-button size="small" variant="text" :disabled="busy" @click="undo(item)">撤销</wd-button>
+      <view v-if="ready && !items.length && !loading" class="items-empty muted">暂无逐笔明细</view>
+      <text v-if="loading && !items.length" class="muted">正在加载…</text>
+      <wd-button v-if="hasMore" size="small" variant="text" :loading="loading" :disabled="busy" @click="load(items.length)">加载更多</wd-button>
+      <view v-if="error && !checking" class="items-error">
+        <text class="error">{{ error }}</text>
+        <wd-button v-if="!ready" size="small" variant="text" @click="load(0)">重试</wd-button>
       </view>
-    </view>
-    <text v-if="ready && !items.length && !loading" class="muted">暂无逐笔明细</text>
-    <wd-button v-if="hasMore" size="small" variant="text" :loading="loading" :disabled="busy" @click="load(items.length)">加载更多</wd-button>
-    <text v-if="loading && !items.length" class="muted">正在加载…</text>
-    <view v-if="error && !checking">
-      <text class="error">{{ error }}</text>
-      <wd-button v-if="!ready" size="small" variant="text" @click="load(0)">重试</wd-button>
-    </view>
-    <wd-popup :model-value="checking" position="bottom" root-portal round safe-area-inset-bottom :z-index="950" :close-on-click-modal="false">
+    </scroll-view>
+    <wd-popup :model-value="checking" position="bottom" root-portal round safe-area-inset-bottom :z-index="960" :close-on-click-modal="false">
       <view class="reconcile-sheet">
         <view class="items-head">
           <text>核对渠道总额</text>
@@ -189,14 +216,28 @@ onMounted(() => load());
 </template>
 
 <style scoped>
-.items-panel { margin: 0 24rpx; padding: 16rpx 0; border-top: 1px solid #dde8e5; }
-.items-head, .item-line { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
-.items-head { font-weight: 700; }
-.item-line { padding: 14rpx 0; border-bottom: 1px solid #edf2f1; }
+.items-sheet { display: flex; flex-direction: column; padding: 24rpx 28rpx 24rpx; max-height: 82vh; }
+.items-sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; }
+.items-title { display: grid; gap: 4rpx; min-width: 0; }
+.items-heading { font-size: 34rpx; font-weight: 700; }
+.items-meta { font-size: 23rpx; }
+.items-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; margin: 14rpx 0 8rpx; }
+.items-hint { font-size: 22rpx; }
+.items-scroll { height: 56vh; max-height: 540px; }
+.item-swipe { border-bottom: 1rpx solid #edf2f1; }
+.item-line { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 16rpx 0; }
 .item-name { display: grid; gap: 4rpx; min-width: 0; overflow-wrap: anywhere; }
-.item-actions { display: flex; align-items: center; flex-shrink: 0; }
-.item-actions :deep(.wd-button) { padding: 0 8rpx; }
-.item-amount { font-weight: 700; }
+.item-amount { font-size: 30rpx; font-weight: 700; }
+.item-product { font-size: 24rpx; color: #33475a; }
+.item-meta { font-size: 22rpx; }
+.item-actions { display: flex; align-items: stretch; height: 100%; }
+.item-action { display: flex; align-items: center; justify-content: center; width: 112rpx; color: #fff; font-size: 24rpx; font-weight: 600; }
+.item-action.edit { background: #0f766e; }
+.item-action.delete { background: #c63943; }
+.item-action.pressed { opacity: .8; }
+.items-empty { display: block; padding: 40rpx 0; text-align: center; }
+.items-error { padding: 12rpx 0; }
 .reconcile-sheet { padding: 28rpx 34rpx; display: grid; gap: 16rpx; }
+.items-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; font-weight: 700; }
 .item-label { font-weight: 600; }
 </style>

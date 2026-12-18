@@ -23,7 +23,7 @@ const blankFilters = () => ({ dateMode: 'single', start: '', end: '', remark: ''
 const toast = useToast('receipt-ledger-toast');
 const dialog = useDialog('receipt-delete-dialog');
 const openedId = ref(null);
-const expandedReceiptId = ref(null);
+const detailReceiptId = ref(null);
 const deleting = ref(false);
 let navigating = false;
 const granularity = ref('day');
@@ -63,6 +63,9 @@ const filterCount = computed(() => {
 const filtered = computed(() => sourceRows.value && sourceOwner.value === sessionUser.value?.id
   ? filterLedgerRows(sourceRows.value, filters.value) : null);
 const visible = computed(() => filtered.value?.records.slice(0, limit.value));
+const detailRow = computed(() => detailReceiptId.value && sourceRows.value
+  ? sourceRows.value.find((row) => row.id === detailReceiptId.value && row.hasItems) || null
+  : null);
 // 月记录有日明细时按日汇总值展示，与合计、看板口径一致。
 const recordAmount = (row) => row.effectiveAmount ?? row.amount;
 const recordPeople = (row) => row.effectivePeople ?? row.people;
@@ -139,6 +142,7 @@ async function load({ force = false } = {}) {
 
 function applyFilter() {
   openedId.value = null;
+  detailReceiptId.value = null;
   limit.value = 20;
   if (activeQuery !== JSON.stringify(query.value) || (!loading.value && (!filtered.value || error.value))) load();
 }
@@ -234,7 +238,20 @@ function openReports() {
   uni.navigateTo({ url: '/pages/reports/index' });
 }
 
-onHide(() => { openedId.value = null; expandedReceiptId.value = null; });
+function openDetail(row) {
+  openedId.value = null;
+  detailReceiptId.value = row.id;
+}
+
+function closeDetail() {
+  detailReceiptId.value = null;
+}
+
+function handleDetailVisibility(value) {
+  if (!value) closeDetail();
+}
+
+onHide(() => { openedId.value = null; detailReceiptId.value = null; });
 onShow(() => {
   navigating = false;
   today.value = todayPeriod();
@@ -244,7 +261,7 @@ onShow(() => {
     parentPeriod.value = filter.parentPeriod;
     applied.value = { ...blankFilters(), start: filter.period || '' };
     Object.assign(draft, applied.value);
-    expandedReceiptId.value = filter.receiptId || null;
+    detailReceiptId.value = filter.receiptId || null;
     advancedOpen.value = false;
     sourceRows.value = null;
     if (filter.saved) nextTick(() => {
@@ -365,15 +382,18 @@ onPullDownRefresh(async () => {
             </view>
           </template>
         </wd-swipe-action>
-        <view v-if="row.hasItems" class="record-expand" role="button" :aria-expanded="expandedReceiptId === row.id"
-          hover-class="pressed" @tap="expandedReceiptId = expandedReceiptId === row.id ? null : row.id">
-          <text>{{ expandedReceiptId === row.id ? '收起明细' : '逐笔明细与核对' }}</text>
-          <wd-icon :name="expandedReceiptId === row.id ? 'arrow-up' : 'arrow-right'" size="30rpx" />
+        <view v-if="row.hasItems" class="record-expand" role="button"
+          hover-class="pressed" @tap="openDetail(row)">
+          <text>逐笔明细与核对</text>
+          <wd-icon name="arrow-right" size="30rpx" />
         </view>
-        <ledger-receipt-items v-if="row.hasItems && expandedReceiptId === row.id" :row="row" @changed="load({ force: true })" />
       </view>
       <wd-button v-if="visible.length < filtered.records.length" variant="soft" :round="false" block @click="limit += 20">加载更多</wd-button>
     </template>
+    <wd-popup :model-value="!!detailRow" position="bottom" root-portal round safe-area-inset-bottom :z-index="940"
+      :close-on-click-modal="true" @update:model-value="handleDetailVisibility">
+      <ledger-receipt-items v-if="detailRow" :row="detailRow" @changed="load({ force: true })" @close="closeDetail" />
+    </wd-popup>
   </view>
 </template>
 
