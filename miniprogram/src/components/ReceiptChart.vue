@@ -1,5 +1,6 @@
 <script setup>
 import { getCurrentInstance, nextTick, onBeforeUnmount, onMounted, watch } from 'vue';
+import { chartPalette, resolveChartColor, systemTheme } from '../services/theme.js';
 
 const props = defineProps({
   labels: { type: Array, default: () => [] },
@@ -43,10 +44,12 @@ function drawTrend({ ctx, width, height }) {
   const x = (index) => padding.left + interval * (index + 0.5);
   const y = (value) => bottom - (value - lowest) / (step * divisions) * plotHeight;
 
+  const dark = systemTheme.value === 'dark';
+  const palette = chartPalette(dark);
   ctx.font = '10px sans-serif';
   ctx.lineWidth = 1;
-  ctx.fillStyle = '#667789';
-  ctx.strokeStyle = '#e3ebe8';
+  ctx.fillStyle = palette.axis;
+  ctx.strokeStyle = palette.grid;
   ctx.textAlign = 'right';
   ctx.textBaseline = 'middle';
   for (let index = 0; index <= divisions; index++) {
@@ -65,7 +68,7 @@ function drawTrend({ ctx, width, height }) {
   for (const index of indices) ctx.fillText(props.labels[index], x(index), bottom + 15);
 
   if (props.selectedIndex >= 0 && props.selectedIndex < count) {
-    ctx.strokeStyle = '#a3b8b3';
+    ctx.strokeStyle = palette.guide;
     ctx.setLineDash([3, 3]);
     ctx.beginPath();
     ctx.moveTo(x(props.selectedIndex), padding.top);
@@ -75,16 +78,17 @@ function drawTrend({ ctx, width, height }) {
   }
 
   props.series.forEach(({ points, color }, seriesIndex) => {
+    const lineColor = resolveChartColor(color, dark);
     const todayIndex = points.findIndex(({ isToday }) => isToday);
     const solidEnd = todayIndex > 0 ? todayIndex - 1 : count - 1;
-    ctx.fillStyle = color;
-    ctx.strokeStyle = color;
+    ctx.fillStyle = lineColor;
+    ctx.strokeStyle = lineColor;
     if (props.bars) {
       const barWidth = Math.min(30, interval * 0.68 / props.series.length);
       const offset = (seriesIndex - (props.series.length - 1) / 2) * barWidth;
       points.forEach((point, index) => {
         if (!Number.isFinite(point.value)) return;
-        ctx.fillStyle = point.color ?? color;
+        ctx.fillStyle = resolveChartColor(point.color ?? color, dark);
         const barTop = y(point.value);
         ctx.fillRect(x(index) + offset - barWidth / 2, Math.min(barTop, y(0)), barWidth - 2, Math.abs(y(0) - barTop));
       });
@@ -93,8 +97,8 @@ function drawTrend({ ctx, width, height }) {
 
     if (props.area && seriesIndex === 0 && points.every(({ value }) => Number.isFinite(value))) {
       const fill = ctx.createLinearGradient(0, padding.top, 0, bottom);
-      fill.addColorStop(0, 'rgba(15,118,110,0.19)');
-      fill.addColorStop(1, 'rgba(15,118,110,0.02)');
+      fill.addColorStop(0, palette.areaTop);
+      fill.addColorStop(1, palette.areaBottom);
       ctx.fillStyle = fill;
       ctx.beginPath();
       ctx.moveTo(x(0), y(0));
@@ -117,18 +121,18 @@ function drawTrend({ ctx, width, height }) {
     }
     ctx.stroke();
 
-    ctx.fillStyle = color;
+    ctx.fillStyle = lineColor;
     points.forEach(({ value, hasData, isToday }, index) => {
       const isolated = !Number.isFinite(points[index - 1]?.value) && !Number.isFinite(points[index + 1]?.value);
       if (!Number.isFinite(value) || (!isToday && index !== props.selectedIndex && (!hasData || (count > 12 && !isolated)))) return;
       ctx.beginPath();
       ctx.arc(x(index), y(value), index === props.selectedIndex ? 4 : 2.3, 0, Math.PI * 2);
       if (isToday) {
-        ctx.fillStyle = '#fffdf8';
+        ctx.fillStyle = palette.pointFill;
         ctx.fill();
         ctx.lineWidth = 2;
         ctx.stroke();
-        ctx.fillStyle = color;
+        ctx.fillStyle = lineColor;
         ctx.lineWidth = baseWidth;
       } else {
         ctx.fill();
@@ -156,8 +160,9 @@ function drawShare({ ctx, width, height }) {
   const turn = Math.PI * 2;
   let angle = -Math.PI / 2;
 
+  const dark = systemTheme.value === 'dark';
   ctx.lineWidth = Math.max(8, radius * 0.27);
-  ctx.strokeStyle = '#e3ebe8';
+  ctx.strokeStyle = chartPalette(dark).grid;
   ctx.beginPath();
   ctx.arc(x, y, radius, 0, turn);
   ctx.stroke();
@@ -165,7 +170,7 @@ function drawShare({ ctx, width, height }) {
   for (const item of props.slices) {
     if (item.value <= 0) continue;
     const end = angle + (item.value / total) * turn;
-    ctx.strokeStyle = item.color;
+    ctx.strokeStyle = resolveChartColor(item.color, dark);
     ctx.beginPath();
     ctx.arc(x, y, radius, angle, end);
     ctx.stroke();
@@ -211,7 +216,7 @@ onBeforeUnmount(() => {
   uni.offWindowResize(measure);
 });
 
-watch(() => [props.labels, props.series, props.slices, props.bars, props.area, props.selectedIndex], render);
+watch(() => [props.labels, props.series, props.slices, props.bars, props.area, props.selectedIndex, systemTheme.value], render);
 </script>
 
 <template>

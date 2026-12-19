@@ -8,6 +8,7 @@
 2. 将 `miniprogram/.env.example` 复制为同目录下的 `.env`。填写独立体验环境的 HTTPS 接口域名，填写到主机名为止。客户端会拼接 `/api`。
 3. 在 `miniprogram/src/manifest.json` 的 `mp-weixin.appid` 填写实际微信小程序 AppID。
 4. 体验版运行 `npm --prefix miniprogram run build:mp-weixin:experience`，正式发布运行 `npm --prefix miniprogram run build:mp-weixin`；两种构建的登录页均默认预填管理员账号密码。用微信开发者工具导入 `miniprogram/dist/build/mp-weixin`，在小程序后台将体验环境域名配置为合法请求域名。
+5. 仓库根目录的 `project.config.json` 已将 `miniprogramRoot` 指向 `miniprogram/dist/build/mp-weixin/`，因此直接用微信开发者工具打开仓库根目录也能编译。若报 `app.json: 在项目根目录未找到 app.json`，说明尚未构建或产物目录被清理，重新执行上一步构建即可；修改 `miniprogram/src` 后也需要重新构建才会生效。
 
 ## 体验环境
 
@@ -31,3 +32,10 @@
 - 在台账展开逐笔明细，编辑单笔的金额、毛利和渠道，确认原渠道与目标渠道的当日汇总、渠道毛利和看板毛利同步更新；原渠道没有剩余明细时汇总卡片被移除。
 - 使用另一设备或 H5 修改同一记录，确认小程序识别过期的编辑或累计确认。模拟写入响应丢失，确认再次发送同一份提交时台账只累计一次。
 - 用两个测试账号核对彼此的台账隔离，并在同账号下比较 H5 与小程序的当月金额、渠道占比和近 7 天趋势。H5 的人数字段对应小程序的笔数。
+
+## 暗色模式
+
+- 小程序声明 `darkmode: true` 并通过 `miniprogram/src/theme.json` 配置导航栏、页面背景和底部标签栏的明暗变量，底部标签栏暗色图标为 `static/tabbar/*-dark.png`。
+- 页面样式统一使用 `App.vue` 中定义的 `--app-*` 语义变量，暗色取值在 `@media (prefers-color-scheme: dark)` 中覆盖，wot-ui 组件变量同步切换。
+- 图表画布无法读取 CSS 变量，由 `services/theme.js` 提供画布调色板并在系统主题变化时重绘；台账渠道标签颜色同样按系统主题切换。
+- 微信开发者工具模拟器顶部可切换深色/浅色模式验收；真机跟随手机系统设置。

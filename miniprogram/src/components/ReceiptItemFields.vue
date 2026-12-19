@@ -48,5 +48,5 @@ const rate = computed(() => {
 <style scoped>
 .item-form-label { display: block; margin: 20rpx 0 10rpx; font-size: 28rpx; font-weight: 600; }
 .item-form-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12rpx; }
-.item-form-rate { color: #0f625a; font-size: 25rpx; font-weight: 600; font-variant-numeric: tabular-nums; }
+.item-form-rate { color: var(--app-text-green); font-size: 25rpx; font-weight: 600; font-variant-numeric: tabular-nums; }
 </style>

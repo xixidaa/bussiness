@@ -165,14 +165,14 @@ async function submit(action) {
   gap: 18rpx;
   margin: 28rpx 0 16rpx;
   padding-bottom: 24rpx;
-  border-bottom: 1rpx solid #dce5e2;
+  border-bottom: 1rpx solid var(--app-border);
 }
 .daily-profit :deep(.profit-input) {
   --receipt-control-font-size: 20px;
-  --wot-input-bg: #eaf5f0;
-  --wot-input-inner-color: #0f625a;
+  --wot-input-bg: var(--app-brand-bg-2);
+  --wot-input-inner-color: var(--app-text-green);
 }
-.currency, .daily-rate { color: #0f625a; }
+.currency, .daily-rate { color: var(--app-text-green); }
 .daily-rate { margin-top: 22rpx; }
 .profit-actions { display: grid; gap: 16rpx; }
 .profit-actions.paired { grid-template-columns: minmax(0, 1fr) minmax(0, 2.3fr); }

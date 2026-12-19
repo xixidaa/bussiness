@@ -20,7 +20,7 @@ const rate = computed(() => profitRate(props.item.profitCents, props.item.amount
       <text class="item-right muted">毛利率 {{ rate }}</text>
       <text v-if="item.productName" class="item-product">{{ item.productName }}</text>
     </view>
-    <wd-icon name="arrow-left" size="26rpx" color="#9aa9a6" />
+    <wd-icon name="arrow-left" size="26rpx" color="var(--app-text-muted)" />
   </view>
 </template>
 
@@ -30,18 +30,18 @@ const rate = computed(() => profitRate(props.item.profitCents, props.item.amount
   flex: 1;
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(0, 45fr) minmax(0, 55fr);
+  grid-template-columns: minmax(150rpx, max-content) minmax(0, 1fr);
   align-items: baseline;
-  gap: 4rpx 10rpx;
+  gap: 4rpx 16rpx;
   font-size: 24rpx;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .item-amount { font-size: 32rpx; font-weight: 700; }
-.item-right { text-align: right; }
-.item-profit { color: #0f625a; }
-.item-loss { color: #b42336; }
+.item-right { text-align: left; }
+.item-profit { color: var(--app-text-green); }
+.item-loss { color: var(--app-danger); }
 .profit-label { font-size: 24rpx; font-weight: 500; }
 .item-missing { font-size: 26rpx; font-weight: 600; }
-.item-product { grid-column: 1 / -1; margin-top: 4rpx; color: #33475a; }
+.item-product { grid-column: 1 / -1; margin-top: 4rpx; color: var(--app-text-2); }
 </style>

@@ -2,10 +2,12 @@
   "name": "收款台账",
   "appid": "",
   "description": "商家收款录入与台账查询",
-  "versionName": "1.4.9",
-  "versionCode": "149",
+  "versionName": "1.5.0",
+  "versionCode": "150",
   "mp-weixin": {
     "appid": "wxd1e6ad0e282fd5a1",
+    "darkmode": true,
+    "themeLocation": "theme.json",
     "lazyCodeLoading": "requiredComponents",
     "setting": {
       "urlCheck": true

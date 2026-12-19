@@ -211,13 +211,13 @@ onUnmounted(reset);
 .items-heading { font-size: 34rpx; font-weight: 700; }
 .items-meta { font-size: 23rpx; }
 .items-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; margin: 14rpx 0 8rpx; }
-.items-hint { min-width: 0; font-size: 24rpx; font-weight: 600; padding: 8rpx 12rpx; background: #fff4d6; border-radius: 10rpx; }
+.items-hint { min-width: 0; font-size: 24rpx; font-weight: 600; padding: 8rpx 12rpx; background: var(--app-warn-bg); border-radius: 10rpx; }
 .items-scroll { height: 56vh; max-height: 540px; }
-.item-swipe { border-bottom: 1rpx solid #edf2f1; }
+.item-swipe { border-bottom: 1rpx solid var(--app-border-light); }
 .item-actions { display: flex; align-items: stretch; height: 100%; }
-.item-action { display: flex; align-items: center; justify-content: center; width: 112rpx; color: #fff; font-size: 24rpx; font-weight: 600; }
-.item-action.edit { background: #0f766e; }
-.item-action.delete { background: #c63943; }
+.item-action { display: flex; align-items: center; justify-content: center; width: 112rpx; color: var(--app-white); font-size: 24rpx; font-weight: 600; }
+.item-action.edit { background: var(--app-brand-btn); }
+.item-action.delete { background: var(--app-delete); }
 .item-action.pressed { opacity: .8; }
 .items-footer { padding: 20rpx 0; font-size: 24rpx; text-align: center; }
 .items-error { padding: 12rpx 0; }

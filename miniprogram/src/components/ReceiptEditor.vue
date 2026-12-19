@@ -251,30 +251,30 @@ function resumeAfterReview() {
   .entry-field { min-width: 0; }
   .entry-amount {
     :deep(.receipt-input) {
-      border-color: #c6dfd5;
+      border-color: var(--app-brand-border-2);
       --receipt-control-font-size: 18px;
-      --wot-input-bg: #eaf5f0;
-      --wot-input-inner-color: #0f625a;
-      --wot-input-inner-placeholder-color: #55736c;
+      --wot-input-bg: var(--app-brand-bg-2);
+      --wot-input-inner-color: var(--app-text-green);
+      --wot-input-inner-placeholder-color: var(--app-placeholder-green);
     }
     :deep(.wd-input__inner) { font-weight: 700; font-variant-numeric: tabular-nums; }
   }
-  .entry-currency { color: #0f625a; font-size: var(--receipt-control-font-size); font-weight: 600; }
-  .entry-unit { margin-left: 10rpx; color: #526473; font-size: var(--receipt-control-font-size); }
+  .entry-currency { color: var(--app-text-green); font-size: var(--receipt-control-font-size); font-weight: 600; }
+  .entry-unit { margin-left: 10rpx; color: var(--app-text-muted-2); font-size: var(--receipt-control-font-size); }
   .entry-error { display: block; margin-top: 8rpx; font-size: 25rpx; line-height: 1.45; }
 
   .entry-field.has-error :deep(.receipt-input),
   .entry-field.has-error :deep(.picker-trigger) {
-    border-color: #c47585;
-    background: #fff3f5;
+    border-color: var(--app-danger-soft);
+    background: var(--app-danger-bg-3);
   }
 
   .entry-alert {
     margin: 0 0 16rpx;
     padding: 15rpx 20rpx;
-    border: 1rpx solid #eac4ce;
+    border: 1rpx solid var(--app-danger-border);
     border-radius: 16rpx;
-    background: #fff3f5;
+    background: var(--app-danger-bg-3);
     font-size: 26rpx;
     line-height: 1.5;
   }
@@ -295,14 +295,14 @@ function resumeAfterReview() {
       --wot-button-radius-main: 16rpx;
     }
     :deep(.entry-primary) {
-      background-color: var(--wot-primary-6, #0f766e);
-      color: #fff;
+      background-color: var(--app-brand-btn);
+      color: var(--app-white);
     }
-    :deep(.entry-primary.wd-button--active) { background-color: var(--wot-primary-7, #0f625a); }
+    :deep(.entry-primary.wd-button--active) { background-color: var(--app-brand-btn-active); }
     :deep(.entry-secondary) {
-      --wot-button-info-plain-bg: #fffdf8;
-      --wot-button-info-color: #435b63;
-      --wot-button-info-plain-border: #ccd9d4;
+      --wot-button-info-plain-bg: var(--app-card);
+      --wot-button-info-color: var(--app-text-soft);
+      --wot-button-info-plain-border: var(--app-border-soft-2);
     }
   }
 }

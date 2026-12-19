@@ -102,11 +102,11 @@ watch(() => props.selection, () => { active.value = -1; });
 .profit-panel { display: grid; gap: 18rpx; margin-top: 18rpx; }
 .profit-title { font-size: 31rpx; font-weight: 700; }
 .profit-summaries { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12rpx; }
-.profit-summary { display: grid; gap: 7rpx; background: #f0f7f6; border-radius: 14rpx; padding: 16rpx; overflow-wrap: anywhere; }
-.profit-value { color: #0f766e; font-size: 31rpx; font-weight: 700; }
-.profit-year { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; border-top: 1px solid #e3ebe8; padding-top: 12rpx; }
+.profit-summary { display: grid; gap: 7rpx; background: var(--app-profit-bg); border-radius: 14rpx; padding: 16rpx; overflow-wrap: anywhere; }
+.profit-value { color: var(--app-brand); font-size: 31rpx; font-weight: 700; }
+.profit-year { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; border-top: 1px solid var(--app-border); padding-top: 12rpx; }
 .profit-year > view { display: grid; gap: 4rpx; }
 .profit-year > view:last-child { text-align: right; }
-.gain { color: #b42336; }
-.loss { color: #15803d; }
+.gain { color: var(--app-danger); }
+.loss { color: var(--app-success); }
 </style>

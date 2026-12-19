@@ -42,23 +42,23 @@ const isFocus = (item) => item.tone === 'bad' || item.tone === 'warn';
 .line { display: flex; align-items: baseline; justify-content: space-between; gap: 8rpx; }
 .heading { font-size: 31rpx; font-weight: 700; }
 .issue-count { font-size: 23rpx; font-weight: 600; color: var(--receipt-hint-color); }
-.issue-count.bad { color: #b42336; }
+.issue-count.bad { color: var(--app-danger); }
 .insight-item {
   display: grid;
   gap: 6rpx;
   padding: 14rpx 16rpx;
   border-radius: 12rpx;
-  border-left: 6rpx solid #69af9e;
-  background: #eaf3ef;
-  color: #174e47;
+  border-left: 6rpx solid var(--app-insight-border);
+  background: var(--app-insight-bg);
+  color: var(--app-insight-text);
 }
 .insight-head { display: flex; align-items: flex-start; gap: 8rpx; }
 .insight-tag {
   flex: none;
   padding: 2rpx 10rpx;
   border-radius: 8rpx;
-  background: #d0ebe2;
-  color: #124b43;
+  background: var(--app-chip-bg);
+  color: var(--app-chip-text);
   font-size: 21rpx;
   font-weight: 600;
   line-height: 1.6;
@@ -82,7 +82,7 @@ const isFocus = (item) => item.tone === 'bad' || item.tone === 'warn';
   display: block;
   font-size: 23rpx;
   line-height: 1.55;
-  color: #355b55;
+  color: var(--app-insight-meaning);
   overflow-wrap: anywhere;
 }
 .insight-action {
@@ -92,26 +92,26 @@ const isFocus = (item) => item.tone === 'bad' || item.tone === 'warn';
   margin-top: 2rpx;
   padding: 8rpx 10rpx;
   border-radius: 8rpx;
-  background: rgba(255, 255, 255, .55);
+  background: var(--app-insight-action-bg);
   font-size: 22rpx;
   line-height: 1.5;
 }
 .action-label { flex: none; font-weight: 600; }
 .action-text { min-width: 0; flex: 1; }
-.tone-bad { border-left-color: #c63943; background: #fdf0f1; color: #8f1d28; }
-.tone-bad .insight-tag { background: #f7d7db; color: #8f1d28; }
-.tone-bad .insight-headline { color: #b42336; }
-.tone-bad .focus-pill { background: #f7d7db; color: #b42336; }
-.tone-bad .insight-meaning { color: #7d3a3f; }
-.tone-warn { border-left-color: #c58a16; background: #fff7e6; color: #6e4a00; }
-.tone-warn .insight-tag { background: #f8e4b8; color: #7a4c00; }
+.tone-bad { border-left-color: var(--app-bad-border); background: var(--app-bad-bg); color: var(--app-bad-text); }
+.tone-bad .insight-tag { background: var(--app-bad-tag-bg); color: var(--app-bad-text); }
+.tone-bad .insight-headline { color: var(--app-danger); }
+.tone-bad .focus-pill { background: var(--app-bad-tag-bg); color: var(--app-danger); }
+.tone-bad .insight-meaning { color: var(--app-bad-meaning); }
+.tone-warn { border-left-color: var(--app-warn-tone-border); background: var(--app-warn-tone-bg); color: var(--app-warn-tone-text); }
+.tone-warn .insight-tag { background: var(--app-warn-tone-tag-bg); color: var(--app-warn-tone-tag-text); }
 .tone-warn .insight-headline { color: var(--receipt-hint-color); }
-.tone-warn .focus-pill { background: #f8e4b8; color: var(--receipt-hint-color); }
+.tone-warn .focus-pill { background: var(--app-warn-tone-tag-bg); color: var(--receipt-hint-color); }
 .tone-warn .insight-meaning { color: var(--receipt-hint-color); }
-.tone-good { border-left-color: #21864c; background: #edf7f1; color: #154a2f; }
-.tone-good .insight-tag { background: #d3ebdc; color: #17623a; }
-.tone-good .insight-headline { color: #15803d; }
-.tone-good .insight-meaning { color: #355b48; }
+.tone-good { border-left-color: var(--app-good-border); background: var(--app-good-bg); color: var(--app-good-text); }
+.tone-good .insight-tag { background: var(--app-good-tag-bg); color: var(--app-good-tag-text); }
+.tone-good .insight-headline { color: var(--app-success); }
+.tone-good .insight-meaning { color: var(--app-good-meaning); }
 .status, .note { font-size: 23rpx; }
-.status.error { color: #b42336; }
+.status.error { color: var(--app-danger); }
 </style>

@@ -7,18 +7,26 @@ import ReceiptPeriodPicker from '../../components/ReceiptPeriodPicker.vue';
 import { filterLedgerRows, ledgerQuery, parseLedgerFilters } from '../../services/ledger.js';
 import { getMutationCount, getSessionToken, receiptApi, requireUser, sessionUser } from '../../services/merchant.js';
 import { channelLabel, formatMoney, takeLedgerFilter, todayPeriod } from '../../services/period.js';
+import { systemTheme } from '../../services/theme.js';
 import { useNetworkRecovery } from '../../services/use-network-recovery.js';
 
 const networkMessage = useNetworkRecovery(load);
 
 const today = ref(todayPeriod());
 const granularities = [{ value: 'day', payload: '日记录' }, { value: 'month', payload: '月记录' }];
-const tagColors = {
-  wechat: { text: '#17623a', background: '#e2f2e8' },
-  alipay: { text: '#1c52ad', background: '#e8efff' },
-  cash: { text: '#87490e', background: '#fcefdc' },
-  other: { text: '#6433ae', background: '#f1eafe' }
-};
+const tagColors = computed(() => systemTheme.value === 'dark'
+  ? {
+    wechat: { text: '#7fe3a8', background: '#183a2a' },
+    alipay: { text: '#8fb6ff', background: '#1b2c4d' },
+    cash: { text: '#ffb26b', background: '#3d2a16' },
+    other: { text: '#c3a0ff', background: '#2e2347' }
+  }
+  : {
+    wechat: { text: '#17623a', background: '#e2f2e8' },
+    alipay: { text: '#1c52ad', background: '#e8efff' },
+    cash: { text: '#87490e', background: '#fcefdc' },
+    other: { text: '#6433ae', background: '#f1eafe' }
+  });
 const blankFilters = () => ({ dateMode: 'single', start: '', end: '', remark: '', min: '', max: '' });
 const toast = useToast('receipt-ledger-toast');
 const dialog = useDialog('receipt-delete-dialog');
@@ -431,7 +439,7 @@ onPullDownRefresh(async () => {
   }
   .date-scope {
     display: block;
-    color: #0f625a;
+    color: var(--app-text-green);
     font-size: 25rpx;
     font-weight: 600;
     font-variant-numeric: tabular-nums;
@@ -442,11 +450,11 @@ onPullDownRefresh(async () => {
     gap: 16rpx;
     margin-top: 20rpx;
     padding-top: 20rpx;
-    border-top: 1rpx solid #dce5e2;
+    border-top: 1rpx solid var(--app-border);
   }
   .filter-totals {
-    background: #e6f2ed;
-    border-color: #d4e7e0;
+    background: var(--app-tint-bg);
+    border-color: var(--app-tint-border);
     font-size: 25rpx;
   }
   .filter-metrics {
@@ -467,7 +475,7 @@ onPullDownRefresh(async () => {
   .record {
     margin-bottom: 20rpx;
     overflow: hidden;
-    border: 1rpx solid #dce5e2;
+    border: 1rpx solid var(--app-border);
     border-radius: var(--wot-card-radius);
     background: var(--wot-card-bg);
   }
@@ -477,16 +485,16 @@ onPullDownRefresh(async () => {
   .record-identity { display: flex; align-items: center; flex-wrap: wrap; gap: 8rpx 12rpx; }
   .record-expand {
     margin: 0 var(--receipt-panel-padding);
-    border-top: 1rpx solid #dce5e2;
+    border-top: 1rpx solid var(--app-border);
     min-height: 44px;
-    color: #0f766e;
+    color: var(--app-link);
     font-size: 27rpx;
     &.pressed { opacity: .75; }
   }
   .record-label { font-weight: 600; white-space: nowrap; }
   .record-details { margin-top: 10rpx; }
-  .record-profit { color: #33475a; font-variant-numeric: tabular-nums; }
-  .amount { font-weight: 700; color: #0f625a; }
+  .record-profit { color: var(--app-text-2); font-variant-numeric: tabular-nums; }
+  .amount { font-weight: 700; color: var(--app-text-green); }
   .record-summary .amount {
     flex-shrink: 0;
     max-width: 62%;
@@ -505,11 +513,11 @@ onPullDownRefresh(async () => {
     align-items: center;
     justify-content: center;
     width: 136rpx;
-    color: #fff;
+    color: var(--app-white);
     font-weight: 600;
 
-    &.edit { background: #0f766e; }
-    &.delete { background: #c63943; }
+    &.edit { background: var(--app-brand-btn); }
+    &.delete { background: var(--app-delete); }
     &.pressed { opacity: .8; }
   }
 }

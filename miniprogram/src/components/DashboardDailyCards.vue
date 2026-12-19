@@ -27,7 +27,7 @@ function profitText(day) {
           <view class="daily-date muted">
             <text>{{ day.date.slice(5) }}</text>
             <wd-loading v-if="day.isToday && opening" size="14" />
-            <wd-icon v-else-if="day.isToday" name="arrow-right" size="24rpx" color="#0f625a" />
+            <wd-icon v-else-if="day.isToday" name="arrow-right" size="24rpx" color="var(--app-text-green)" />
           </view>
         </view>
         <template v-if="day.summary">
@@ -66,17 +66,17 @@ function profitText(day) {
 
 <style scoped lang="scss">
 .daily-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14rpx; margin-bottom: 20rpx; }
-.daily-card { min-width: 0; padding: 18rpx; background: #fffdf8; border: 1rpx solid #dce5e2; border-radius: 20rpx; }
-.daily-pressed { background: #e6f2ed; border-color: #82c3b2; }
+.daily-card { min-width: 0; padding: 18rpx; background: var(--app-card); border: 1rpx solid var(--app-border); border-radius: 20rpx; }
+.daily-pressed { background: var(--app-tint-bg); border-color: var(--app-brand-border-3); }
 .daily-date { display: flex; align-items: center; gap: 4rpx; }
 .daily-heading, .daily-channel { display: flex; align-items: baseline; justify-content: space-between; gap: 4rpx 8rpx; font-size: 24rpx; }
-.daily-name { color: #0f625a; font-size: 28rpx; font-weight: 700; }
-.daily-amount { display: block; margin-top: 9rpx; color: #142334; font-size: 34rpx; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.daily-name { color: var(--app-text-green); font-size: 28rpx; font-weight: 700; }
+.daily-amount { display: block; margin-top: 9rpx; color: var(--app-text); font-size: 34rpx; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .daily-people, .daily-empty { display: block; margin-top: 6rpx; font-size: 24rpx; }
 .daily-people { display: flex; align-items: baseline; justify-content: space-between; gap: 4rpx 8rpx; flex-wrap: wrap; }
 .daily-change { max-width: 100%; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.daily-change.up { color: #b42336; }
-.daily-change.down { color: #15803d; }
+.daily-change.up { color: var(--app-danger); }
+.daily-change.down { color: var(--app-success); }
 .daily-share { display: flex; height: 8rpx; margin: 12rpx 0 8rpx; overflow: hidden; border-radius: 10rpx; > view { flex-basis: 0; } }
 .daily-channel { align-items: center; flex-wrap: wrap; padding: 3rpx 0; font-variant-numeric: tabular-nums; }
 .daily-profit {
@@ -86,10 +86,10 @@ function profitText(day) {
   gap: 4rpx 8rpx;
   margin-top: 9rpx;
   padding-top: 8rpx;
-  border-top: 1rpx solid #edf2f1;
+  border-top: 1rpx solid var(--app-border-light);
   font-size: 24rpx;
 }
-.daily-profit-value { color: #142334; font-weight: 600; font-variant-numeric: tabular-nums; }
+.daily-profit-value { color: var(--app-text); font-weight: 600; font-variant-numeric: tabular-nums; }
 .legend-item { display: flex; align-items: center; gap: 8rpx; white-space: nowrap; font-size: 23rpx; }
 .legend-mark { flex: 0 0 13rpx; width: 13rpx; height: 13rpx; border-radius: 50%; }
 </style>

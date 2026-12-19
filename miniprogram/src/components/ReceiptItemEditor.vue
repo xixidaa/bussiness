@@ -112,7 +112,7 @@ function close() {
 .item-edit-scroll { height: 78vh; max-height: 620px; }
 .item-edit-sheet { padding: 24rpx 34rpx 32rpx; }
 .item-edit-heading { display: flex; justify-content: space-between; align-items: center; font-size: 38rpx; font-weight: 700; }
-.item-edit-meta { display: block; margin-top: 6rpx; color: #667789; font-size: 24rpx; }
+.item-edit-meta { display: block; margin-top: 6rpx; color: var(--app-text-muted); font-size: 24rpx; }
 .item-edit-hint { display: block; margin-top: 16rpx; font-size: 24rpx; line-height: 1.5; }
 .item-edit-error { display: block; margin-top: 20rpx; }
 .item-edit-actions { margin-top: 30rpx; }

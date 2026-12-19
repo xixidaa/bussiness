@@ -1,0 +1,34 @@
+{
+  "light": {
+    "navBgColor": "#10243a",
+    "navTextStyle": "white",
+    "pageBgColor": "#eef3f1",
+    "pageTextStyle": "dark",
+    "tabColor": "#667789",
+    "tabSelectedColor": "#0f766e",
+    "tabBgColor": "#fffdf8",
+    "tabBorderStyle": "black",
+    "tabDashboard": "static/tabbar/dashboard.png",
+    "tabDashboardSelected": "static/tabbar/dashboard-selected.png",
+    "tabEntry": "static/tabbar/entry.png",
+    "tabEntrySelected": "static/tabbar/entry-selected.png",
+    "tabLedger": "static/tabbar/ledger.png",
+    "tabLedgerSelected": "static/tabbar/ledger-selected.png"
+  },
+  "dark": {
+    "navBgColor": "#0c1720",
+    "navTextStyle": "white",
+    "pageBgColor": "#0d1418",
+    "pageTextStyle": "light",
+    "tabColor": "#8fa3ab",
+    "tabSelectedColor": "#3fc4b2",
+    "tabBgColor": "#141e24",
+    "tabBorderStyle": "white",
+    "tabDashboard": "static/tabbar/dashboard-dark.png",
+    "tabDashboardSelected": "static/tabbar/dashboard-selected-dark.png",
+    "tabEntry": "static/tabbar/entry-dark.png",
+    "tabEntrySelected": "static/tabbar/entry-selected-dark.png",
+    "tabLedger": "static/tabbar/ledger-dark.png",
+    "tabLedgerSelected": "static/tabbar/ledger-selected-dark.png"
+  }
+}

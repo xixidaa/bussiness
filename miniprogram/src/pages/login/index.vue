@@ -95,7 +95,7 @@ async function submit() {
   justify-content: center;
   gap: 14rpx;
   min-height: 50vh;
-  color: #667789;
+  color: var(--app-text-muted);
   font-size: 26rpx;
 }
 .login-title { margin-bottom: 36rpx; }

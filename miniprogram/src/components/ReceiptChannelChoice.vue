@@ -7,7 +7,7 @@ const options = ['cash', 'wechat', 'alipay', 'other'].map((key) => channels.find
 </script>
 
 <template>
-  <wd-radio-group type="button" direction="horizontal" checked-color="#0f766e"
+  <wd-radio-group type="button" direction="horizontal" checked-color="var(--app-brand)"
     custom-style="display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:8px" :model-value="modelValue" :disabled="disabled"
     @update:model-value="emit('update:modelValue', $event)">
     <wd-radio v-for="option in options" :key="option.value" :value="option.value"

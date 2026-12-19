@@ -149,7 +149,7 @@ function close() {
 .quick-scroll { height: 78vh; max-height: 540px; }
 .quick-sheet { padding: 24rpx 34rpx 32rpx; }
 .quick-heading { display: flex; justify-content: space-between; align-items: center; gap: 8rpx; min-height: 78rpx; font-size: 38rpx; font-weight: 700; }
-.quick-daily-tip { padding: 6rpx 14rpx; border-radius: 12rpx; background: #fff4d6; text-align: center; white-space: pre-line; font-size: 24rpx; line-height: 1.35; }
+.quick-daily-tip { padding: 6rpx 14rpx; border-radius: 12rpx; background: var(--app-warn-bg); text-align: center; white-space: pre-line; font-size: 24rpx; line-height: 1.35; }
 .quick-sheet > .quick-submit { margin-top: 30rpx; }
 .quick-error { display: block; margin-top: 20rpx; }
 .quick-result {

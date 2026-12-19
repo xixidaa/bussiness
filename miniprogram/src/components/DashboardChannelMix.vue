@@ -86,6 +86,6 @@ function formatYoY({ yoy, status, previousStatus }) {
 .mix-layout--annual { flex-wrap: wrap; }
 .mix-layout--annual .mix-rows { min-width: min(100%, 310rpx); }
 .yoy { display: block; margin-top: 3rpx; font-size: 21rpx; }
-.yoy-up { color: #b42336; }
-.yoy-down { color: #15803d; }
+.yoy-up { color: var(--app-danger); }
+.yoy-down { color: var(--app-success); }
 </style>
