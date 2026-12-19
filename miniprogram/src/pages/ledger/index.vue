@@ -259,6 +259,9 @@ function closeDetail() {
   detailReceiptId.value = null;
 }
 
+// 阻止弹窗内的滑动继续冒泡到底层页面，避免滚动穿透。
+function noop() {}
+
 function handleDetailVisibility(value) {
   if (!value) closeDetail();
 }
@@ -404,13 +407,16 @@ onPullDownRefresh(async () => {
     </template>
     <wd-popup :model-value="!!detailRow" position="bottom" root-portal round safe-area-inset-bottom :z-index="940"
       :close-on-click-modal="true" @update:model-value="handleDetailVisibility">
-      <ledger-receipt-items v-if="detailRow" :row="detailRow" :refresh-version="detailRefresh"
-        @changed="load({ force: true, fromDetail: true })" @close="closeDetail" />
+      <view class="detail-popup-body" @touchmove.stop.prevent="noop">
+        <ledger-receipt-items v-if="detailRow" :row="detailRow" :refresh-version="detailRefresh"
+          @changed="load({ force: true, fromDetail: true })" @close="closeDetail" />
+      </view>
     </wd-popup>
   </view>
 </template>
 
 <style scoped lang="scss">
+.detail-popup-body { display: flex; flex-direction: column; }
 .ledger {
   .filter-heading {
     display: grid;

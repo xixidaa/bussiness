@@ -8,7 +8,7 @@ const props = defineProps({
   error: { type: String, default: '' },
   opening: { type: Boolean, default: false }
 });
-const emit = defineEmits(['open']);
+const emit = defineEmits(['open', 'quick-add']);
 const change = computed(() => dailyAmountChange(props.rows));
 
 function profitText(day) {
@@ -50,6 +50,10 @@ function profitText(day) {
             <text>{{ formatMoney(day.summary[item.value].amount) }}</text>
           </view>
         </template>
+        <view v-if="day.isToday && !day.error" class="daily-empty-action" role="button"
+          hover-class="daily-empty-action--pressed" @tap.stop="emit('quick-add')">
+          <text>今天还没有记账哦，记一笔？</text>
+        </view>
         <text v-else class="daily-empty" :class="day.error ? 'error' : 'muted'">{{ day.error ? '加载失败，下拉重试' : '暂无日明细' }}</text>
         <view class="daily-profit">
           <text class="muted">总毛利</text>
@@ -66,8 +70,26 @@ function profitText(day) {
 
 <style scoped lang="scss">
 .daily-cards { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 14rpx; margin-bottom: 20rpx; }
-.daily-card { min-width: 0; padding: 18rpx; background: var(--app-card); border: 1rpx solid var(--app-border); border-radius: 20rpx; }
+.daily-card { min-width: 0; display: flex; flex-direction: column; padding: 18rpx; background: var(--app-card); border: 1rpx solid var(--app-border); border-radius: 20rpx; }
 .daily-pressed { background: var(--app-tint-bg); border-color: var(--app-brand-border-3); }
+.daily-empty-action {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 104rpx;
+  margin-top: 10rpx;
+  padding: 14rpx 16rpx;
+  border: 1rpx dashed var(--app-brand-border-3);
+  border-radius: 16rpx;
+  background: var(--app-brand-bg);
+  color: var(--app-brand-strong);
+  font-size: 25rpx;
+  font-weight: 600;
+  line-height: 1.4;
+  text-align: center;
+}
+.daily-empty-action--pressed { opacity: .8; }
 .daily-date { display: flex; align-items: center; gap: 4rpx; }
 .daily-heading, .daily-channel { display: flex; align-items: baseline; justify-content: space-between; gap: 4rpx 8rpx; font-size: 24rpx; }
 .daily-name { color: var(--app-text-green); font-size: 28rpx; font-weight: 700; }

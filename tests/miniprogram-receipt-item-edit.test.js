@@ -29,6 +29,8 @@ function createEditor({ item: initialItem = item(), row: initialRow = row(), wri
   let requestId = 0;
   const deps = {
     computed, reactive, ref, shallowRef,
+    watch: () => {}, onUnmounted: () => {}, nextTick: (callback) => callback && callback(),
+    useKeyboardSheet: () => ({ keyboardHeight: ref(0), scrollStyle: ref('') }),
     createReceiptRequestId: () => 'test-item-request-' + String(++requestId).padStart(4, '0'),
     receiptItemsApi: {
       write: async (payload) => {

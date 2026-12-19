@@ -53,6 +53,7 @@ const loading = ref(false);
 const leaving = ref(false);
 const openingToday = ref(false);
 const quickOpen = ref(false);
+const quickReceiptRef = ref(null);
 const pageActive = ref(true);
 const profitRefresh = ref(0);
 const profitSelection = computed(buildSelection);
@@ -475,6 +476,11 @@ function changeYearView(value) {
   selectedIndex.value = -1;
 }
 
+function openQuickReceipt() {
+  if (!sessionUser.value) return;
+  quickReceiptRef.value?.start();
+}
+
 async function openToday(day, channel) {
   const owner = sessionUser.value?.id;
   if (!day.isToday || !owner || openingToday.value || leaving.value) return;
@@ -589,7 +595,7 @@ onPullDownRefresh(async () => {
     </view>
 
     <dashboard-daily-cards v-if="sessionUser" :rows="dailyRows" :error="dailyOverview.error"
-      :opening="openingToday" @open="openToday" />
+      :opening="openingToday" @open="openToday" @quick-add="openQuickReceipt" />
 
     <wd-card custom-class="wot-panel">
       <wd-segmented custom-class="receipt-segmented" :options="ranges" :value="filters.range" @change="changeRange($event.value)">
@@ -732,7 +738,7 @@ onPullDownRefresh(async () => {
         @update:year="mixYear = $event" />
     </template>
     <dashboard-profit v-if="sessionUser" :selection="profitSelection" :refresh="profitRefresh" :chart-visible="!quickOpen" />
-    <quick-receipt :page-active="pageActive" @visibility="quickOpen = $event" @changed="load({ refreshDaily: true })" />
+    <quick-receipt ref="quickReceiptRef" :page-active="pageActive" @visibility="quickOpen = $event" @changed="load({ refreshDaily: true })" />
     <view class="quick-receipt-spacing" />
   </view>
 </template>

@@ -30,14 +30,14 @@ const rate = computed(() => profitRate(props.item.profitCents, props.item.amount
   flex: 1;
   min-width: 0;
   display: grid;
-  grid-template-columns: minmax(150rpx, max-content) minmax(0, 1fr);
+  grid-template-columns: minmax(190rpx, max-content) minmax(0, 1fr);
   align-items: baseline;
-  gap: 4rpx 16rpx;
+  gap: 4rpx 24rpx;
   font-size: 24rpx;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
-.item-amount { font-size: 32rpx; font-weight: 700; }
+.item-amount { color: var(--app-text); font-size: 32rpx; font-weight: 700; }
 .item-right { text-align: left; }
 .item-profit { color: var(--app-text-green); }
 .item-loss { color: var(--app-danger); }

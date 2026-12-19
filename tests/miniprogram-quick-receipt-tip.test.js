@@ -16,7 +16,9 @@ function createQuickReceipt(t, write = async ({ channel, amount }) => ({
   const sessionUser = shallowRef({ id: 'admin' });
   const props = reactive({ pageActive: true });
   const dependencies = {
-    reactive, ref, shallowRef, watch, channelLabel, formatMoney,
+    reactive, ref, shallowRef, watch, nextTick, channelLabel, formatMoney,
+    useKeyboardSheet: () => ({ keyboardHeight: ref(0), scrollStyle: ref('') }),
+    defineExpose: () => {},
     onUnmounted: (callback) => { state.unmount = callback; },
     defineProps: () => props,
     defineEmits: () => (event) => state.events.push(event),

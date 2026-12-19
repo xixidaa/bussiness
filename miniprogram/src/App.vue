@@ -333,6 +333,11 @@ page {
   font-size: 28rpx;
 }
 
+/* root-portal 弹窗脱离 page 继承链，统一继承主题文字色，避免暗色下出现默认黑字 */
+.wd-root-portal {
+  color: var(--app-text);
+}
+
 .screen {
   padding: 28rpx;
   padding-bottom: calc(28rpx + env(safe-area-inset-bottom));

@@ -1,6 +1,7 @@
 <script setup>
-import { onUnmounted, reactive, ref, shallowRef, watch } from 'vue';
+import { nextTick, onUnmounted, reactive, ref, shallowRef, watch } from 'vue';
 import { createReceiptRequestId } from '../../../shared/receipt-api.js';
+import { useKeyboardSheet } from '../services/keyboard-sheet.js';
 import { receiptItemsApi, sessionUser, storage } from '../services/merchant.js';
 import { channelLabel, formatMoney, todayPeriod } from '../services/period.js';
 import ReceiptItemFields from './ReceiptItemFields.vue';
@@ -14,10 +15,14 @@ const error = ref('');
 const pending = shallowRef(null);
 const tip = shallowRef('');
 const form = reactive({ channel: 'cash', amount: '', productName: '', profit: '' });
+const { keyboardHeight, scrollStyle } = useKeyboardSheet();
+const activeField = ref('');
+const scrollIntoView = ref('');
 const pendingKey = (owner) => 'quick-receipt-pending:' + owner;
 const TIP_TEXT = '请注意修改支付方式\n每天只提醒一次';
 const tipKey = (owner) => 'quick-receipt-tip-date:' + owner;
 let tipTimer;
+let scrollTimer;
 let viewVersion = 0;
 
 function clearTip() {
@@ -35,6 +40,7 @@ function leaveView() {
   // 记账请求可能在切页后才完成，返回时不再弹出上一页的提示。
   viewVersion++;
   clearTip();
+  clearTimeout(scrollTimer);
 }
 
 function showDailyTip(owner) {
@@ -45,15 +51,38 @@ function showDailyTip(owner) {
   showTip(TIP_TEXT);
 }
 
+function scrollToActiveField() {
+  const target = activeField.value ? 'field-' + activeField.value : '';
+  if (!target) return;
+  scrollIntoView.value = '';
+  nextTick(() => { scrollIntoView.value = target; });
+}
+
+function onFieldFocus(field) {
+  activeField.value = field;
+  if (keyboardHeight.value > 0) scrollToActiveField();
+}
+
 watch(() => props.pageActive, (active) => { if (!active) leaveView(); });
 onUnmounted(leaveView);
-watch(open, (value) => emit('visibility', value));
+watch(open, (value) => {
+  emit('visibility', value);
+  if (!value) {
+    activeField.value = '';
+    scrollIntoView.value = '';
+  }
+});
 watch(() => sessionUser.value?.id, () => {
   leaveView();
   open.value = false;
   focus.value = false;
   pending.value = null;
   error.value = '';
+});
+watch(keyboardHeight, (height) => {
+  clearTimeout(scrollTimer);
+  if (height > 0) scrollTimer = setTimeout(scrollToActiveField, 120);
+  else scrollIntoView.value = '';
 });
 
 function start() {
@@ -114,6 +143,11 @@ function close() {
   focus.value = false;
   open.value = false;
 }
+
+// 阻止弹窗内的滑动继续冒泡到底层页面，避免滚动穿透。
+function noop() {}
+
+defineExpose({ start });
 </script>
 
 <template>
@@ -125,9 +159,10 @@ function close() {
 
   <view v-if="tip && !open" class="quick-result receipt-hint-light" role="status">{{ tip }}</view>
 
-  <wd-popup :model-value="open" position="bottom" root-portal round safe-area-inset-bottom :z-index="950"
+  <wd-popup :model-value="open" position="bottom" root-portal round :z-index="950"
     :close-on-click-modal="false" @after-enter="focus = !pending">
-    <scroll-view scroll-y class="quick-scroll">
+    <view class="quick-popup-body" @touchmove.stop.prevent="noop">
+    <scroll-view scroll-y scroll-with-animation :scroll-into-view="scrollIntoView" :style="scrollStyle" class="quick-scroll">
       <view class="quick-sheet">
         <view class="quick-heading">
           <text>记一笔</text>
@@ -136,19 +171,21 @@ function close() {
         </view>
         <receipt-item-fields v-model:channel="form.channel" v-model:amount="form.amount"
           v-model:productName="form.productName" v-model:profit="form.profit"
-          :disabled="busy || !!pending" :amount-focus="focus" show-rate />
+          :disabled="busy || !!pending" :amount-focus="focus" show-rate @field-focus="onFieldFocus" />
         <text v-if="pending && !busy" class="receipt-hint quick-error">上次保存结果未确认，请重试确认。</text>
         <text v-if="error" class="error quick-error" role="alert">{{ error }}</text>
         <wd-button custom-class="quick-submit" block size="large" :loading="busy" :disabled="busy" @click="save">{{ pending ? '重试确认' : '保存收款' }}</wd-button>
       </view>
     </scroll-view>
+    </view>
   </wd-popup>
 </template>
 
 <style scoped>
-.quick-scroll { height: 78vh; max-height: 540px; }
-.quick-sheet { padding: 24rpx 34rpx 32rpx; }
-.quick-heading { display: flex; justify-content: space-between; align-items: center; gap: 8rpx; min-height: 78rpx; font-size: 38rpx; font-weight: 700; }
+.quick-popup-body { display: flex; flex-direction: column; }
+.quick-scroll { width: 100%; }
+.quick-sheet { padding: 24rpx 34rpx 40rpx; }
+.quick-heading { display: flex; justify-content: space-between; align-items: center; gap: 8rpx; min-height: 78rpx; color: var(--app-text); font-size: 38rpx; font-weight: 700; }
 .quick-daily-tip { padding: 6rpx 14rpx; border-radius: 12rpx; background: var(--app-warn-bg); text-align: center; white-space: pre-line; font-size: 24rpx; line-height: 1.35; }
 .quick-sheet > .quick-submit { margin-top: 30rpx; }
 .quick-error { display: block; margin-top: 20rpx; }

@@ -120,6 +120,9 @@ function startEdit(item) {
   editing.value = item;
 }
 
+// 阻止弹窗内的滑动继续冒泡到底层页面，避免滚动穿透。
+function noop() {}
+
 function closeEditor({ resync } = {}) {
   editing.value = null;
   if (resync) refreshAfterWrite();
@@ -184,6 +187,7 @@ onUnmounted(reset);
       </view>
     </scroll-view>
     <wd-popup :model-value="checking" position="bottom" root-portal round safe-area-inset-bottom :z-index="960" :close-on-click-modal="false">
+      <view class="reconcile-popup-body" @touchmove.stop.prevent="noop">
       <view class="reconcile-sheet">
         <view class="items-head">
           <text>核对渠道总额</text>
@@ -198,6 +202,7 @@ onUnmounted(reset);
         <text v-if="error" class="error">{{ error }}</text>
         <wd-button block :loading="busy" :disabled="busy" @click="reconcile">{{ pending ? '重试确认' : '确认渠道总额' }}</wd-button>
       </view>
+      </view>
     </wd-popup>
     <receipt-item-editor v-if="editing" :item="editing" :row="row"
       @close="closeEditor" @saved="editSaved" @failed="editFailed" />
@@ -208,7 +213,7 @@ onUnmounted(reset);
 .items-sheet { display: flex; flex-direction: column; padding: 24rpx 28rpx 24rpx; max-height: 82vh; }
 .items-sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; }
 .items-title { display: grid; gap: 4rpx; min-width: 0; }
-.items-heading { font-size: 34rpx; font-weight: 700; }
+.items-heading { color: var(--app-text); font-size: 34rpx; font-weight: 700; }
 .items-meta { font-size: 23rpx; }
 .items-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; margin: 14rpx 0 8rpx; }
 .items-hint { min-width: 0; font-size: 24rpx; font-weight: 600; padding: 8rpx 12rpx; background: var(--app-warn-bg); border-radius: 10rpx; }
@@ -221,7 +226,8 @@ onUnmounted(reset);
 .item-action.pressed { opacity: .8; }
 .items-footer { padding: 20rpx 0; font-size: 24rpx; text-align: center; }
 .items-error { padding: 12rpx 0; }
+.reconcile-popup-body { display: flex; flex-direction: column; }
 .reconcile-sheet { padding: 28rpx 34rpx; display: grid; gap: 16rpx; }
-.items-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; font-weight: 700; }
+.items-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; color: var(--app-text); font-weight: 700; }
 .item-label { font-weight: 600; }
 </style>
