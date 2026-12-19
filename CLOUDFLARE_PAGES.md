@@ -457,3 +457,4 @@ D1_EXEC_ERROR: Error in line 1: CREATE TABLE IF NOT EXISTS receipts (: incomplet
 1. 建议在发布前备份生产 D1。逐笔明细表为新增表，历史台账无需回填。
 2. 通过现有自动化流程部署包含逐笔接口的 main。新版后端会自动创建缺少的表和索引，也可以在部署前手动执行可重复运行的 [逐笔明细 SQL](scripts/add-receipt-items-d1.sql)。
 3. 后端就绪后上传小程序体验版。先用测试账号验证追加、编辑、核对和撤销，再查看同日 H5 汇总是否同步。逐笔编辑复用现有 `receipt_items` 表与 `/api/receipt-items` 接口，无需额外数据库迁移。
+4. 用同一天、同一渠道超过 20 笔明细的测试数据验证分页。请求 `GET /api/receipt-items?receiptId=<日汇总ID>&offset=0&limit=20`，首屏应返回 20 笔且 `hasMore` 为真。下页按已返回的笔数增加 `offset`。每页允许 1 至 50 笔，旧客户端省略 `limit` 时仍返回最多 50 笔。旧库会自动补建排序索引 `idx_receipt_items_page`。

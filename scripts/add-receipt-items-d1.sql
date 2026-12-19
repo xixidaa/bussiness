@@ -12,3 +12,4 @@ CREATE TABLE IF NOT EXISTS receipt_items (
 );
 CREATE INDEX IF NOT EXISTS idx_receipt_items_user_period ON receipt_items(userId, period) WHERE voidedAt IS NULL;
 CREATE INDEX IF NOT EXISTS idx_receipt_items_parent ON receipt_items(userId, receiptId) WHERE voidedAt IS NULL;
+CREATE INDEX IF NOT EXISTS idx_receipt_items_page ON receipt_items(userId, receiptId, createdAt DESC, id DESC) WHERE voidedAt IS NULL;

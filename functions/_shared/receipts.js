@@ -47,7 +47,8 @@ async function ensureReceiptItems(db) {
   await db.batch([
     db.prepare('CREATE TABLE IF NOT EXISTS receipt_items (id TEXT PRIMARY KEY, userId TEXT NOT NULL, receiptId TEXT NOT NULL, period TEXT NOT NULL, productName TEXT NOT NULL, amountCents INTEGER NOT NULL CHECK (amountCents > 0), profitCents INTEGER, createdAt TEXT NOT NULL, voidedAt TEXT)'),
     db.prepare('CREATE INDEX IF NOT EXISTS idx_receipt_items_user_period ON receipt_items(userId, period) WHERE voidedAt IS NULL'),
-    db.prepare('CREATE INDEX IF NOT EXISTS idx_receipt_items_parent ON receipt_items(userId, receiptId) WHERE voidedAt IS NULL')
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_receipt_items_parent ON receipt_items(userId, receiptId) WHERE voidedAt IS NULL'),
+    db.prepare('CREATE INDEX IF NOT EXISTS idx_receipt_items_page ON receipt_items(userId, receiptId, createdAt DESC, id DESC) WHERE voidedAt IS NULL')
   ]);
 }
 
@@ -505,7 +506,7 @@ export async function ensureDatabase(db, initialPassword) {
 
   // 标记表仅在全部旧库迁移完成后创建。新隔离实例只需一次只读检查。
   const marker = await db.prepare(
-    "SELECT name FROM sqlite_master WHERE name IN ('receipt_request_results', 'idx_receipt_items_parent', 'daily_profits')"
+    "SELECT name FROM sqlite_master WHERE name IN ('receipt_request_results', 'idx_receipt_items_parent', 'idx_receipt_items_page', 'daily_profits')"
   ).run();
   const marks = new Set(marker.results?.map(({ name }) => name));
   if (marks.has('receipt_request_results')) {
@@ -518,7 +519,7 @@ export async function ensureDatabase(db, initialPassword) {
         await ensureDefaultUser(db, initialPassword);
       }
     }
-    if (!marks.has('idx_receipt_items_parent')) await ensureReceiptItems(db);
+    if (!marks.has('idx_receipt_items_parent') || !marks.has('idx_receipt_items_page')) await ensureReceiptItems(db);
     if (!marks.has('daily_profits')) await db.prepare(DAILY_PROFITS_SQL).run();
     initializedDatabases.add(db);
     return;
@@ -1188,20 +1189,33 @@ async function readItemTotals(db, userId, receiptId) {
   return results[0];
 }
 
+const MAX_ITEM_PAGE_SIZE = 50;
+
+function readPageInteger(params, key, fallback) {
+  const values = params.getAll(key);
+  if (!values.length) return fallback;
+  if (values.length > 1 || !/^\d+$/.test(values[0])) return null;
+  const value = Number(values[0]);
+  return Number.isSafeInteger(value) ? value : null;
+}
+
 export async function handleReceiptItemsRead(db, request) {
   const { userId, response } = await requireCurrentUser(db, request);
   if (response) return response;
   const params = new URL(request.url).searchParams;
   const receiptId = params.get('receiptId');
   if (receiptId) {
-    const offset = Number(params.get('offset') || 0);
-    if (!Number.isSafeInteger(offset) || offset < 0) return fail(400, '分页参数不正确');
+    const offset = readPageInteger(params, 'offset', 0);
+    const limit = readPageInteger(params, 'limit', MAX_ITEM_PAGE_SIZE);
+    if (offset === null || limit === null || limit < 1 || limit > MAX_ITEM_PAGE_SIZE) {
+      return fail(400, '分页参数不正确');
+    }
     const [receipt] = await readReceipts(db, { userId, id: receiptId, granularity: 'day' });
     if (!receipt) return fail(404, '日汇总不存在');
     const { results } = await db.prepare(
-      'SELECT id, productName, amountCents, profitCents, createdAt FROM receipt_items WHERE userId = ? AND receiptId = ? AND voidedAt IS NULL ORDER BY createdAt DESC, id DESC LIMIT 51 OFFSET ?'
-    ).bind(userId, receiptId, offset).run();
-    return json({ items: results.slice(0, 50), hasMore: results.length > 50 });
+      'SELECT id, productName, amountCents, profitCents, createdAt FROM receipt_items WHERE userId = ? AND receiptId = ? AND voidedAt IS NULL ORDER BY createdAt DESC, id DESC LIMIT ? OFFSET ?'
+    ).bind(userId, receiptId, limit + 1, offset).run();
+    return json({ items: results.slice(0, limit), hasMore: results.length > limit });
   }
 
   const from = normalizePeriod('day', params.get('from'));

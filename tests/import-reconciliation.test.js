@@ -558,6 +558,110 @@ test('D1 筛选后保留同日期和更新时间记录的原有顺序', async (t
   assert.deepEqual((await response.json()).data.map((item) => item.id), ['cash', 'wechat']);
 });
 
+function readItemPage(db, query) {
+  return getItemsPage({
+    env: { DB: db }, request: request(undefined, db.adminToken, '/api/receipt-items?' + query)
+  });
+}
+
+test('逐笔明细按日期渠道分页，兼容默认 50 笔且同时间按 ID 倒序', async (t) => {
+  const db = await setup(t);
+  insert(db, existing());
+  insert(db, { ...existing(row(undefined, 10, 'cash')), id: 'cash' });
+  insert(db, { ...existing(row('2026-09-21')), id: 'next-day' });
+  insert(db, { ...existing(), id: 'private', userId: 'staff' });
+  const add = db.sqlite.prepare(`
+    INSERT INTO receipt_items (id, userId, receiptId, period, productName, amountCents, profitCents, createdAt, voidedAt)
+    SELECT ?, userId, id, period, '牛奶', 300, 78, ?, ? FROM receipts WHERE id = ?
+  `);
+  const time = '2026-09-20T01:00:00.000Z';
+  add.run('voided', time, time, 'original');
+  add.run('cash-item', time, null, 'cash');
+  add.run('other-day-item', '2026-09-21T01:00:00.000Z', null, 'next-day');
+  add.run('private-item', time, null, 'private');
+  assert.equal((await readItemPage(db, 'receiptId=private&limit=20')).status, 404);
+
+  const expected = [];
+  for (const count of [0, 20, 21, 50, 51]) {
+    while (expected.length < count) {
+      const id = String(expected.length).padStart(2, '0');
+      add.run(id, time, null, 'original');
+      expected.unshift(id);
+    }
+    for (const limit of [20, 50]) {
+      const ids = [];
+      const size = limit === 50 ? '' : '&limit=20';
+      for (let offset = 0; offset <= count; offset += limit) {
+        const response = await readItemPage(db, `receiptId=original&offset=${offset}${size}`);
+        assert.equal(response.status, 200);
+        const { items, hasMore } = (await response.json()).data;
+        assert.equal(items.length, Math.min(limit, count - offset));
+        assert.equal(hasMore, count > offset + limit);
+        ids.push(...items.map(({ id }) => id));
+      }
+      assert.deepEqual(ids, expected);
+    }
+  }
+  add.run('00-newer', '2026-09-20T02:00:00.000Z', null, 'original');
+  const first = (await (await readItemPage(db, 'receiptId=original&limit=1')).json()).data;
+  assert.deepEqual(first, {
+    items: [{ id: '00-newer', productName: '牛奶', amountCents: 300, profitCents: 78, createdAt: '2026-09-20T02:00:00.000Z' }],
+    hasMore: true
+  });
+  const last = (await (await readItemPage(db, 'receiptId=original&limit=50&offset=52')).json()).data;
+  assert.deepEqual(last, { items: [], hasMore: false });
+});
+
+test('逐笔明细拒绝非法分页参数，毛利汇总不受分页参数影响', async (t) => {
+  const db = await setup(t);
+  insert(db, existing());
+  for (const query of [
+    'limit=', 'limit=0', 'limit=-1', 'limit=51', 'limit=1.5', 'limit=20&limit=10', 'limit=2e1',
+    'offset=', 'offset=-1', 'offset=0.5', 'offset=invalid', 'offset=9007199254740992'
+  ]) {
+    const response = await readItemPage(db, 'receiptId=original&' + query);
+    assert.equal(response.status, 400, query);
+    assert.equal((await response.json()).code, 400);
+  }
+  const stats = 'from=2026-09-01&to=2026-09-20&today=2026-09-20';
+  const response = await readItemPage(db, stats + '&limit=0&offset=-1');
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), await (await readItemPage(db, stats)).json());
+});
+
+test('逐笔排序索引可自动升级、重复执行脚本，大列表首屏按索引读取 21 条', async (t) => {
+  const db = await setup(t);
+  insert(db, existing());
+  db.sqlite.exec(`
+    DROP INDEX idx_receipt_items_page;
+    WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n < 10000)
+    INSERT INTO receipt_items (id, userId, receiptId, period, productName, amountCents, createdAt)
+    SELECT printf('%05d', n), 'admin', 'original', '2026-09-20', '', 100, '2026-09-20T01:00:00.000Z' FROM seq
+  `);
+  // 用新绑定模拟旧库升级后第一次初始化，旧版的其他标记和业务数据均保留。
+  await ensureDatabase(Object.create(db));
+  const queries = t.mock.method(db, 'run');
+  const response = await readItemPage(db, 'receiptId=original&limit=20');
+  const { items, hasMore } = (await response.json()).data;
+  assert.equal(items.length, 20);
+  assert.equal(items[0].id, '10000');
+  assert.equal(hasMore, true);
+  const query = queries.mock.calls.find((call) => call.arguments[0].sql.includes('FROM receipt_items'));
+  assert.equal(query.result.results.length, 21);
+  const { sql, params } = query.arguments[0];
+  const assertIndexedPage = () => {
+    const plan = db.sqlite.prepare('EXPLAIN QUERY PLAN ' + sql).all(...params).map((row) => row.detail).join(' ');
+    assert.match(plan, /USING INDEX idx_receipt_items_page/);
+    assert.doesNotMatch(plan, /TEMP B-TREE/);
+  };
+  assertIndexedPage();
+  const migration = readFileSync(new URL('../scripts/add-receipt-items-d1.sql', import.meta.url), 'utf8');
+  db.sqlite.exec('DROP INDEX idx_receipt_items_page');
+  db.sqlite.exec(migration);
+  db.sqlite.exec(migration);
+  assertIndexedPage();
+});
+
 test('逐笔接口支持并发追加、弱网重试、日终核对、毛利覆盖与单笔撤销', async (t) => {
   const db = await setup(t);
   const write = async (payload, token = db.adminToken) => (await writeItemsPage({
