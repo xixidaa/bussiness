@@ -76,6 +76,10 @@ function onFieldBlur(field) {
   if (activeField.value === field) activeField.value = '';
 }
 
+function onInput(field, event) {
+  form[field] = event.detail.value;
+}
+
 function selectChannel(channel) {
   if (busy.value || pending.value) return;
   form.channel = channel;
@@ -190,10 +194,13 @@ defineExpose({ start });
 
         <view id="field-amount" class="quick-amount-card">
           <text class="quick-amount-label">收款金额</text>
-          <wd-input v-model="form.amount" type="digit" :focus="focus" :disabled="busy || !!pending" placeholder="0.00" maxlength="14"
-            :adjust-position="false" @focus="onFieldFocus('amount')" @blur="onFieldBlur('amount')">
-            <template #prefix>¥</template>
-          </wd-input>
+          <view class="quick-amount-row">
+            <text class="quick-amount-yen">¥</text>
+            <input class="quick-amount-input" type="digit" :value="form.amount" :focus="focus"
+              :disabled="busy || !!pending" placeholder="0.00" placeholder-class="quick-placeholder" maxlength="14"
+              :adjust-position="false" @input="onInput('amount', $event)"
+              @focus="onFieldFocus('amount')" @blur="onFieldBlur('amount')" />
+          </view>
         </view>
 
         <text class="quick-label">收款方式</text>
@@ -208,15 +215,20 @@ defineExpose({ start });
         <view class="quick-grid">
           <view id="field-profit" class="quick-field" :class="{ 'is-active': activeField === 'profit' }">
             <text class="quick-label">毛利金额（选填）</text>
-            <wd-input v-model="form.profit" :disabled="busy || !!pending" maxlength="15" placeholder="可填负数"
-              :adjust-position="false" @focus="onFieldFocus('profit')" @blur="onFieldBlur('profit')">
-              <template #prefix>¥</template>
-            </wd-input>
+            <view class="quick-input-wrap">
+              <text class="quick-input-yen">¥</text>
+              <input class="quick-input" type="text" :value="form.profit" :disabled="busy || !!pending" maxlength="15"
+                placeholder="可填负数" placeholder-class="quick-placeholder" :adjust-position="false"
+                @input="onInput('profit', $event)" @focus="onFieldFocus('profit')" @blur="onFieldBlur('profit')" />
+            </view>
           </view>
           <view id="field-product" class="quick-field" :class="{ 'is-active': activeField === 'product' }">
             <text class="quick-label">商品名（选填）</text>
-            <wd-input v-model="form.productName" :disabled="busy || !!pending" maxlength="60" placeholder="输入商品名"
-              :adjust-position="false" @focus="onFieldFocus('product')" @blur="onFieldBlur('product')" />
+            <view class="quick-input-wrap">
+              <input class="quick-input" type="text" :value="form.productName" :disabled="busy || !!pending" maxlength="60"
+                placeholder="输入商品名" placeholder-class="quick-placeholder" :adjust-position="false"
+                @input="onInput('productName', $event)" @focus="onFieldFocus('product')" @blur="onFieldBlur('product')" />
+            </view>
           </view>
         </view>
 
@@ -229,7 +241,8 @@ defineExpose({ start });
             <text class="quick-rate-value">{{ rate }}</text>
           </view>
           <view class="quick-submit-wrap">
-            <wd-button custom-class="quick-submit" block size="large" :loading="busy" :disabled="busy" @click="save">{{ pending ? '重试确认' : '保存收款' }}</wd-button>
+            <wd-button custom-class="quick-submit" custom-style="height: 78rpx; border-radius: 16rpx; font-size: 32rpx; font-weight: 700;"
+              block size="large" :loading="busy" :disabled="busy" @click="save">{{ pending ? '重试确认' : '保存收款' }}</wd-button>
           </view>
         </view>
       </view>
@@ -241,53 +254,35 @@ defineExpose({ start });
 <style scoped>
 .quick-popup-body { display: flex; flex-direction: column; }
 .quick-scroll { width: 100%; }
-.quick-sheet { padding: 24rpx 32rpx 32rpx; }
-.quick-heading { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; min-height: 72rpx; margin-bottom: 14rpx; color: var(--app-text); font-size: 38rpx; font-weight: 700; }
+.quick-sheet { padding: 36rpx 28rpx 20rpx; }
+.quick-heading { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; min-height: 46rpx; margin-bottom: 28rpx; padding-left: 8rpx; color: var(--app-text); font-size: 38rpx; font-weight: 700; }
 .quick-daily-tip { flex: 1; min-width: 0; padding: 4rpx 12rpx; border-radius: 12rpx; background: var(--app-warn-bg); text-align: center; white-space: pre-line; font-size: 22rpx; line-height: 1.3; }
 
-.quick-amount-card { padding: 20rpx 28rpx 16rpx; margin-bottom: 24rpx; border-radius: 24rpx; background: var(--app-tint-bg); }
-.quick-amount-label { display: block; margin-bottom: 4rpx; color: var(--app-text); font-size: 26rpx; font-weight: 700; }
-.quick-amount-card :deep(.wd-input) {
-  --wot-input-padding: 0;
-  --wot-input-bg: transparent;
-  --wot-input-inner-height: 84rpx;
-  --wot-input-inner-font-size: 68rpx;
-  --wot-input-inner-color: var(--app-text);
-  --wot-input-inner-placeholder-color: var(--app-text-muted);
-  align-items: center;
-}
-.quick-amount-card :deep(.wd-input__prefix) { margin-right: 10rpx; color: var(--app-text); font-size: 44rpx; font-weight: 700; line-height: 1; }
-.quick-amount-card :deep(.wd-input__inner) { font-weight: 800; font-variant-numeric: tabular-nums; }
+.quick-amount-card { margin: 0 -4rpx 20rpx; padding: 22rpx 36rpx 14rpx; border-radius: 24rpx; background: var(--app-amount-bg); }
+.quick-amount-label { display: block; color: var(--app-amount-label); font-size: 28rpx; font-weight: 700; line-height: 1.2; }
+.quick-amount-row { display: flex; align-items: center; gap: 24rpx; height: 99rpx; margin-top: 8rpx; }
+.quick-amount-yen { flex-shrink: 0; color: var(--app-amount-text); font-size: 74rpx; font-weight: 700; line-height: 1; }
+.quick-amount-input { flex: 1; min-width: 0; height: 99rpx; padding: 0; border: none; background: transparent; color: var(--app-amount-text); font-size: 90rpx; font-weight: 700; line-height: 99rpx; font-variant-numeric: tabular-nums; box-sizing: border-box; }
 
-.quick-label { display: block; margin-bottom: 10rpx; color: var(--app-text); font-size: 26rpx; font-weight: 700; }
-.quick-channels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14rpx; margin-bottom: 24rpx; }
-.quick-channel { display: flex; align-items: center; justify-content: center; gap: 6rpx; min-height: 76rpx; padding: 0 6rpx; border-radius: 16rpx; background: var(--app-surface-4); color: var(--app-text-2); font-size: 27rpx; font-weight: 600; }
-.quick-channel.active { background: var(--app-tint-bg); color: var(--app-brand-strong); }
-.quick-channel-check { color: var(--app-brand); font-size: 24rpx; font-weight: 700; }
+.quick-label { display: block; margin-bottom: 14rpx; padding-left: 6rpx; color: var(--app-text); font-size: 28rpx; font-weight: 700; line-height: 1.2; }
+.quick-channels { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8rpx; margin-bottom: 30rpx; }
+.quick-channel { display: flex; align-items: center; justify-content: center; gap: 6rpx; min-height: 75rpx; padding: 0 4rpx; border-radius: 16rpx; background: var(--app-field-bg); color: var(--app-text); font-size: 28rpx; font-weight: 600; }
+.quick-channel.active { background: var(--app-amount-bg); color: var(--app-amount-label); }
+.quick-channel-check { color: var(--app-amount-label); font-size: 24rpx; font-weight: 700; }
 
 .quick-grid { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 20rpx; }
 .quick-field { min-width: 0; }
-.quick-field :deep(.wd-input) {
-  --wot-input-padding: 0 20rpx;
-  --wot-input-bg: var(--app-surface-4);
-  --wot-input-inner-height: 76rpx;
-  --wot-input-inner-font-size: 28rpx;
-  --wot-input-inner-color: var(--app-text);
-  --wot-input-inner-placeholder-color: var(--app-text-muted);
-  border: 2rpx solid transparent;
-  border-radius: 16rpx;
-  box-sizing: border-box;
-}
-.quick-field :deep(.wd-input__prefix) { margin-right: 8rpx; color: var(--app-text-2); font-size: 28rpx; font-weight: 600; line-height: 1; }
-.quick-field.is-active :deep(.wd-input) { background: var(--app-card); border-color: var(--app-brand); box-shadow: 0 0 0 4rpx var(--app-brand-bg); }
+.quick-input-wrap { display: flex; align-items: center; height: 82rpx; padding: 0 20rpx; border: 2rpx solid transparent; border-radius: 16rpx; background: var(--app-field-bg); box-sizing: border-box; }
+.quick-field.is-active .quick-input-wrap { background: var(--app-card); border-color: var(--app-brand); box-shadow: 0 0 0 4rpx var(--app-brand-bg); }
+.quick-input-yen { flex-shrink: 0; margin-right: 16rpx; color: var(--app-text); font-size: 28rpx; font-weight: 400; line-height: 1; }
+.quick-input { flex: 1; min-width: 0; height: 76rpx; padding: 0; border: none; background: transparent; color: var(--app-text); font-size: 28rpx; line-height: 76rpx; box-sizing: border-box; }
 
 .quick-error { display: block; margin-top: 16rpx; font-size: 24rpx; line-height: 1.4; }
-.quick-actions { display: flex; align-items: flex-end; gap: 24rpx; margin-top: 24rpx; }
-.quick-rate { display: flex; flex-direction: column; gap: 2rpx; flex-shrink: 0; min-width: 160rpx; }
-.quick-rate-label { color: var(--app-text-2); font-size: 24rpx; font-weight: 600; line-height: 1.3; }
-.quick-rate-value { color: var(--app-text-green); font-size: 40rpx; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
+.quick-actions { display: flex; align-items: flex-end; gap: 64rpx; margin-top: 42rpx; }
+.quick-rate { display: flex; flex-direction: column; flex-shrink: 0; padding-left: 8rpx; }
+.quick-rate-label { color: var(--app-text); font-size: 28rpx; font-weight: 600; line-height: 1.2; }
+.quick-rate-value { margin-top: 8rpx; color: var(--app-text-green); font-size: 36rpx; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .quick-submit-wrap { flex: 1; min-width: 0; }
-.quick-submit-wrap :deep(.quick-submit) { height: 92rpx; border-radius: 18rpx; font-size: 32rpx; font-weight: 700; }
 
 .quick-result {
   position: fixed;

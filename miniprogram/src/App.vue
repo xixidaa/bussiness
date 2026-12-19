@@ -29,6 +29,10 @@ page,
   --app-surface-3: #e3ebe8;
   --app-surface-4: #edf1f4;
   --app-tint-bg: #e6f2ed;
+  --app-amount-bg: #dbf1ed;
+  --app-amount-label: #006a61;
+  --app-amount-text: #03192d;
+  --app-field-bg: #f2f5f8;
   --app-tint-border: #d4e7e0;
   --app-insight-bg: #eaf3ef;
   --app-chip-bg: #d0ebe2;
@@ -190,6 +194,10 @@ page,
     --app-surface-3: #263840;
     --app-surface-4: #24323a;
     --app-tint-bg: #16332f;
+    --app-amount-bg: #16332f;
+    --app-amount-label: #5bcbb9;
+    --app-amount-text: #e7eff2;
+    --app-field-bg: #24323a;
     --app-tint-border: #2a4a44;
     --app-insight-bg: #19302d;
     --app-chip-bg: #1f4740;
@@ -359,6 +367,7 @@ page {
 .title { font-size: 36rpx; font-weight: 700; }
 .muted { color: var(--app-text-muted); }
 .receipt-hint { color: var(--receipt-hint-color); }
+.quick-placeholder { color: var(--app-text-muted); font-weight: 400; }
 .receipt-hint-light { color: var(--receipt-hint-light-color); }
 .receipt-hint-box {
   display: block;
