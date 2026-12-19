@@ -23,13 +23,14 @@ function readViewport() {
  * 底部弹窗键盘避让：把弹窗内容整体限制在键盘上方，并保持接近全屏的可用高度。
  * 返回的 scrollStyle 绑定到弹窗内 scroll-view 上。
  */
-export function useKeyboardSheet() {
+export function useKeyboardSheet(options = {}) {
+  const maxHeight = Number.isFinite(options.maxHeight) ? options.maxHeight : Infinity;
   const viewport = ref(readViewport());
   const keyboardHeight = ref(0);
   const cover = computed(() => Math.max(0, keyboardHeight.value - viewport.value.bottomOffset));
   const sheetHeight = computed(() => {
     const available = viewport.value.windowHeight - cover.value - 12;
-    return Math.max(260, available);
+    return Math.max(260, Math.min(available, maxHeight));
   });
   const scrollStyle = computed(() => `height:${sheetHeight.value}px;margin-bottom:${cover.value}px;`);
 
