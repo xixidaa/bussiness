@@ -109,7 +109,7 @@ async function submit(action) {
     populate(result.data.profitCents);
     toast.success(payload.action === 'clear' ? '已清除全店毛利' : '已保存毛利');
   } catch {
-    if (active()) error.value = '提交结果待确认，请重试';
+    if (active()) error.value = pending.value ? '' : '提交失败，请重试';
   } finally {
     saving.value = false;
     emit('busy', false);
@@ -140,7 +140,7 @@ async function submit(action) {
         <view class="daily-line daily-rate"><text>毛利率</text><text>{{ rate }}</text></view>
       </template>
       <view v-if="error" class="notice error" role="alert">{{ error }}</view>
-      <view v-else-if="pending && !saving" class="notice muted">上次提交结果待确认，请重试。</view>
+      <view v-if="pending && !saving && record" class="notice receipt-hint">上次提交结果待确认，请重试。</view>
     </view>
     <view v-if="record" class="profit-actions" :class="{ paired: record.updatedAt && !pending }">
       <wd-button v-if="record.updatedAt && !pending" type="info" variant="plain" :round="false" :disabled="saving" block @click="submit('clear')">清除</wd-button>

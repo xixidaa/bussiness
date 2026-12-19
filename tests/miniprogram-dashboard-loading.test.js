@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { computed, reactive, ref, shallowRef } from '../miniprogram/node_modules/vue/index.mjs';
-import { createTrendBatcher, estimateMonthTotal, loadDailyOverview, loadDailyProfit as loadTwoDayProfit, loadDashboard } from '../miniprogram/src/services/dashboard.js';
+import { createTrendBatcher, dailyAmountChange, estimateMonthTotal, loadDailyOverview, loadDailyProfit as loadTwoDayProfit, loadDashboard } from '../miniprogram/src/services/dashboard.js';
 import { dueReports, loadReport } from '../miniprogram/src/services/reports.js';
 
 const page = await readFile(new URL('../miniprogram/src/pages/dashboard/index.vue', import.meta.url), 'utf8');
@@ -245,4 +245,18 @@ test('毛利未就绪时 onShow 不跳过加载，旧响应失效且写入后一
   assert.equal(page.dashboard.value.generation, 3);
   assert.equal(page.dailyRows.value[0].profitStatus, 'ready');
   assert.equal(page.dailyRows.value[0].profitCents, null);
+});
+
+test('今日卡片仅按收款总额对比昨日全天，涨跌保留一位小数，无基数时隐藏', () => {
+  const day = (amount) => ({ summary: { total: { amount, people: 3 } } });
+  const change = (current, previous) => dailyAmountChange([day(current), day(previous)]);
+  assert.deepEqual(change(421.5, 694.5), { direction: 'down', text: '↓ 39.3%', description: '下降39.3%' });
+  assert.deepEqual(change(120.01, 100), { direction: 'up', text: '↑ 20.0%', description: '增长20.0%' });
+  assert.equal(change(0, 100).text, '↓ 100.0%');
+  assert.equal(change(0.1 + 0.2, 0.3).text, '持平');
+  assert.equal(change(10, 0), null);
+  assert.equal(change(0, 0), null);
+  assert.equal(dailyAmountChange([day(1), { error: '断线' }]), null);
+  assert.equal(dailyAmountChange([{ summary: null }, day(1)]), null);
+  assert.equal(dailyAmountChange(null), null);
 });

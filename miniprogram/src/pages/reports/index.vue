@@ -190,7 +190,7 @@ onPullDownRefresh(async () => {
 
 <template>
   <view class="screen reports">
-    <view v-if="networkMessage" class="notice muted" role="status">{{ networkMessage }}</view>
+    <view v-if="networkMessage" class="receipt-hint receipt-hint-box" role="status">{{ networkMessage }}</view>
     <view class="panel">
       <wd-segmented custom-class="receipt-segmented" :options="reportTypes" :value="type" @change="changeType($event.value)">
         <template #label="{ option }">{{ option.payload }}</template>
@@ -217,7 +217,7 @@ onPullDownRefresh(async () => {
           <text v-if="selected.end === latest.end" class="badge">{{ type === 'week' ? '上周' : type === 'month' ? '上月' : '上年' }}</text>
         </view>
         <text class="baseline">对比 {{ report.previous.label }}</text>
-        <view v-if="partial || report.previousUnsplit" class="warning">
+        <view v-if="partial || report.previousUnsplit" class="warning receipt-hint-light">
           <text v-if="partial">所选周的{{ report.unsplit }}有整月汇总，周报仅计日明细。</text>
           <text v-if="report.previousUnsplit">上期{{ report.previousUnsplit }}有整月汇总，无法准确比较。</text>
         </view>
@@ -228,7 +228,7 @@ onPullDownRefresh(async () => {
             <text class="badge" :class="{ up: report.change.amount > 0, down: report.change.amount < 0, neutral: report.change.amount === 0 }">较上期 {{ changeText(report.change.amount) }}</text>
             <text v-if="report.change.amount !== 0">{{ report.change.amount > 0 ? '多收' : '少收' }} {{ formatMoney(Math.abs(report.current.amount - report.previous.amount)) }}</text>
           </view>
-          <text v-else-if="!partial && !report.previousUnsplit" class="baseline">{{ report.previous.hasData ? '上期金额为零' : '上期暂无记录' }}</text>
+          <text v-else-if="!partial && !report.previousUnsplit" class="baseline receipt-hint-light">{{ report.previous.hasData ? '上期金额为零' : '上期暂无记录' }}</text>
           <view class="metrics">
             <view>
               <text>收款笔数</text>
@@ -239,7 +239,7 @@ onPullDownRefresh(async () => {
               <text>客单价</text>
               <text class="number">{{ average(report.current.average) }}</text>
               <text v-if="report.change.average !== null" class="badge" :class="{ up: report.change.average > 0, down: report.change.average < 0, neutral: report.change.average === 0 }">较上期 {{ changeText(report.change.average) }}</text>
-              <text v-else-if="report.current.average === null">笔数为零，无法计算</text>
+              <text v-else-if="report.current.average === null" class="receipt-hint-light">笔数为零，无法计算</text>
             </view>
           </view>
         </template>
@@ -267,7 +267,7 @@ onPullDownRefresh(async () => {
                 <view class="line muted">
                   <text>{{ shareText(row.share) }}</text>
                   <text v-if="row.change !== null" :class="{ positive: row.change > 0, negative: row.change < 0 }">较上期 {{ changeText(row.change) }}</text>
-                  <text v-else-if="report.change.amount !== null && !row.before">上期无收款</text>
+                  <text v-else-if="report.change.amount !== null && !row.before" class="receipt-hint">上期无收款</text>
                 </view>
               </view>
             </view>
@@ -280,7 +280,7 @@ onPullDownRefresh(async () => {
             <text v-if="report.trend" class="muted">有记录 {{ report.trend.recorded }} {{ unit }}</text>
           </view>
           <view v-if="report.dayError" class="notice error">日明细加载失败，请下拉刷新</view>
-          <view v-else-if="type === 'month' && report.unsplit" class="notice muted">{{ report.unsplit }}仅有月汇总，已计入总额，无法拆分到每日。</view>
+          <view v-else-if="type === 'month' && report.unsplit" class="notice receipt-hint">{{ report.unsplit }}仅有月汇总，已计入总额，无法拆分到每日。</view>
           <template v-if="report.trend">
             <receipt-chart :labels="report.trend.labels" :series="report.trend.series" bars
               :selected-index="selectedIndex" @select="selectedIndex = $event" />
@@ -322,6 +322,7 @@ onPullDownRefresh(async () => {
   color: #fff;
 }
 .summary-period { font-size: 29rpx; font-weight: 600; }
+.baseline.receipt-hint-light { color: var(--receipt-hint-light-color); }
 .baseline, .metric-title, .metrics, .prior { color: #d7eee9; }
 .baseline { display: block; margin-top: 4rpx; }
 .metric-title, .empty { margin-top: 28rpx; }
@@ -335,7 +336,7 @@ onPullDownRefresh(async () => {
 .metrics { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16rpx; }
 .number { display: block; margin: 4rpx 0 8rpx; font-size: 35rpx; font-weight: 700; color: #fff; }
 .prior { font-size: 23rpx; }
-.warning { color: #ffdfae; margin-top: 14rpx; }
+.warning { margin-top: 14rpx; }
 .mix { display: flex; gap: 24rpx; align-items: center; margin-top: 14rpx; }
 .donut { flex: 0 0 202rpx; }
 .breakdown { min-width: 0; flex: 1; }

@@ -13,6 +13,12 @@ const props = defineProps({
 });
 const emit = defineEmits(['update:year']);
 
+function comparisonClass(percent) {
+  if (percent == null) return 'receipt-hint';
+  if (percent === 0) return 'muted';
+  return percent > 0 ? 'yoy-up' : 'yoy-down';
+}
+
 function formatYoY({ yoy, status, previousStatus }) {
   if (yoy === null) {
     return status !== 'incomplete' && previousStatus === 'incomplete'
@@ -34,7 +40,7 @@ function formatYoY({ yoy, status, previousStatus }) {
       </view>
     </view>
     <view class="mix-note muted">{{ data.range }}{{ annual ? ' · 对比上一年同渠道收款' : '' }}</view>
-    <view v-if="data.hasFallback" class="mix-note fallback-note">上年同期缺少日明细的渠道，改与上年全年比较。</view>
+    <view v-if="data.hasFallback" class="mix-note receipt-hint">上年同期缺少日明细的渠道，改与上年全年比较。</view>
     <view v-if="data.total > 0 || annual" class="mix-layout" :class="{ 'mix-layout--annual': annual }">
       <view v-if="data.total > 0" class="mix-chart"><receipt-chart mode="share" :slices="data.rows" /></view>
       <view class="mix-rows">
@@ -44,16 +50,17 @@ function formatYoY({ yoy, status, previousStatus }) {
           </view>
           <view class="mix-value">
             <view class="mix-numbers">
-              <text>{{ row.status === 'incomplete' ? '本期缺少日明细' : row.status === 'missing' ? '未录入' : formatMoney(row.value) }}</text>
+              <text :class="{ 'receipt-hint': row.status === 'incomplete' }">{{ row.status === 'incomplete' ? '本期缺少日明细' : row.status === 'missing' ? '未录入' : formatMoney(row.value) }}</text>
               <text v-if="data.total > 0 && row.value > 0" class="muted">{{ shareText(row.value / data.total * 100) }}</text>
             </view>
             <text v-if="annual && row.hasData && row.previousValue !== null" class="yoy muted">
               {{ row.previousLabel }} · {{ formatMoney(row.previousValue) }}
             </text>
-            <text v-if="annual && row.hasData" class="yoy muted" :class="{ 'yoy-up': row.yoy > 0, 'yoy-down': row.yoy < 0 }">
+            <text v-if="annual && row.hasData" class="yoy" :class="comparisonClass(row.yoy)">
               {{ formatYoY(row) }}
             </text>
-            <text v-if="!annual && (row.previousValue > 0 || (props.monthComparison && row.value > 0))" class="yoy muted" :class="{ 'yoy-up': row.changePercent > 0, 'yoy-down': row.changePercent < 0 }">{{ row.change }}</text>
+            <text v-if="!annual && (row.previousValue > 0 || (props.monthComparison && row.value > 0))" class="yoy"
+              :class="row.previousStatus === 'error' ? 'error' : comparisonClass(row.changePercent)">{{ row.change }}</text>
           </view>
         </view>
       </view>
@@ -74,7 +81,6 @@ function formatYoY({ yoy, status, previousStatus }) {
 .mix-row { display: flex; justify-content: space-between; align-items: center; gap: 10rpx; padding: 9rpx 0; }
 .mix-value { min-width: 0; font-size: 23rpx; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
 .mix-note { margin-top: 12rpx; font-size: 23rpx; line-height: 1.5; }
-.fallback-note { color: #8a5a10; }
 .mix-numbers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2rpx 10rpx; }
 .mix-numbers .muted { min-width: 61rpx; }
 .mix-layout--annual { flex-wrap: wrap; }

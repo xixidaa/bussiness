@@ -1,19 +1,22 @@
 <script setup>
-import { onMounted, ref, shallowRef, watch } from 'vue';
+import { onUnmounted, ref, shallowRef, watch } from 'vue';
 import { createReceiptRequestId } from '../../../shared/receipt-api.js';
 import ReceiptItemEditor from './ReceiptItemEditor.vue';
 import { receiptItemsApi, sessionUser } from '../services/merchant.js';
 import { channelLabel, formatMoney } from '../services/period.js';
-import { profitRate } from '../services/receipt-profit.js';
+import ReceiptItemSummary from './ReceiptItemSummary.vue';
+import { useReceiptItemPages } from '../services/use-receipt-item-pages.js';
 
-const props = defineProps({ row: { type: Object, required: true } });
+const props = defineProps({
+  row: { type: Object, required: true },
+  refreshVersion: { type: Number, default: 0 }
+});
 const emit = defineEmits(['changed', 'close']);
-const items = ref([]);
-const loading = ref(false);
+const { items, loading, hasMore, pageError, reset, reload, loadMore, retry } = useReceiptItemPages(
+  receiptItemsApi.read, () => props.row.id, () => sessionUser.value?.id
+);
 const busy = ref(false);
-const hasMore = ref(false);
 const error = ref('');
-const ready = ref(false);
 const checking = ref(false);
 const amount = ref('');
 const people = ref('');
@@ -22,24 +25,16 @@ const pending = shallowRef(null);
 const editing = shallowRef(null);
 const openedItemId = ref(null);
 
-async function load(offset = 0) {
-  const owner = sessionUser.value?.id;
-  if (!owner || loading.value) return;
+function nextPage() {
+  if (busy.value || checking.value || editing.value || loading.value || !hasMore.value || pageError.value) return;
   openedItemId.value = null;
-  loading.value = true;
-  error.value = '';
-  try {
-    const result = await receiptItemsApi.read({ receiptId: props.row.id, offset });
-    if (sessionUser.value?.id !== owner) return;
-    if (result.error) error.value = result.error;
-    else {
-      items.value = offset ? [...items.value, ...result.data.items] : result.data.items;
-      ready.value = true;
-      hasMore.value = result.data.hasMore;
-    }
-  } finally {
-    loading.value = false;
-  }
+  return loadMore();
+}
+
+function refreshAfterWrite() {
+  openedItemId.value = null;
+  emit('changed');
+  return reload();
 }
 
 function changeItemSwipe(id, state) {
@@ -81,13 +76,13 @@ async function reconcile() {
       if (result.status >= 400 && result.status < 500) pending.value = null;
       if (result.status === 409) {
         checking.value = false;
-        emit('changed');
+        refreshAfterWrite();
       }
       return;
     }
     pending.value = null;
     checking.value = false;
-    emit('changed');
+    refreshAfterWrite();
     uni.showToast({ title: '已核对', icon: 'success' });
   } finally {
     busy.value = false;
@@ -110,9 +105,8 @@ async function undo(item) {
       error.value = result.error;
       return;
     }
-    items.value = items.value.filter((entry) => entry.id !== item.id);
-    emit('changed');
-    await load();
+    error.value = '';
+    refreshAfterWrite();
     uni.showToast({ title: '已撤销', icon: 'none' });
   } finally {
     busy.value = false;
@@ -128,30 +122,28 @@ function startEdit(item) {
 
 function closeEditor({ resync } = {}) {
   editing.value = null;
-  if (resync) {
-    emit('changed');
-    load();
-  }
+  if (resync) refreshAfterWrite();
 }
 
 function editFailed(message) {
   editing.value = null;
-  emit('changed');
-  load();
+  refreshAfterWrite();
   uni.showToast({ title: message || '保存失败，请重试', icon: 'none' });
 }
 
-async function editSaved(data) {
+function editSaved(data) {
   const moved = data.channel !== props.row.channel;
   editing.value = null;
   error.value = '';
-  emit('changed');
-  await load();
+  refreshAfterWrite();
   uni.showToast({ title: moved ? `已移至${channelLabel[data.channel]}` : '已保存', icon: moved ? 'none' : 'success' });
 }
 
-watch(() => props.row.updatedAt, () => { if (!checking.value) load(); });
-onMounted(() => load());
+watch([() => props.row.id, () => sessionUser.value?.id, () => props.refreshVersion], () => {
+  openedItemId.value = null;
+  reload();
+}, { immediate: true });
+onUnmounted(reset);
 </script>
 
 <template>
@@ -164,21 +156,14 @@ onMounted(() => load());
       <wd-button size="small" variant="text" :disabled="busy" @click="emit('close')">关闭</wd-button>
     </view>
     <view class="items-toolbar">
-      <text class="items-hint muted">左滑每笔可编辑或撤销</text>
+      <text class="items-hint receipt-hint">左滑每笔可编辑或撤销</text>
       <wd-button size="small" variant="soft" :disabled="busy" @click="startCheck">核对渠道总额</wd-button>
     </view>
-    <scroll-view scroll-y class="items-scroll">
+    <scroll-view scroll-y class="items-scroll" @scrolltolower="nextPage">
       <view v-for="item in items" :key="item.id" class="item-swipe">
         <wd-swipe-action :disabled="busy" :model-value="openedItemId === item.id ? 'right' : 'close'"
           @update:model-value="changeItemSwipe(item.id, $event)">
-          <view class="item-line">
-            <view class="item-name">
-              <text class="item-amount">{{ formatMoney(item.amountCents / 100) }}</text>
-              <text v-if="item.productName" class="item-product">{{ item.productName }}</text>
-              <text class="muted item-meta">{{ new Date(item.createdAt).toTimeString().slice(0, 5) }} · {{ item.profitCents === null ? '毛利未填' : '毛利 ' + formatMoney(item.profitCents / 100) + ' · 毛利率 ' + profitRate(item.profitCents, item.amountCents) }}</text>
-            </view>
-            <wd-icon name="arrow-left" size="26rpx" color="#9aa9a6" />
-          </view>
+          <receipt-item-summary :item="item" />
           <template #right>
             <view class="item-actions">
               <view class="item-action edit" role="button" hover-class="pressed" @tap.stop="startEdit(item)">编辑</view>
@@ -187,12 +172,15 @@ onMounted(() => load());
           </template>
         </wd-swipe-action>
       </view>
-      <view v-if="ready && !items.length && !loading" class="items-empty muted">暂无逐笔明细</view>
-      <text v-if="loading && !items.length" class="muted">正在加载…</text>
-      <wd-button v-if="hasMore" size="small" variant="text" :loading="loading" :disabled="busy" @click="load(items.length)">加载更多</wd-button>
-      <view v-if="error && !checking" class="items-error">
-        <text class="error">{{ error }}</text>
-        <wd-button v-if="!ready" size="small" variant="text" @click="load(0)">重试</wd-button>
+      <view v-if="error && !checking" class="items-error error">{{ error }}</view>
+      <view class="items-footer">
+        <text v-if="loading" class="muted">正在加载…</text>
+        <view v-else-if="pageError" class="items-error">
+          <text class="error">{{ pageError }}</text>
+          <wd-button size="small" variant="text" :disabled="busy" @click="retry">重试</wd-button>
+        </view>
+        <wd-button v-else-if="hasMore" size="small" variant="text" :disabled="busy" @click="nextPage">加载更多</wd-button>
+        <text v-else class="muted">{{ items.length ? '已全部加载' : '暂无逐笔明细' }}</text>
       </view>
     </scroll-view>
     <wd-popup :model-value="checking" position="bottom" root-portal round safe-area-inset-bottom :z-index="960" :close-on-click-modal="false">
@@ -201,7 +189,8 @@ onMounted(() => load());
           <text>核对渠道总额</text>
           <wd-button size="small" variant="text" :disabled="busy" @click="checking = false">关闭</wd-button>
         </view>
-        <text class="muted">{{ row.period }} · {{ channelLabel[row.channel] }} · 包含当天已记明细</text>
+        <text class="muted">{{ row.period }} · {{ channelLabel[row.channel] }}</text>
+        <text class="receipt-hint">包含当天已记明细</text>
         <text class="item-label">该渠道全天金额</text>
         <wd-input type="digit" v-model="amount" :disabled="busy || !!pending" />
         <text class="item-label">该渠道全天笔数</text>
@@ -222,20 +211,15 @@ onMounted(() => load());
 .items-heading { font-size: 34rpx; font-weight: 700; }
 .items-meta { font-size: 23rpx; }
 .items-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; margin: 14rpx 0 8rpx; }
-.items-hint { font-size: 22rpx; }
+.items-hint { min-width: 0; font-size: 24rpx; font-weight: 600; padding: 8rpx 12rpx; background: #fff4d6; border-radius: 10rpx; }
 .items-scroll { height: 56vh; max-height: 540px; }
 .item-swipe { border-bottom: 1rpx solid #edf2f1; }
-.item-line { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 16rpx 0; }
-.item-name { display: grid; gap: 4rpx; min-width: 0; overflow-wrap: anywhere; }
-.item-amount { font-size: 30rpx; font-weight: 700; }
-.item-product { font-size: 24rpx; color: #33475a; }
-.item-meta { font-size: 22rpx; }
 .item-actions { display: flex; align-items: stretch; height: 100%; }
 .item-action { display: flex; align-items: center; justify-content: center; width: 112rpx; color: #fff; font-size: 24rpx; font-weight: 600; }
 .item-action.edit { background: #0f766e; }
 .item-action.delete { background: #c63943; }
 .item-action.pressed { opacity: .8; }
-.items-empty { display: block; padding: 40rpx 0; text-align: center; }
+.items-footer { padding: 20rpx 0; font-size: 24rpx; text-align: center; }
 .items-error { padding: 12rpx 0; }
 .reconcile-sheet { padding: 28rpx 34rpx; display: grid; gap: 16rpx; }
 .items-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; font-weight: 700; }

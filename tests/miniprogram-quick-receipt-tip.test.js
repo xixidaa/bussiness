@@ -1,75 +1,142 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { readFile } from 'node:fs/promises';
 import { nextTick, reactive, ref, shallowRef, watch } from '../miniprogram/node_modules/vue/index.mjs';
+import { channelLabel, formatMoney } from '../miniprogram/src/services/period.js';
 
-const page = await import('node:fs/promises').then(({ readFile }) =>
-  readFile(new URL('../miniprogram/src/components/QuickReceipt.vue', import.meta.url), 'utf8'));
+const page = await readFile(new URL('../miniprogram/src/components/QuickReceipt.vue', import.meta.url), 'utf8');
 const script = page.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .+;\s*$/gm, '');
 
-function createQuickReceipt() {
-  const state = { today: '2026-12-16', toasts: [] };
+function createQuickReceipt(t, write = async ({ channel, amount }) => ({
+  data: { channel, amountCents: Math.round(Number(amount) * 100) }
+})) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const state = { today: '2026-12-16', events: [] };
   const saved = new Map();
   const sessionUser = shallowRef({ id: 'admin' });
+  const props = reactive({ pageActive: true });
   const dependencies = {
-    reactive, ref, shallowRef, watch,
-    defineEmits: () => () => {},
+    reactive, ref, shallowRef, watch, channelLabel, formatMoney,
+    onUnmounted: (callback) => { state.unmount = callback; },
+    defineProps: () => props,
+    defineEmits: () => (event) => state.events.push(event),
     createReceiptRequestId: () => 'request-id',
-    receiptItemsApi: {},
+    receiptItemsApi: { write },
     sessionUser,
     storage: {
       getItem: (key) => saved.get(key) ?? null,
       setItem: (key, value) => { saved.set(key, value); return true; },
       removeItem: (key) => { saved.delete(key); }
     },
-    channelLabel: { cash: '现金' },
-    formatMoney: (value) => `¥${Number(value).toFixed(2)}`,
     todayPeriod: () => state.today
   };
   const execute = new Function(...Object.keys(dependencies), `${script}
-    return { start, open, form };`);
-  return {
-    ...execute(...Object.values(dependencies)),
-    state, saved, sessionUser,
-    uni: { showToast: (payload) => state.toasts.push(payload) }
-  };
+    return { start, close, open, form, save, tip, error };`);
+  return { ...execute(...Object.values(dependencies)), state, saved, sessionUser, props };
 }
 
-async function startWith(instance) {
-  globalThis.uni = instance.uni;
-  instance.start();
-  await nextTick();
-}
+test('支付方式每天仅在首次打开记一笔时提醒，3 秒自动消失', (t) => {
+  const receipt = createQuickReceipt(t);
+  receipt.start();
+  assert.equal(receipt.open.value, true);
+  assert.match(receipt.tip.value, /请注意修改支付方式/);
+  assert.equal(receipt.saved.get('quick-receipt-tip-date:admin'), '2026-12-16');
+  t.mock.timers.tick(2999);
+  assert.match(receipt.tip.value, /请注意修改支付方式/);
+  t.mock.timers.tick(1);
+  assert.equal(receipt.tip.value, '');
 
-test('点击记一笔每天只提示一次支付方式，3 秒自动消失', async () => {
-  const instance = createQuickReceipt();
-  await startWith(instance);
-  assert.equal(instance.open.value, true);
-  assert.deepEqual(instance.state.toasts, [{
-    title: '提示：请注意修改支付方式，每天只提醒一次',
-    icon: 'none',
-    duration: 3000
-  }]);
-  assert.equal(instance.saved.get('quick-receipt-tip-date:admin'), '2026-12-16');
-
-  instance.open.value = false;
-  await startWith(instance);
-  assert.equal(instance.state.toasts.length, 1);
-
-  instance.open.value = false;
-  instance.state.today = '2026-12-17';
-  await startWith(instance);
-  assert.equal(instance.state.toasts.length, 2);
-  assert.equal(instance.saved.get('quick-receipt-tip-date:admin'), '2026-12-17');
+  receipt.close();
+  receipt.start();
+  assert.equal(receipt.tip.value, '');
+  receipt.close();
+  receipt.state.today = '2026-12-17';
+  receipt.start();
+  assert.match(receipt.tip.value, /请注意修改支付方式/);
+  assert.equal(receipt.saved.get('quick-receipt-tip-date:admin'), '2026-12-17');
+  receipt.close();
+  assert.equal(receipt.tip.value, '');
 });
 
-test('不同账号分别记录每天的提示状态', async () => {
-  const instance = createQuickReceipt();
-  await startWith(instance);
-  assert.equal(instance.state.toasts.length, 1);
+test('连续记账替换提示并重置 3 秒计时，成功提示不含撤销入口', async (t) => {
+  const receipt = createQuickReceipt(t);
+  receipt.start();
+  Object.assign(receipt.form, { channel: 'wechat', amount: '4.5' });
+  await receipt.save();
+  assert.equal(receipt.open.value, false);
+  assert.equal(receipt.tip.value, '✓ 已记微信 ¥4.50');
 
-  instance.sessionUser.value = { id: 'staff' };
+  t.mock.timers.tick(2000);
+  receipt.start();
+  assert.equal(receipt.tip.value, '');
+  receipt.form.amount = '1200';
+  await receipt.save();
+  assert.equal(receipt.tip.value, '✓ 已记现金 ¥1,200.00');
+  t.mock.timers.tick(2999);
+  assert.equal(receipt.tip.value, '✓ 已记现金 ¥1,200.00');
+  t.mock.timers.tick(1);
+  assert.equal(receipt.tip.value, '');
+  assert.equal(receipt.state.events.filter((event) => event === 'changed').length, 2);
+  assert.doesNotMatch(page, /撤销|receiptItemsApi\.undo/);
+});
+
+test('账号切换清空成功提示，并独立记录每天的支付方式提醒', async (t) => {
+  const receipt = createQuickReceipt(t);
+  receipt.start();
+  receipt.form.amount = '10';
+  await receipt.save();
+  receipt.sessionUser.value = { id: 'staff' };
   await nextTick();
-  await startWith(instance);
-  assert.equal(instance.state.toasts.length, 2);
-  assert.equal(instance.saved.get('quick-receipt-tip-date:staff'), '2026-12-16');
+  assert.equal(receipt.tip.value, '');
+  receipt.start();
+  assert.match(receipt.tip.value, /请注意修改支付方式/);
+  assert.equal(receipt.saved.get('quick-receipt-tip-date:staff'), '2026-12-16');
+});
+
+test('切页和卸载清理提示，延迟到达的成功响应只刷新数据', async (t) => {
+  let finish;
+  const receipt = createQuickReceipt(t, () => new Promise(resolve => { finish = resolve; }));
+  receipt.start();
+  receipt.form.amount = '10';
+  const saving = receipt.save();
+  receipt.props.pageActive = false;
+  await nextTick();
+  assert.equal(receipt.tip.value, '');
+  receipt.props.pageActive = true;
+  await nextTick();
+  finish({ data: { amountCents: 1000, channel: 'cash' } });
+  await saving;
+  assert.equal(receipt.tip.value, '');
+  assert.ok(receipt.state.events.includes('changed'));
+
+  receipt.start();
+  receipt.form.amount = '20';
+  const second = receipt.save();
+  finish({ data: { amountCents: 2000, channel: 'cash' } });
+  await second;
+  assert.equal(receipt.tip.value, '✓ 已记现金 ¥20.00');
+  receipt.state.unmount();
+  assert.equal(receipt.tip.value, '');
+});
+
+test('保存失败不显示成功提示，待确认重试沿用原提交', async (t) => {
+  const writes = [];
+  const receipt = createQuickReceipt(t, async (payload) => {
+    writes.push(payload);
+    return writes.length === 1
+      ? { error: '网络请求失败', status: 0 }
+      : { data: { amountCents: 1000, channel: 'cash' } };
+  });
+  receipt.start();
+  receipt.form.amount = '10';
+  await receipt.save();
+  assert.equal(receipt.open.value, true);
+  assert.equal(receipt.error.value, '网络请求失败');
+  assert.doesNotMatch(receipt.tip.value, /已记/);
+  receipt.close();
+  receipt.start();
+  await receipt.save();
+  assert.deepEqual(writes[1], writes[0]);
+  assert.equal(receipt.tip.value, '✓ 已记现金 ¥10.00');
+  assert.equal(receipt.saved.has('quick-receipt-pending:admin'), false);
 });

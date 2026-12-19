@@ -1,12 +1,15 @@
 <script setup>
+import { computed } from 'vue';
+import { dailyAmountChange } from '../services/dashboard.js';
 import { formatMoney } from '../services/period.js';
 
-defineProps({
+const props = defineProps({
   rows: { type: Array, default: null },
   error: { type: String, default: '' },
   opening: { type: Boolean, default: false }
 });
 const emit = defineEmits(['open']);
+const change = computed(() => dailyAmountChange(props.rows));
 
 function profitText(day) {
   if (day.profitStatus === 'loading') return '…';
@@ -29,7 +32,11 @@ function profitText(day) {
         </view>
         <template v-if="day.summary">
           <text class="daily-amount">{{ formatMoney(day.summary.total.amount) }}</text>
-          <text class="daily-people muted">{{ day.summary.total.people }} 笔</text>
+          <view class="daily-people muted">
+            <text>{{ day.summary.total.people }} 笔</text>
+            <text v-if="day.isToday && change" class="daily-change" :class="change.direction"
+              :aria-label="'较昨日全天' + change.description">{{ change.text }}</text>
+          </view>
           <view v-if="day.summary.total.amount > 0" class="daily-share">
             <view v-for="item in day.channels" :key="item.value" :style="{
               backgroundColor: item.color, flexGrow: day.summary[item.value].amount
@@ -43,7 +50,7 @@ function profitText(day) {
             <text>{{ formatMoney(day.summary[item.value].amount) }}</text>
           </view>
         </template>
-        <text v-else class="daily-empty muted">{{ day.error ? '加载失败，下拉重试' : '暂无日明细' }}</text>
+        <text v-else class="daily-empty" :class="day.error ? 'error' : 'muted'">{{ day.error ? '加载失败，下拉重试' : '暂无日明细' }}</text>
         <view class="daily-profit">
           <text class="muted">总毛利</text>
           <text class="daily-profit-value">{{ profitText(day) }}</text>
@@ -66,6 +73,10 @@ function profitText(day) {
 .daily-name { color: #0f625a; font-size: 28rpx; font-weight: 700; }
 .daily-amount { display: block; margin-top: 9rpx; color: #142334; font-size: 34rpx; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .daily-people, .daily-empty { display: block; margin-top: 6rpx; font-size: 24rpx; }
+.daily-people { display: flex; align-items: baseline; justify-content: space-between; gap: 4rpx 8rpx; flex-wrap: wrap; }
+.daily-change { max-width: 100%; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.daily-change.up { color: #b42336; }
+.daily-change.down { color: #15803d; }
 .daily-share { display: flex; height: 8rpx; margin: 12rpx 0 8rpx; overflow: hidden; border-radius: 10rpx; > view { flex-basis: 0; } }
 .daily-channel { align-items: center; flex-wrap: wrap; padding: 3rpx 0; font-variant-numeric: tabular-nums; }
 .daily-profit {

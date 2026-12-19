@@ -53,6 +53,7 @@ const loading = ref(false);
 const leaving = ref(false);
 const openingToday = ref(false);
 const quickOpen = ref(false);
+const pageActive = ref(true);
 const profitRefresh = ref(0);
 const profitSelection = computed(buildSelection);
 const error = ref('');
@@ -162,7 +163,7 @@ const mixData = computed(() => {
           ? '仅有月汇总，无法按日对比'
           : previousStatus === 'error' ? '上月数据加载失败'
           : percent === null ? '上月同期无可比收款' : `较上月同期 ${changeText(percent)}`;
-        return { ...row, color, previousValue: value, change, changePercent: comparison.status === 'present' && previousStatus === 'present' ? percent : null };
+        return { ...row, color, previousValue: value, previousStatus, change, changePercent: comparison.status === 'present' && previousStatus === 'present' ? percent : null };
       })
   };
 });
@@ -519,6 +520,7 @@ async function logout() {
 }
 
 onShow(() => {
+  pageActive.value = true;
   const cached = cachedDashboard(buildSelection());
   dashboard.value = cached;
   const profits = dailyProfits.value;
@@ -533,7 +535,11 @@ onShow(() => {
   }
   load({ refreshDaily: true });
 });
-onHide(() => { dailySequence++; closeProjection(); });
+onHide(() => {
+  pageActive.value = false;
+  dailySequence++;
+  closeProjection();
+});
 onPullDownRefresh(async () => {
   try { await load({ refreshDaily: true }); }
   finally { uni.stopPullDownRefresh(); }
@@ -548,11 +554,11 @@ onPullDownRefresh(async () => {
           <view class="projection-tip-icon">i</view>
           <text class="projection-tip-title">本月收益预估</text>
         </view>
-        <text class="projection-tip-body">{{ projectionTip }}</text>
+        <text class="projection-tip-body receipt-hint">{{ projectionTip }}</text>
         <view class="projection-tip-arrow" :style="projectionArrow" />
       </view>
     </view>
-    <view v-if="networkMessage" class="notice muted" role="status">{{ networkMessage }}</view>
+    <view v-if="networkMessage" class="receipt-hint receipt-hint-box" role="status">{{ networkMessage }}</view>
     <view v-if="sessionUser" class="dashboard-header">
       <text class="dashboard-heading" @tap="onHeadingTap">{{ sessionUser.storeName || sessionUser.name }}</text>
       <wd-button size="small" variant="soft" :round="false" :loading="leaving" :disabled="leaving" @click="logout">注销</wd-button>
@@ -570,7 +576,7 @@ onPullDownRefresh(async () => {
           <template v-if="card.preview?.data">
             <template v-if="card.preview.data.current.hasData">
               <text class="report-name">{{ formatMoney(card.preview.data.current.amount) }}</text>
-              <text v-if="card.type === 'week' && card.preview.data.unsplit" class="report-label">仅含日明细</text>
+              <text v-if="card.type === 'week' && card.preview.data.unsplit" class="report-label receipt-hint">仅含日明细</text>
               <text v-else-if="card.preview.data.change.amount !== null" class="report-label" :class="{ 'is-up': card.preview.data.change.amount > 0, 'is-down': card.preview.data.change.amount < 0 }">较上期 {{ changeText(card.preview.data.change.amount) }}</text>
               <text v-else class="report-label">{{ card.preview.data.current.people }} 笔</text>
             </template>
@@ -629,23 +635,23 @@ onPullDownRefresh(async () => {
         <view class="overview-top"><text>收款金额</text><text>{{ rangeLabel }}</text></view>
         <view class="total">{{ formatMoney(summary.total.amount) }}</view>
         <template v-if="monthComparison">
-          <text v-if="monthComparison.status === 'incomplete'" class="comparison-note">本月含无法按日拆分的月汇总</text>
+          <text v-if="monthComparison.status === 'incomplete'" class="comparison-note receipt-hint-light">本月含无法按日拆分的月汇总</text>
           <text v-else-if="monthComparison.status === 'missing'" class="comparison-note">截至当日暂无收款记录</text>
           <view class="comparisons">
             <view v-for="row in monthComparison.rows" :key="row.label" class="comparison">
               <text class="comparison-name">{{ row.label }}</text>
               <text class="comparison-note">{{ formatCutoff(row.end.slice(5)) }}</text>
               <text v-if="row.value !== null" class="comparison-value">{{ formatMoney(row.value) }}</text>
-              <text v-else-if="row.previousStatus === 'incomplete'" class="comparison-note">仅有月汇总</text>
-              <text v-else-if="row.previousStatus === 'error'" class="comparison-note">加载失败，下拉重试</text>
-              <text class="change" :class="{ 'is-up': row.percent > 0, 'is-down': row.percent !== null && row.percent < 0 }">{{ comparisonChange(row) }}</text>
+              <text v-else-if="row.previousStatus === 'incomplete'" class="comparison-note receipt-hint-light">仅有月汇总</text>
+              <text v-else-if="row.previousStatus === 'error'" class="comparison-note comparison-error">加载失败，下拉重试</text>
+              <text class="change" :class="{ 'is-up': row.percent > 0, 'is-down': row.percent !== null && row.percent < 0, 'is-unavailable': row.percent === null }">{{ comparisonChange(row) }}</text>
             </view>
           </view>
         </template>
-        <text v-else class="change" :class="{ 'is-up': change.percent > 0, 'is-down': change.percent !== null && change.percent < 0 }">{{ change.text }}</text>
+        <text v-else class="change" :class="{ 'is-up': change.percent > 0, 'is-down': change.percent !== null && change.percent < 0, 'is-unavailable': change.percent === null }">{{ change.text }}</text>
         <view class="overview-metrics">
           <view><text>收款笔数</text><text class="metric-value">{{ summary.total.people }} 笔</text></view>
-          <view><text>客单价</text><text class="metric-value">{{ summary.total.people ? formatMoney(summary.total.amount / summary.total.people) : '暂无笔数数据' }}</text></view>
+          <view><text>客单价</text><text class="metric-value" :class="{ 'receipt-hint-light': !summary.total.people }">{{ summary.total.people ? formatMoney(summary.total.amount / summary.total.people) : '暂无笔数数据' }}</text></view>
         </view>
       </view>
 
@@ -695,12 +701,12 @@ onPullDownRefresh(async () => {
                 <text v-if="item.cutoffLabel" class="detail-cutoff muted">{{ item.cutoffLabel.replaceAll(' ', '') }}</text>
               </view>
               <view class="detail-main">
-                <text class="detail-amount">{{ detailValue(item) }}</text>
+                <text class="detail-amount" :class="{ 'receipt-hint': item.status === 'incomplete' || item.noElapsedDays }">{{ detailValue(item) }}</text>
                 <text v-if="isAnnualTotal && item.hasData && item.previousValue !== null" class="detail-basis muted">
                   {{ item.previousLabel }} · {{ metric === 'amount' ? formatMoney(item.previousValue) : item.previousValue + ' 笔' }}
                 </text>
               </view>
-              <text v-if="item.isToday" class="detail-today">今日进行中</text>
+              <text v-if="item.isToday" class="detail-today receipt-hint">今日进行中</text>
               <view v-if="isYearComparison && item.hasData && yoyDisplay(item)" class="detail-side">
                 <view class="detail-yoy"
                 :class="{ 'detail-yoy--down': yoyDisplay(item).down, 'detail-yoy--up': yoyDisplay(item).up }">
@@ -712,9 +718,9 @@ onPullDownRefresh(async () => {
                   <text class="detail-yoy-percent"
                     :class="{ 'detail-yoy-percent--long': yoyDisplay(item).percent.length > 7 }">{{ yoyDisplay(item).percent }}</text>
                 </template>
-                <text v-else class="detail-yoy-note">{{ yoyDisplay(item).text }}</text>
+                <text v-else class="detail-yoy-note" :class="{ 'receipt-hint': !yoyDisplay(item).neutral }">{{ yoyDisplay(item).text }}</text>
                 </view>
-                <text v-if="item.useFullYear" class="detail-footnote">较去年全年</text>
+                <text v-if="item.useFullYear" class="detail-footnote receipt-hint">较去年全年</text>
               </view>
             </view>
           </view>
@@ -726,7 +732,7 @@ onPullDownRefresh(async () => {
         @update:year="mixYear = $event" />
     </template>
     <dashboard-profit v-if="sessionUser" :selection="profitSelection" :refresh="profitRefresh" :chart-visible="!quickOpen" />
-    <quick-receipt @visibility="quickOpen = $event" @changed="load({ refreshDaily: true })" />
+    <quick-receipt :page-active="pageActive" @visibility="quickOpen = $event" @changed="load({ refreshDaily: true })" />
     <view class="quick-receipt-spacing" />
   </view>
 </template>
@@ -780,7 +786,6 @@ onPullDownRefresh(async () => {
   display: block;
   font-size: 26rpx;
   line-height: 1.7;
-  color: #33475a;
 }
 .projection-tip-arrow {
   position: absolute;
@@ -811,6 +816,7 @@ onPullDownRefresh(async () => {
   .report-pressed { background: #d2e8df; }
   .report-name { font-size: 30rpx; font-weight: 700; }
   .report-label { display: block; margin-top: 4rpx; font-size: 22rpx; color: #40655d; }
+  .report-label.receipt-hint { color: var(--receipt-hint-color); }
   .report-value { text-align: right; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .comparisons {
     display: grid;
@@ -829,6 +835,8 @@ onPullDownRefresh(async () => {
   }
   .comparison-name { font-size: 26rpx; font-weight: 600; }
   .comparison-note { display: block; margin-top: 4rpx; color: #d6eee8; font-size: 23rpx; }
+  .comparison-note.receipt-hint-light { color: var(--receipt-hint-light-color); }
+  .comparison-note.comparison-error { color: #ffd1d8; }
   .comparison-value {
     display: block;
     margin-top: 4rpx;
@@ -927,12 +935,14 @@ onPullDownRefresh(async () => {
 .overview-top { display: flex; justify-content: space-between; align-items: baseline; flex-wrap: wrap; gap: 4rpx 12rpx; color: #d6eee8; font-size: 24rpx; }
 .total { margin: 8rpx 0 12rpx; font-size: 58rpx; line-height: 1.15; font-weight: 700; overflow-wrap: anywhere; font-variant-numeric: tabular-nums; }
 .change { display: inline-block; padding: 5rpx 12rpx; border-radius: 8rpx; background: #edf1f4; color: #667789; font-size: 23rpx; }
+.change.is-unavailable { color: var(--receipt-hint-color); background: #fff4d6; }
 .change.is-up { color: #b42336; background: #fbe9ec; }
 .change.is-down { color: #15803d; background: #e7f4eb; }
 .report-label.is-up { color: #b42336; }
 .report-label.is-down { color: #15803d; }
 .overview-metrics { display: grid; grid-template-columns: 1fr 1fr; gap: 18rpx; border-top: 1rpx solid rgba(255,255,255,.28); margin-top: 20rpx; padding-top: 17rpx; font-size: 23rpx; color: #d6eee8; }
 .metric-value { display: block; margin-top: 5rpx; font-size: 28rpx; font-weight: 600; color: #fff; overflow-wrap: anywhere; }
+.metric-value.receipt-hint-light { color: var(--receipt-hint-light-color); }
 .chart-heading, .chart-options {
   display: flex;
   flex-wrap: wrap;
@@ -1026,9 +1036,9 @@ onPullDownRefresh(async () => {
     gap: 6rpx;
     min-width: 0;
   }
-  .detail-amount { font-size: 32rpx; font-weight: 700; color: #142334; line-height: 1.35; }
+  .detail-amount { font-size: 32rpx; font-weight: 700; line-height: 1.35; }
   .detail-basis { font-size: 20rpx; line-height: 1.5; }
-  .detail-today { color: #b77910; font-size: 21rpx; font-weight: 500; white-space: nowrap; text-align: right; }
+  .detail-today { font-size: 21rpx; font-weight: 500; white-space: nowrap; text-align: right; }
   .detail-yoy {
     box-sizing: border-box;
     min-width: 0;
@@ -1059,7 +1069,7 @@ onPullDownRefresh(async () => {
     &--long { font-size: 20rpx; }
   }
   .detail-yoy-note { font-size: 19rpx; line-height: 1.5; overflow-wrap: anywhere; }
-  .detail-footnote { display: block; font-size: 18rpx; line-height: 24rpx; color: #b45309; text-align: right; white-space: nowrap; }
+  .detail-footnote { display: block; font-size: 18rpx; line-height: 24rpx; text-align: right; white-space: nowrap; }
 }
 
 

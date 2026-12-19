@@ -1,39 +1,59 @@
 <script setup>
-import { reactive, ref, shallowRef, watch } from 'vue';
+import { onUnmounted, reactive, ref, shallowRef, watch } from 'vue';
 import { createReceiptRequestId } from '../../../shared/receipt-api.js';
 import { receiptItemsApi, sessionUser, storage } from '../services/merchant.js';
 import { channelLabel, formatMoney, todayPeriod } from '../services/period.js';
 import ReceiptItemFields from './ReceiptItemFields.vue';
 
+const props = defineProps({ pageActive: { type: Boolean, default: true } });
 const emit = defineEmits(['changed', 'visibility']);
 const open = ref(false);
 const busy = ref(false);
 const focus = ref(false);
 const error = ref('');
-const undoError = ref('');
 const pending = shallowRef(null);
-const latest = shallowRef(null);
+const tip = shallowRef('');
 const form = reactive({ channel: 'cash', amount: '', productName: '', profit: '' });
 const pendingKey = (owner) => 'quick-receipt-pending:' + owner;
-const TIP_TEXT = '提示：请注意修改支付方式，每天只提醒一次';
+const TIP_TEXT = '请注意修改支付方式\n每天只提醒一次';
 const tipKey = (owner) => 'quick-receipt-tip-date:' + owner;
+let tipTimer;
+let viewVersion = 0;
+
+function clearTip() {
+  clearTimeout(tipTimer);
+  tip.value = '';
+}
+
+function showTip(message) {
+  clearTip();
+  tip.value = message;
+  tipTimer = setTimeout(clearTip, 3000);
+}
+
+function leaveView() {
+  // 记账请求可能在切页后才完成，返回时不再弹出上一页的提示。
+  viewVersion++;
+  clearTip();
+}
 
 function showDailyTip(owner) {
   const date = todayPeriod();
   const key = tipKey(owner);
   if (storage.getItem(key) === date) return;
   storage.setItem(key, date);
-  uni.showToast({ title: TIP_TEXT, icon: 'none', duration: 3000 });
+  showTip(TIP_TEXT);
 }
 
+watch(() => props.pageActive, (active) => { if (!active) leaveView(); });
+onUnmounted(leaveView);
 watch(open, (value) => emit('visibility', value));
 watch(() => sessionUser.value?.id, () => {
+  leaveView();
   open.value = false;
   focus.value = false;
   pending.value = null;
-  latest.value = null;
   error.value = '';
-  undoError.value = '';
 });
 
 function start() {
@@ -41,7 +61,8 @@ function start() {
   if (!owner || busy.value) return;
   pending.value = storage.getItem(pendingKey(owner));
   Object.assign(form, pending.value || { channel: 'cash', amount: '', productName: '', profit: '' });
-  error.value = pending.value ? '上次保存结果未确认，请重试确认。' : '';
+  error.value = '';
+  clearTip();
   open.value = true;
   showDailyTip(owner);
 }
@@ -49,6 +70,7 @@ function start() {
 async function save() {
   const owner = sessionUser.value?.id;
   if (!owner || busy.value) return;
+  const version = viewVersion;
   const payload = pending.value || {
     action: 'add', requestId: createReceiptRequestId(), period: todayPeriod(), channel: form.channel,
     amount: String(form.amount).trim(), productName: form.productName.trim(), profit: String(form.profit).trim()
@@ -75,30 +97,12 @@ async function save() {
       return;
     }
     pending.value = null;
-    latest.value = result.data;
-    undoError.value = '';
     open.value = false;
-    emit('changed');
-  } finally {
-    busy.value = false;
-  }
-}
-
-async function undo() {
-  const item = latest.value;
-  const owner = sessionUser.value?.id;
-  if (!item || !owner || busy.value) return;
-  busy.value = true;
-  undoError.value = '';
-  try {
-    const result = await receiptItemsApi.undo(item.id);
-    if (sessionUser.value?.id !== owner) return;
-    if (result.error) undoError.value = result.error;
-    else {
-      latest.value = null;
-      emit('changed');
-      uni.showToast({ title: '已撤销', icon: 'none' });
+    if (version === viewVersion && props.pageActive) {
+      const { channel, amountCents } = result.data;
+      showTip(`✓ 已记${channelLabel[channel]} ${formatMoney(amountCents / 100)}`);
     }
+    emit('changed');
   } finally {
     busy.value = false;
   }
@@ -106,6 +110,7 @@ async function undo() {
 
 function close() {
   if (busy.value) return;
+  clearTip();
   focus.value = false;
   open.value = false;
 }
@@ -118,14 +123,7 @@ function close() {
     </template>
   </wd-fab>
 
-  <view v-if="latest && !open" class="quick-result">
-    <view class="quick-result-row">
-      <text>已记{{ channelLabel[latest.channel] }} {{ formatMoney(latest.amountCents / 100) }}</text>
-      <wd-button size="small" variant="plain" :loading="busy" @click="undo">撤销</wd-button>
-      <wd-button size="small" variant="text" :disabled="busy" @click="latest = null">关闭</wd-button>
-    </view>
-    <text v-if="undoError" class="error">{{ undoError }}</text>
-  </view>
+  <view v-if="tip && !open" class="quick-result receipt-hint-light" role="status">{{ tip }}</view>
 
   <wd-popup :model-value="open" position="bottom" root-portal round safe-area-inset-bottom :z-index="950"
     :close-on-click-modal="false" @after-enter="focus = !pending">
@@ -133,11 +131,13 @@ function close() {
       <view class="quick-sheet">
         <view class="quick-heading">
           <text>记一笔</text>
+          <text v-if="tip && open" class="quick-daily-tip receipt-hint" role="status">{{ tip }}</text>
           <wd-button size="small" variant="text" :disabled="busy" @click="close">关闭</wd-button>
         </view>
         <receipt-item-fields v-model:channel="form.channel" v-model:amount="form.amount"
           v-model:productName="form.productName" v-model:profit="form.profit"
           :disabled="busy || !!pending" :amount-focus="focus" show-rate />
+        <text v-if="pending && !busy" class="receipt-hint quick-error">上次保存结果未确认，请重试确认。</text>
         <text v-if="error" class="error quick-error" role="alert">{{ error }}</text>
         <wd-button custom-class="quick-submit" block size="large" :loading="busy" :disabled="busy" @click="save">{{ pending ? '重试确认' : '保存收款' }}</wd-button>
       </view>
@@ -148,10 +148,22 @@ function close() {
 <style scoped>
 .quick-scroll { height: 78vh; max-height: 540px; }
 .quick-sheet { padding: 24rpx 34rpx 32rpx; }
-.quick-heading { display: flex; justify-content: space-between; align-items: center; font-size: 38rpx; font-weight: 700; }
+.quick-heading { display: flex; justify-content: space-between; align-items: center; gap: 8rpx; min-height: 78rpx; font-size: 38rpx; font-weight: 700; }
+.quick-daily-tip { padding: 6rpx 14rpx; border-radius: 12rpx; background: #fff4d6; text-align: center; white-space: pre-line; font-size: 24rpx; line-height: 1.35; }
 .quick-sheet > .quick-submit { margin-top: 30rpx; }
 .quick-error { display: block; margin-top: 20rpx; }
-.quick-result { position: fixed; z-index: 98; bottom: 78px; right: 14px; left: 14px; padding: 12rpx 18rpx; background: #fff; border: 1px solid #d6e5e2; border-radius: 16rpx; box-shadow: 0 6rpx 22rpx rgba(16, 36, 58, .125); }
-.quick-result-row { display: flex; align-items: center; gap: 8rpx; }
-.quick-result-row > text { flex: 1; min-width: 0; }
+.quick-result {
+  position: fixed;
+  z-index: 98;
+  bottom: calc(78px + env(safe-area-inset-bottom));
+  left: 50%;
+  transform: translateX(-50%);
+  pointer-events: none;
+  padding: 18rpx 28rpx;
+  border-radius: 16rpx;
+  background: rgba(16, 36, 58, .92);
+  font-size: 28rpx;
+  font-weight: 600;
+  white-space: nowrap;
+}
 </style>

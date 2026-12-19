@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { computed, reactive, ref, shallowRef, watch } from '../miniprogram/node_modules/vue/index.mjs';
 import { channelLabel, formatMoney, money } from '../miniprogram/src/services/period.js';
+import { useReceiptItemPages } from '../miniprogram/src/services/use-receipt-item-pages.js';
 import { parseProfitCents, profitRate } from '../miniprogram/src/services/receipt-profit.js';
 
 const editorFile = await readFile(new URL('../miniprogram/src/components/ReceiptItemEditor.vue', import.meta.url), 'utf8');
@@ -161,7 +162,7 @@ test('逐笔明细接入编辑弹窗并在保存、冲突和关闭待确认提�
   const events = [];
   const toasts = [];
   const deps = {
-    ref, shallowRef, watch: () => {}, onMounted() {},
+    ref, shallowRef, useReceiptItemPages, watch: () => {}, onUnmounted() {},
     createReceiptRequestId: () => 'test-request-id-0001',
     ReceiptItemEditor: {},
     receiptItemsApi: {
@@ -196,7 +197,7 @@ test('逐笔明细接入编辑弹窗并在保存、冲突和关闭待确认提�
   assert.equal(page.editing.value, null);
   assert.equal(events.at(-1)[0], 'changed');
   assert.deepEqual(toasts.at(-1), { title: '已移至支付宝', icon: 'none' });
-  assert.ok(reads.length >= 1);
+  assert.deepEqual(reads, [{ receiptId: 'receipt-1', offset: 0, limit: 20 }]);
 
   page.startEdit(target);
   await page.editSaved({ channel: 'wechat', amountCents: 1250 });
@@ -218,4 +219,69 @@ test('逐笔明细接入编辑弹窗并在保存、冲突和关闭待确认提�
   assert.match(itemsFile, /@tap\.stop="startEdit\(item\)"[^>]*>编辑</);
   assert.match(itemsFile, /@tap\.stop="undo\(item\)"[^>]*>撤销</);
   assert.match(itemsFile, /<receipt-item-editor v-if="editing"/);
+});
+
+test('逐笔分页只发一个续页请求，失败保留记录并在原位置重试', async () => {
+  const calls = [];
+  const responses = [
+    { error: '首屏失败' },
+    { data: { items: Array.from({ length: 20 }, (_, id) => item({ id })), hasMore: true } },
+    { error: '断网' },
+    { data: { items: [item({ id: 20 })], hasMore: false } }
+  ];
+  const list = useReceiptItemPages(async (query) => {
+    calls.push(query);
+    return responses.shift();
+  }, () => 'wechat', () => 'admin');
+  await list.reload();
+  assert.equal(list.pageError.value, '首屏失败');
+  await list.retry();
+  assert.equal(list.items.value.length, 20);
+  await Promise.all([list.loadMore(), list.loadMore()]);
+  assert.equal(list.pageError.value, '断网');
+  assert.equal(list.items.value.length, 20);
+  await list.loadMore();
+  assert.equal(calls.length, 3);
+  await list.retry();
+  assert.equal(list.pageError.value, '');
+  assert.equal(list.items.value.length, 21);
+  assert.equal(list.hasMore.value, false);
+  await list.loadMore();
+  assert.deepEqual(calls, [0, 0, 20, 20].map((offset) => ({ receiptId: 'wechat', offset, limit: 20 })));
+});
+
+test('旧后端按实际收到的 50 笔推进，去重不影响偏移，写入后丢弃迟到的旧页', async () => {
+  const calls = [];
+  const list = useReceiptItemPages((query) => new Promise((resolve) => calls.push({ query, resolve })),
+    () => 'wechat', () => 'admin');
+  const initial = list.reload();
+  calls[0].resolve({ data: { items: Array.from({ length: 50 }, (_, id) => item({ id })), hasMore: true } });
+  await initial;
+  const next = list.loadMore();
+  assert.equal(calls[1].query.offset, 50);
+  calls[1].resolve({ data: { items: [item({ id: 49 }), item({ id: 50 })], hasMore: true } });
+  await next;
+  assert.equal(list.items.value.length, 51);
+  const stale = list.loadMore();
+  assert.equal(calls[2].query.offset, 52);
+  const refresh = list.reload();
+  assert.equal(calls[3].query.offset, 0);
+  calls[2].resolve({ data: { items: [item({ id: 51 })], hasMore: true } });
+  await stale;
+  assert.equal(list.loading.value, true);
+  assert.deepEqual(list.items.value, []);
+  calls[3].resolve({ data: { items: [item({ id: 'new' })], hasMore: false } });
+  await refresh;
+  assert.deepEqual(list.items.value.map(({ id }) => id), ['new']);
+});
+
+test('逐笔摘要区分负毛利、零毛利和未填毛利', async () => {
+  const summary = await readFile(new URL('../miniprogram/src/components/ReceiptItemSummary.vue', import.meta.url), 'utf8');
+  const props = reactive({ item: item() });
+  const setup = new Function('computed', 'profitRate', 'defineProps', scriptOf(summary) + '\nreturn rate;');
+  const rate = setup(computed, profitRate, () => props);
+  for (const [profit, expected] of [[320, '16.00%'], [-220, '-11.00%'], [0, '0.00%'], [null, '—']]) {
+    props.item.profitCents = profit;
+    assert.equal(rate.value, expected);
+  }
 });

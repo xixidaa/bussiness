@@ -65,7 +65,7 @@ watch(() => props.selection, () => { active.value = -1; });
 <template>
   <view class="panel profit-panel">
     <view class="profit-title">毛利分析</view>
-    <view v-if="failure" class="muted">
+    <view v-if="failure" class="error">
       <text>毛利数据加载失败</text>
       <wd-button variant="text" size="small" @click="retry += 1">重试</wd-button>
     </view>
@@ -76,7 +76,7 @@ watch(() => props.selection, () => { active.value = -1; });
           <text>{{ item.title }}</text>
           <text class="profit-value">{{ item.hasData ? formatMoney(item.profitCents / 100) : '—' }}</text>
           <text v-if="item.hasData" class="muted">毛利率 {{ item.rate }}</text>
-          <text v-if="item.people" class="muted">已覆盖 {{ item.covered }} / {{ item.people }} 笔</text>
+          <text v-if="item.people" :class="item.covered < item.people ? 'receipt-hint' : 'muted'">已覆盖 {{ item.covered }} / {{ item.people }} 笔</text>
         </view>
       </view>
       <view class="profit-title">{{ annual ? '年度毛利同比' : '毛利趋势' }}</view>
@@ -88,8 +88,8 @@ watch(() => props.selection, () => { active.value = -1; });
       <view v-for="row in annualRows" :key="row.year" class="profit-year">
         <view><text>{{ row.year }} 年</text><text v-if="row.end && row.year === selection.today.slice(0, 4)" class="muted">截至 {{ row.end.slice(5) }}</text></view>
         <view>
-          <text>{{ !row.end ? '暂无已结束日期' : row.hasData ? formatMoney(row.profitCents / 100) : '—' }}</text>
-          <text v-if="row.end" :class="{ gain: row.percent > 0, loss: row.percent < 0, muted: row.percent === null }">
+          <text :class="{ 'receipt-hint': !row.end }">{{ !row.end ? '暂无已结束日期' : row.hasData ? formatMoney(row.profitCents / 100) : '—' }}</text>
+          <text v-if="row.end" :class="{ gain: row.percent > 0, loss: row.percent < 0, 'receipt-hint': row.percent === null }">
             {{ row.percent === null ? '暂无可比数据' : '同比 ' + changeText(row.percent) }}
           </text>
         </view>

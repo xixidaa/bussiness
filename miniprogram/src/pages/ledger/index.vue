@@ -24,6 +24,7 @@ const toast = useToast('receipt-ledger-toast');
 const dialog = useDialog('receipt-delete-dialog');
 const openedId = ref(null);
 const detailReceiptId = ref(null);
+const detailRefresh = ref(0);
 const deleting = ref(false);
 let navigating = false;
 const granularity = ref('day');
@@ -82,7 +83,7 @@ function cachedRows(userId, token, queryKey) {
     && Date.now() - cached.at < LEDGER_CACHE_TTL ? cached.rows : null;
 }
 
-async function load({ force = false } = {}) {
+async function load({ force = false, fromDetail = false } = {}) {
   openedId.value = null;
   const version = ++sequence;
   const params = query.value;
@@ -122,8 +123,11 @@ async function load({ force = false } = {}) {
       || token !== getSessionToken() || mutation !== getMutationCount()) return;
     if (result.error) error.value = result.error;
     else {
+      const previous = detailRow.value;
       sourceOwner.value = session.data.id;
       sourceRows.value = result.data;
+      // 逐笔写入时弹层已主动刷新，只有外部刷新导致的版本变动需要再次通知它。
+      if (!fromDetail && previous && previous.updatedAt !== detailRow.value?.updatedAt) detailRefresh.value++;
       limit.value = 20;
       const key = session.data.id + '|' + queryKey;
       if (!ledgerCache.has(key) && ledgerCache.size >= LEDGER_CACHE_LIMIT) {
@@ -278,7 +282,7 @@ onPullDownRefresh(async () => {
 
 <template>
   <view class="screen ledger">
-    <view v-if="networkMessage" class="notice muted" role="status">{{ networkMessage }}</view>
+    <view v-if="networkMessage" class="receipt-hint receipt-hint-box" role="status">{{ networkMessage }}</view>
     <wd-toast selector="receipt-ledger-toast" />
     <wd-dialog selector="receipt-delete-dialog" />
     <wd-card custom-class="wot-panel">
@@ -372,7 +376,7 @@ onPullDownRefresh(async () => {
                 {{ formatMoney(recordAmount(row)) }}
               </text>
             </view>
-            <view v-if="row.isOverridden || row.derivedFrom === 'day'" class="muted">该月统计按日明细汇总</view>
+            <view v-if="row.isOverridden || row.derivedFrom === 'day'" class="receipt-hint">该月统计按日明细汇总</view>
             <view v-if="row.remark" class="remark">{{ row.remark }}</view>
           </view>
           <template v-if="!row.hasItems && row.derivedFrom !== 'day'" #right>
@@ -392,7 +396,8 @@ onPullDownRefresh(async () => {
     </template>
     <wd-popup :model-value="!!detailRow" position="bottom" root-portal round safe-area-inset-bottom :z-index="940"
       :close-on-click-modal="true" @update:model-value="handleDetailVisibility">
-      <ledger-receipt-items v-if="detailRow" :row="detailRow" @changed="load({ force: true })" @close="closeDetail" />
+      <ledger-receipt-items v-if="detailRow" :row="detailRow" :refresh-version="detailRefresh"
+        @changed="load({ force: true, fromDetail: true })" @close="closeDetail" />
     </wd-popup>
   </view>
 </template>

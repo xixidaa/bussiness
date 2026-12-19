@@ -138,6 +138,23 @@ export async function loadDailyOverview(today, trendRequest) {
   });
 }
 
+// 今日累计对比昨日全天，按分比较，避免浮点误差导致同额显示涨跌。
+export function dailyAmountChange(rows) {
+  const today = rows?.[0]?.summary?.total?.amount;
+  const yesterday = rows?.[1]?.summary?.total?.amount;
+  if (!Number.isFinite(today) || !Number.isFinite(yesterday)) return null;
+  const { percent } = dashboardChange(Math.round(today * 100), Math.round(yesterday * 100));
+  if (percent === null) return null;
+  if (percent === 0) return { direction: 'flat', text: '持平', description: '持平' };
+  const up = percent > 0;
+  const value = Math.abs(percent).toFixed(1) + '%';
+  return {
+    direction: up ? 'up' : 'down',
+    text: (up ? '↑ ' : '↓ ') + value,
+    description: (up ? '增长' : '下降') + value
+  };
+}
+
 // 今日/昨日总毛利：一次读取两天，接口已按“全店日毛利优先，否则逐笔合计”给出每天的有效值。
 export async function loadDailyProfit(today, readItems) {
   const from = shiftDashboardPeriod(today, -1, 'day');

@@ -60,7 +60,7 @@ async function submit() {
 
 <template>
   <view class="screen login-screen">
-    <view v-if="networkMessage" class="notice muted" role="status">{{ networkMessage }}</view>
+    <view v-if="networkMessage" class="receipt-hint receipt-hint-box" role="status">{{ networkMessage }}</view>
     <view v-if="booting" class="booting">
       <wd-loading size="24" />
       <text>正在进入…</text>

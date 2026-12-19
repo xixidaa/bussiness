@@ -14,6 +14,9 @@ page,
   --receipt-control-gap: 14rpx;
   --receipt-control-placeholder: #667789;
   --receipt-panel-padding: 24rpx;
+  --receipt-hint-color: #8a5a00;
+  --receipt-hint-light-color: #ffd666;
+  --wot-dialog-content-color: var(--receipt-hint-color);
   --wot-primary-1: #e1efeb;
   --wot-primary-2: #d2e8df;
   --wot-primary-3: #b4d9cd;
@@ -82,6 +85,18 @@ page {
 .wot-panel-content { min-width: 0; }
 .title { font-size: 36rpx; font-weight: 700; }
 .muted { color: #667789; }
+.receipt-hint { color: var(--receipt-hint-color); }
+.receipt-hint-light { color: var(--receipt-hint-light-color); }
+.receipt-hint-box {
+  display: block;
+  margin-bottom: 16rpx;
+  padding: 12rpx 18rpx;
+  border-radius: 12rpx;
+  background: #fff4d6;
+  font-size: 25rpx;
+  font-weight: 600;
+  line-height: 1.5;
+}
 .error { color: #a52b46; }
 .notice { padding: 18rpx 0; line-height: 1.5; }
 .loading-notice { display: flex; align-items: center; gap: 14rpx; }

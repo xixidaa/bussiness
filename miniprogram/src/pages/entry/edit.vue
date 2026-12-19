@@ -68,7 +68,7 @@ function openLedger(receipt) {
 
 <template>
   <view class="screen">
-    <view v-if="networkMessage" class="notice muted" role="status">{{ networkMessage }}</view>
+    <view v-if="networkMessage" class="receipt-hint receipt-hint-box" role="status">{{ networkMessage }}</view>
     <receipt-editor v-if="(record || newPeriod) && sessionUser?.id === owner"
       :record="record" :new-period="newPeriod" :user-id="owner" :refresh="refresh"
       @saved="returnToSource" @view-ledger="openLedger" />

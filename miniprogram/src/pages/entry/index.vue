@@ -27,7 +27,7 @@ function openLedger(record) {
 
 <template>
   <view class="screen">
-    <view v-if="networkMessage" class="notice muted" role="status">{{ networkMessage }}</view>
+    <view v-if="networkMessage" class="receipt-hint receipt-hint-box" role="status">{{ networkMessage }}</view>
     <receipt-editor v-if="sessionUser" :key="sessionUser.id" :user-id="sessionUser.id" :refresh="refresh" @view-ledger="openLedger" />
     <wd-card v-else-if="error" custom-class="wot-panel" custom-content-class="wot-panel-content">
       <view class="error notice">{{ error }}</view>

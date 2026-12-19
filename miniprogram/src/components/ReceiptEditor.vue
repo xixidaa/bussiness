@@ -173,7 +173,7 @@ function resumeAfterReview() {
     </view>
     <daily-profit-editor v-if="profitMode" :user-id="userId" :refresh="refresh" @busy="profitBusy = $event" />
     <template v-else>
-      <view v-if="draftRestored" class="entry-draft">已恢复草稿</view>
+      <view v-if="draftRestored" class="receipt-hint receipt-hint-box">已恢复草稿</view>
 
       <view class="panel entry-card">
         <view class="entry-pickers">
@@ -214,7 +214,7 @@ function resumeAfterReview() {
         </view>
       </view>
 
-      <view v-if="error" class="entry-alert error" role="alert">{{ error }}</view>
+      <view v-if="error" :class="pendingWrite || requiresReview ? 'receipt-hint receipt-hint-box' : 'entry-alert error'" role="alert">{{ error }}</view>
       <view v-if="pendingWrite" class="entry-actions">
         <wd-button type="info" variant="plain" custom-class="entry-secondary" :round="false" block :disabled="saving" @click="viewLedger">
           查看台账
@@ -242,11 +242,6 @@ function resumeAfterReview() {
 <style scoped lang="scss">
 .receipt-editor {
   .entry-mode { margin-bottom: var(--receipt-control-gap); }
-  .entry-draft {
-    margin: 0 0 14rpx 4rpx;
-    color: #0f625a;
-    font-size: 25rpx;
-  }
   .entry-card {
     display: flex;
     flex-direction: column;

@@ -17,7 +17,7 @@ const isFocus = (item) => item.tone === 'bad' || item.tone === 'warn';
     <view class="line">
       <text class="heading">本期结论</text>
       <text v-if="issueCount" class="issue-count" :class="{ bad: hasBad }">{{ issueCount }} 项需关注</text>
-      <text v-else class="muted">基于已录入数据</text>
+      <text v-else class="receipt-hint">基于已录入数据</text>
     </view>
     <view v-for="item in insights" :key="item.key" class="insight-item" :class="`tone-${item.tone || 'info'}`">
       <view class="insight-head">
@@ -26,14 +26,14 @@ const isFocus = (item) => item.tone === 'bad' || item.tone === 'warn';
         <text v-if="isFocus(item)" class="focus-pill">需关注</text>
       </view>
       <text v-if="item.meaning" class="insight-meaning">{{ item.meaning }}</text>
-      <view v-if="item.action" class="insight-action">
+      <view v-if="item.action" class="insight-action receipt-hint">
         <text class="action-label">建议</text>
         <text class="action-text">{{ item.action }}</text>
       </view>
     </view>
     <view v-if="profitLoading" class="status muted">毛利分析加载中…</view>
     <view v-else-if="profitError" class="status error">{{ profitError }}</view>
-    <view v-for="note in notes" :key="note" class="note muted">{{ note }}</view>
+    <view v-for="note in notes" :key="note" class="note receipt-hint">{{ note }}</view>
   </view>
 </template>
 
@@ -41,7 +41,7 @@ const isFocus = (item) => item.tone === 'bad' || item.tone === 'warn';
 .report-insights { display: grid; gap: 12rpx; }
 .line { display: flex; align-items: baseline; justify-content: space-between; gap: 8rpx; }
 .heading { font-size: 31rpx; font-weight: 700; }
-.issue-count { font-size: 23rpx; font-weight: 600; color: #b26a00; }
+.issue-count { font-size: 23rpx; font-weight: 600; color: var(--receipt-hint-color); }
 .issue-count.bad { color: #b42336; }
 .insight-item {
   display: grid;
@@ -102,16 +102,16 @@ const isFocus = (item) => item.tone === 'bad' || item.tone === 'warn';
 .tone-bad .insight-tag { background: #f7d7db; color: #8f1d28; }
 .tone-bad .insight-headline { color: #b42336; }
 .tone-bad .focus-pill { background: #f7d7db; color: #b42336; }
-.tone-bad .insight-meaning, .tone-bad .insight-action { color: #7d3a3f; }
+.tone-bad .insight-meaning { color: #7d3a3f; }
 .tone-warn { border-left-color: #c58a16; background: #fff7e6; color: #6e4a00; }
 .tone-warn .insight-tag { background: #f8e4b8; color: #7a4c00; }
-.tone-warn .insight-headline { color: #8a5a00; }
-.tone-warn .focus-pill { background: #f8e4b8; color: #8a5a00; }
-.tone-warn .insight-meaning, .tone-warn .insight-action { color: #6a5630; }
+.tone-warn .insight-headline { color: var(--receipt-hint-color); }
+.tone-warn .focus-pill { background: #f8e4b8; color: var(--receipt-hint-color); }
+.tone-warn .insight-meaning { color: var(--receipt-hint-color); }
 .tone-good { border-left-color: #21864c; background: #edf7f1; color: #154a2f; }
 .tone-good .insight-tag { background: #d3ebdc; color: #17623a; }
 .tone-good .insight-headline { color: #15803d; }
-.tone-good .insight-meaning, .tone-good .insight-action { color: #355b48; }
+.tone-good .insight-meaning { color: #355b48; }
 .status, .note { font-size: 23rpx; }
 .status.error { color: #b42336; }
 </style>

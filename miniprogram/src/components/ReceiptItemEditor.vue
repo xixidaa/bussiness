@@ -98,8 +98,8 @@ function close() {
         <receipt-item-fields v-model:channel="form.channel" v-model:amount="form.amount"
           v-model:productName="form.productName" v-model:profit="form.profit"
           :disabled="saving || !!pending" show-rate />
-        <text v-if="moved" class="item-edit-hint muted">保存后这笔收款将移至{{ channelLabel[form.channel] }}当日汇总。</text>
-        <text v-if="error" class="error item-edit-error" role="alert">{{ error }}</text>
+        <text v-if="moved" class="item-edit-hint receipt-hint receipt-hint-box">保存后这笔收款将移至{{ channelLabel[form.channel] }}当日汇总。</text>
+        <text v-if="error" class="item-edit-error" :class="pending ? 'receipt-hint' : 'error'" role="alert">{{ error }}</text>
         <view class="item-edit-actions">
           <wd-button block size="large" :loading="saving" :disabled="saving" @click="save">{{ submitText }}</wd-button>
         </view>
