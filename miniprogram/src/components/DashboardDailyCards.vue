@@ -50,11 +50,13 @@ function profitText(day) {
             <text>{{ formatMoney(day.summary[item.value].amount) }}</text>
           </view>
         </template>
-        <view v-if="day.isToday && !day.error" class="daily-empty-action" role="button"
-          hover-class="daily-empty-action--pressed" @tap.stop="emit('quick-add')">
-          <text>今天还没有记账哦，记一笔？</text>
-        </view>
-        <text v-else class="daily-empty" :class="day.error ? 'error' : 'muted'">{{ day.error ? '加载失败，下拉重试' : '暂无日明细' }}</text>
+        <template v-else>
+          <view v-if="day.isToday && !day.error" class="daily-empty-action" role="button"
+            hover-class="daily-empty-action--pressed" @tap.stop="emit('quick-add')">
+            <text>今天还没有记账哦，记一笔？</text>
+          </view>
+          <text v-else class="daily-empty" :class="day.error ? 'error' : 'muted'">{{ day.error ? '加载失败，下拉重试' : '暂无日明细' }}</text>
+        </template>
         <view class="daily-profit">
           <text class="muted">总毛利</text>
           <text class="daily-profit-value">{{ profitText(day) }}</text>
