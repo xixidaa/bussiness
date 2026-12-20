@@ -21,8 +21,11 @@ const form = reactive({
   profit: props.item.profitCents == null ? '' : money(props.item.profitCents / 100)
 });
 const moved = computed(() => form.channel !== props.row.channel);
+const metaText = computed(() => moved.value
+  ? `${props.row.period} · 保存后移至${channelLabel[form.channel]}（原渠道 ${channelLabel[props.row.channel]}）`
+  : `${props.row.period} · 原渠道 ${channelLabel[props.row.channel]}`);
 const submitText = computed(() => pending.value ? '重试保存' : '保存修改');
-const { keyboardHeight, scrollStyle } = useKeyboardSheet();
+const { keyboardHeight, scrollStyle } = useKeyboardSheet({ maxHeight: 400 });
 const activeField = ref('');
 const scrollIntoView = ref('');
 let scrollTimer;
@@ -119,18 +122,18 @@ function noop() {}
     <scroll-view scroll-y scroll-with-animation :scroll-into-view="scrollIntoView" :style="scrollStyle" class="item-edit-scroll">
       <view class="item-edit-sheet">
         <view class="item-edit-heading">
-          <text>编辑收款</text>
+          <view class="item-edit-title">
+            <text class="item-edit-title-text">编辑收款</text>
+            <text class="item-edit-meta" :class="{ 'receipt-hint': moved }">{{ metaText }}</text>
+          </view>
           <wd-button size="small" variant="text" :disabled="saving" @click="close">关闭</wd-button>
         </view>
-        <text class="item-edit-meta">{{ row.period }} · 原渠道 {{ channelLabel[row.channel] }}</text>
         <receipt-item-fields v-model:channel="form.channel" v-model:amount="form.amount"
           v-model:productName="form.productName" v-model:profit="form.profit"
-          :disabled="saving || !!pending" show-rate @field-focus="onFieldFocus" />
-        <text v-if="moved" class="item-edit-hint receipt-hint receipt-hint-box">保存后这笔收款将移至{{ channelLabel[form.channel] }}当日汇总。</text>
-        <text v-if="error" class="item-edit-error" :class="pending ? 'receipt-hint' : 'error'" role="alert">{{ error }}</text>
-        <view class="item-edit-actions">
-          <wd-button block size="large" :loading="saving" :disabled="saving" @click="save">{{ submitText }}</wd-button>
-        </view>
+          :disabled="saving || !!pending" show-rate :submit-text="submitText" :submitting="saving"
+          @field-focus="onFieldFocus" @submit="save">
+          <text v-if="error" class="item-edit-error" :class="pending ? 'receipt-hint' : 'error'" role="alert">{{ error }}</text>
+        </receipt-item-fields>
       </view>
     </scroll-view>
     </view>
@@ -140,10 +143,11 @@ function noop() {}
 <style scoped>
 .item-edit-popup-body { display: flex; flex-direction: column; }
 .item-edit-scroll { width: 100%; }
-.item-edit-sheet { padding: 24rpx 34rpx 40rpx; }
-.item-edit-heading { display: flex; justify-content: space-between; align-items: center; color: var(--app-text); font-size: 38rpx; font-weight: 700; }
-.item-edit-meta { display: block; margin-top: 6rpx; color: var(--app-text-muted); font-size: 24rpx; }
-.item-edit-hint { display: block; margin-top: 16rpx; font-size: 24rpx; line-height: 1.5; }
-.item-edit-error { display: block; margin-top: 20rpx; }
-.item-edit-actions { margin-top: 30rpx; }
+.item-edit-sheet { padding: 36rpx 28rpx 20rpx; }
+.item-edit-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; margin-bottom: 28rpx; padding-left: 8rpx; }
+.item-edit-title { display: flex; flex-direction: column; min-width: 0; }
+.item-edit-title-text { color: var(--app-text); font-size: 38rpx; font-weight: 700; line-height: 1.2; }
+.item-edit-meta { margin-top: 6rpx; color: var(--app-text-muted); font-size: 24rpx; line-height: 1.3; }
+.item-edit-meta.receipt-hint { color: var(--receipt-hint-color); }
+.item-edit-error { display: block; margin-top: 16rpx; font-size: 24rpx; line-height: 1.4; }
 </style>

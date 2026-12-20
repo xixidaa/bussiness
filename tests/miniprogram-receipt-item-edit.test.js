@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { computed, reactive, ref, shallowRef, watch } from '../miniprogram/node_modules/vue/index.mjs';
-import { channelLabel, formatMoney, money } from '../miniprogram/src/services/period.js';
+import { channels, channelLabel, formatMoney, money } from '../miniprogram/src/services/period.js';
 import { useReceiptItemPages } from '../miniprogram/src/services/use-receipt-item-pages.js';
 import { parseProfitCents, profitRate } from '../miniprogram/src/services/receipt-profit.js';
 
@@ -44,7 +44,7 @@ function createEditor({ item: initialItem = item(), row: initialRow = row(), wri
     defineEmits: () => (event, ...args) => events.push([event, ...args])
   };
   const execute = new Function(...Object.keys(deps),
-    `${scriptOf(editorFile)}\nreturn { form, error, pending, saving, submitText, moved, validate, save, close };`);
+    `${scriptOf(editorFile)}\nreturn { form, error, pending, saving, submitText, moved, metaText, validate, save, close };`);
   const page = execute(...Object.values(deps));
   return { ...page, writes, events, sessionUser, row: initialRow, item: initialItem };
 }
@@ -57,9 +57,11 @@ test('编辑逐笔弹窗回填原值、校验金额与毛利并实时显示渠�
   assert.equal(editor.form.productName, '牛奶');
   assert.equal(editor.moved.value, false);
   assert.equal(editor.submitText.value, '保存修改');
+  assert.equal(editor.metaText.value, '2026-12-15 · 原渠道 微信');
 
   editor.form.channel = 'alipay';
   assert.equal(editor.moved.value, true);
+  assert.equal(editor.metaText.value, '2026-12-15 · 保存后移至支付宝（原渠道 微信）');
   assert.equal(editor.validate(), '');
   editor.form.amount = '0';
   assert.match(editor.validate(), /收款金额/);
@@ -139,23 +141,55 @@ test('编辑遇到业务校验保留弹窗提示，遇到版本冲突或记录�
 
 test('逐笔表单按金额与毛利实时计算毛利率，非法或空值显示占位', () => {
   const props = reactive({ channel: 'cash', amount: '20.00', productName: '', profit: '3.20', disabled: false, showRate: true });
+  const events = [];
   const deps = {
-    computed, parseProfitCents, profitRate, ReceiptChannelChoice: {},
-    defineProps: () => props, defineEmits: () => () => {}
+    computed, ref, channels, parseProfitCents, profitRate,
+    defineProps: () => props, defineEmits: () => (event, ...args) => events.push([event, ...args])
   };
-  const execute = new Function(...Object.keys(deps), `${scriptOf(fieldsFile)}\nreturn { rate };`);
-  const { rate } = execute(...Object.values(deps));
-  assert.equal(rate.value, '16.00%');
+  const execute = new Function(...Object.keys(deps),
+    `${scriptOf(fieldsFile)}\nreturn { rate, channelOptions, selectChannel, onFieldFocus, activeField };`);
+  const fields = execute(...Object.values(deps));
+  assert.deepEqual(fields.channelOptions.map(({ label }) => label), ['现金', '微信', '支付宝', '其他']);
+  assert.equal(fields.rate.value, '16.00%');
   props.profit = '-2.20';
   props.amount = '10.10';
-  assert.equal(rate.value, '-21.78%');
+  assert.equal(fields.rate.value, '-21.78%');
   props.profit = '';
-  assert.equal(rate.value, '—');
+  assert.equal(fields.rate.value, '—');
   props.profit = 'abc';
-  assert.equal(rate.value, '—');
+  assert.equal(fields.rate.value, '—');
   props.profit = '1';
   props.amount = '0';
-  assert.equal(rate.value, '—');
+  assert.equal(fields.rate.value, '—');
+
+  fields.selectChannel('wechat');
+  assert.deepEqual(events.at(-1), ['update:channel', 'wechat']);
+  fields.onFieldFocus('amount');
+  assert.equal(fields.activeField.value, 'amount');
+  assert.deepEqual(events.at(-1), ['field-focus', 'amount']);
+  const count = events.length;
+  props.disabled = true;
+  fields.selectChannel('alipay');
+  assert.equal(events.length, count);
+
+  assert.match(fieldsFile, /<slot\s*\/>/);
+  assert.match(fieldsFile, /quick-amount-card/);
+  assert.match(fieldsFile, /quick-channels/);
+  assert.match(fieldsFile, /quick-grid/);
+  assert.match(fieldsFile, /quick-actions/);
+  assert.match(fieldsFile, /<input/);
+  assert.doesNotMatch(fieldsFile, /wd-input|ReceiptChannelChoice/);
+});
+
+test('编辑弹窗复用记一笔表单组件并保留迁移提示与提交契约', () => {
+  assert.match(editorFile, /<receipt-item-fields/);
+  assert.match(editorFile, /:submit-text="submitText"/);
+  assert.match(editorFile, /:submitting="saving"/);
+  assert.match(editorFile, /@submit="save"/);
+  assert.match(editorFile, /@field-focus="onFieldFocus"/);
+  assert.match(editorFile, /class="item-edit-meta" :class="\{ 'receipt-hint': moved \}"/);
+  assert.match(editorFile, /useKeyboardSheet\(\{ maxHeight: 400 \}\)/);
+  assert.doesNotMatch(editorFile, /item-edit-hint|wd-input/);
 });
 
 test('逐笔明细接入编辑弹窗并在保存、冲突和关闭待确认提交后刷新列表', async () => {

@@ -1,9 +1,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { computed, nextTick, reactive, ref, shallowRef, watch } from '../miniprogram/node_modules/vue/index.mjs';
-import { channels, channelLabel, formatMoney } from '../miniprogram/src/services/period.js';
-import { parseProfitCents, profitRate } from '../miniprogram/src/services/receipt-profit.js';
+import { nextTick, reactive, ref, shallowRef, watch } from '../miniprogram/node_modules/vue/index.mjs';
+import { channelLabel, formatMoney } from '../miniprogram/src/services/period.js';
 
 const page = await readFile(new URL('../miniprogram/src/components/QuickReceipt.vue', import.meta.url), 'utf8');
 const script = page.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .+;\s*$/gm, '');
@@ -17,7 +16,7 @@ function createQuickReceipt(t, write = async ({ channel, amount }) => ({
   const sessionUser = shallowRef({ id: 'admin' });
   const props = reactive({ pageActive: true });
   const dependencies = {
-    computed, reactive, ref, shallowRef, watch, nextTick, channels, channelLabel, formatMoney, parseProfitCents, profitRate,
+    reactive, ref, shallowRef, watch, nextTick, channelLabel, formatMoney,
     useKeyboardSheet: () => ({ keyboardHeight: ref(0), scrollStyle: ref('') }),
     defineExpose: () => {},
     onUnmounted: (callback) => { state.unmount = callback; },
@@ -34,7 +33,7 @@ function createQuickReceipt(t, write = async ({ channel, amount }) => ({
     todayPeriod: () => state.today
   };
   const execute = new Function(...Object.keys(dependencies), `${script}
-    return { start, close, open, form, save, tip, error, rate, channelOptions, selectChannel };`);
+    return { start, close, open, form, save, tip, error };`);
   return { ...execute(...Object.values(dependencies)), state, saved, sessionUser, props };
 }
 
@@ -122,24 +121,16 @@ test('切页和卸载清理提示，延迟到达的成功响应只刷新数据',
   assert.equal(receipt.tip.value, '');
 });
 
-test('记一笔按金额卡片、横排渠道与双列输入排布，毛利率实时计算', (t) => {
-  const receipt = createQuickReceipt(t);
-  assert.deepEqual(receipt.channelOptions.map(({ label }) => label), ['现金', '微信', '支付宝', '其他']);
-  receipt.form.amount = '26';
-  receipt.form.profit = '3.10';
-  assert.equal(receipt.rate.value, '11.92%');
-  receipt.form.profit = '-2.20';
-  receipt.form.amount = '10.10';
-  assert.equal(receipt.rate.value, '-21.78%');
-  receipt.form.profit = '';
-  assert.equal(receipt.rate.value, '—');
-  receipt.selectChannel('wechat');
-  assert.equal(receipt.form.channel, 'wechat');
-
-  const order = ['quick-amount-card', 'quick-channels', 'quick-grid', 'quick-actions'].map((name) => page.indexOf(name));
-  assert.ok(order.every((index) => index > -1));
-  assert.deepEqual(order, [...order].sort((a, b) => a - b));
-  assert.match(page, /id="field-profit"[\s\S]*id="field-product"/);
+test('记一笔复用共享表单组件并传入保存与重试文案', () => {
+  assert.match(page, /<receipt-item-fields/);
+  assert.match(page, /v-model:channel="form\.channel"/);
+  assert.match(page, /:amount-focus="focus"/);
+  assert.match(page, /:submit-text="pending \? '重试确认' : '保存收款'"/);
+  assert.match(page, /:submitting="busy"/);
+  assert.match(page, /@submit="save"/);
+  assert.doesNotMatch(page, /class="quick-amount-card"/);
+  assert.doesNotMatch(page, /class="quick-channels"/);
+  assert.doesNotMatch(page, /class="quick-grid"/);
 });
 
 test('保存失败不显示成功提示，待确认重试沿用原提交', async (t) => {
