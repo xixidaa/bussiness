@@ -346,15 +346,6 @@ async function openReportMenu() {
   }
 }
 
-async function openSettingsMenu() {
-  try {
-    const { tapIndex } = await uni.showActionSheet({ itemList: ['注销登录'] });
-    if (tapIndex === 0) await logout();
-  } catch (error) {
-    // 用户取消菜单时不提示。
-  }
-}
-
 function yoyKey() {
   return [sessionUser.value?.id, filters.range, filters.day, filters.month, metric.value].join('|');
 }
@@ -747,52 +738,21 @@ onPullDownRefresh(async () => {
         <text class="store-name" @tap="onHeadingTap">{{ sessionUser.storeName || sessionUser.name }}</text>
         <view class="hero-actions">
           <view class="hero-pill" role="button" hover-class="pill-pressed" @tap="openReportMenu">周 / 月 / 年报表</view>
-          <view class="hero-pill hero-pill--ghost" role="button" hover-class="pill-pressed" @tap="openSettingsMenu">设置</view>
+          <view class="hero-pill hero-pill--ghost" :class="{ 'hero-pill--disabled': leaving }" role="button" hover-class="pill-pressed" @tap="logout">注销</view>
         </view>
       </view>
       <view v-if="!sessionUser" class="hero-top">
         <text class="store-name">收款台账</text>
       </view>
 
-      <view class="hero-tabs" role="tablist">
-        <view v-for="tab in heroTabs" :key="tab.value" class="hero-tab" :class="{ 'hero-tab--on': filters.range === tab.value }"
-          role="tab" @tap="changeRange(tab.value)">{{ tab.payload }}</view>
-      </view>
-
-      <template v-if="summary">
-        <view class="hero-label">{{ heroTitle }}（{{ rangeLabel }}）</view>
-        <view class="hero-amount">{{ formatMoney(summary.total.amount) }}</view>
-        <view class="hero-badges">
-          <text v-if="heroChange && heroChange.percent != null" class="hero-badge" :class="'hero-badge--' + trendClass(heroChange.percent)">
-            {{ heroChange.label }} {{ changeText(heroChange.percent) }}
-          </text>
-          <text v-else class="hero-sub">暂无环比数据</text>
-          <text v-if="heroChange && heroChange.value != null" class="hero-prev">{{ heroChange.prevLabel }} {{ formatMoney(heroChange.value) }}</text>
-        </view>
-      </template>
-      <template v-else>
-        <view class="hero-label">{{ heroTitle }}</view>
-        <view class="hero-amount hero-amount--mode">{{ isYearComparison ? '年度收款对比' : (loading ? '加载中…' : '暂无收款数据') }}</view>
-        <view v-if="isYearComparison" class="hero-badges"><text class="hero-sub">所选年份 {{ filters.years.join(' / ') }} · 下方查看趋势与渠道对比</text></view>
-      </template>
-    </view>
-
-    <view class="dash-body">
-      <view v-if="networkMessage" class="receipt-hint receipt-hint-box">{{ networkMessage }}</view>
-      <view v-if="logoutError" class="error notice">{{ logoutError }}</view>
-      <view v-if="error && !dashboard" class="panel load-error">
-        <text class="error">{{ error }}</text>
-        <text class="link-btn" role="button" @tap="load({ refreshDaily: true })">重试</text>
-      </view>
-
-      <!-- 叠层今昨对比白卡 -->
+      <!-- 今昨实时卡：放在所有维度筛选之前，避免夹在筛选与筛选结果之间 -->
       <view class="overlay-card">
         <view v-if="todayRow || yesterdayRow" class="dual-grid">
           <view class="dual-col dual-col--tap" role="button" hover-class="cell-pressed" @tap="openToday">
             <view class="dual-k dual-k--brand">{{ todayRow?.label || '今日' }} · {{ (todayRow?.date || today).slice(5) }}</view>
             <view class="dual-v">{{ todayRow?.summary ? formatMoney(todayRow.summary.total.amount) : '—' }}</view>
             <view class="dual-sub">
-              <template v-if="todayRow?.summary">{{ todayRow.summary.total.people }} 笔 · <text :class="'txt-' + trendClass(dayChange)">{{ formatPercent(dayChange) }}</text></template>
+              <template v-if="todayRow?.summary">{{ todayRow.summary.total.people }} 笔<text class="dual-delta" :class="'dual-delta--' + trendClass(dayChange)">{{ formatPercent(dayChange) }}</text></template>
               <template v-else>
                 <text>{{ todayRow?.error ? '加载失败' : '今日暂无收款' }}</text>
                 <text v-if="!todayRow?.error" class="dual-cta" role="button" @tap.stop="openQuickReceipt">去记一笔 ›</text>
@@ -815,19 +775,91 @@ onPullDownRefresh(async () => {
         </view>
       </view>
 
-      <!-- 四枚 KPI 小卡 -->
-      <view class="kpi-grid">
+      <view class="hero-tabs" role="tablist">
+        <view v-for="tab in heroTabs" :key="tab.value" class="hero-tab" :class="{ 'hero-tab--on': filters.range === tab.value }"
+          role="tab" @tap="changeRange(tab.value)">{{ tab.payload }}</view>
+      </view>
+
+      <!-- 周期筛选集中在 Hero，与上方时间胶囊组成完整筛选区 -->
+      <view v-if="!isYearComparison" class="hero-period">
+        <template v-if="filters.range === 'current'">
+          <view class="hp-btn" role="button" aria-label="上一个月" hover-class="pill-pressed" @tap="shiftMonth(-1)">‹</view>
+          <view class="hp-label" role="button" @tap="openPicker">{{ periodSummary }} ▾</view>
+          <view class="hp-btn" :class="{ 'hp-btn--dis': !canShiftNextMonth }" role="button" aria-label="下一个月" hover-class="pill-pressed" @tap="shiftMonth(1)">›</view>
+        </template>
+        <view v-else class="hp-range" role="button" @tap="openPicker">{{ periodSummary }} · {{ isLatestPeriod ? '截至今日' : '自定义' }} ▾</view>
+      </view>
+      <view v-else class="hero-years">
+        <scroll-view scroll-x class="hp-year-scroll">
+          <view class="hp-year-chips">
+            <view v-for="year in yearOptions" :key="year" class="hp-year-chip" :class="{ 'hp-year-chip--on': filters.years.includes(year) }"
+              role="button" @tap="toggleYear(year)">{{ year }}</view>
+          </view>
+        </scroll-view>
+      </view>
+
+      <template v-if="summary">
+        <view class="hero-label">{{ heroTitle }}（{{ rangeLabel }}）</view>
+        <view class="hero-amount">{{ formatMoney(summary.total.amount) }}</view>
+        <view class="hero-badges">
+          <text v-if="heroChange && heroChange.percent != null" class="hero-badge" :class="'hero-badge--' + trendClass(heroChange.percent)">
+            {{ heroChange.label }} {{ changeText(heroChange.percent) }}
+          </text>
+          <text v-else class="hero-sub">暂无环比数据</text>
+          <text v-if="heroChange && heroChange.value != null" class="hero-prev">{{ heroChange.prevLabel }} {{ formatMoney(heroChange.value) }}</text>
+        </view>
+      </template>
+      <template v-else-if="isYearComparison">
+        <!-- 年度对比只保留大号标题，具体年份由上方年份胶囊表达 -->
+        <view class="hero-amount">年度收款对比</view>
+      </template>
+      <template v-else>
+        <view class="hero-label">{{ heroTitle }}</view>
+        <view class="hero-amount hero-amount--mode">{{ loading ? '加载中…' : '暂无收款数据' }}</view>
+      </template>
+    </view>
+
+    <view class="dash-body">
+      <!-- 所选周期的指标小卡：上浮叠在 Hero 下沿；仅本月进行中显示本月预估，其余维度为三列 -->
+      <view v-if="summary" class="kpi-grid" :class="{ 'kpi-grid--3': !monthProjection }">
         <view class="kpi">
           <text class="kpi-label">收款笔数</text>
-          <text class="kpi-value">{{ summary ? summary.total.people : '—' }}</text>
+          <text class="kpi-value">{{ summary.total.people }}</text>
         </view>
         <view class="kpi">
           <text class="kpi-label">客单价</text>
-          <text class="kpi-value">{{ summary && summary.total.people ? formatMoney(summary.total.amount / summary.total.people) : '—' }}</text>
+          <text class="kpi-value">{{ summary.total.people ? formatMoney(summary.total.amount / summary.total.people) : '—' }}</text>
         </view>
-        <view id="projection-anchor" class="kpi kpi--tap" role="button" @tap="showProjection">
+        <view v-if="monthProjection" id="projection-anchor" class="kpi kpi--tap" role="button" @tap="showProjection">
           <text class="kpi-label">本月预估</text>
-          <text class="kpi-value kpi-value--brand">{{ monthProjection ? formatKpiMoney(monthProjection.estimated) : '—' }}</text>
+          <text class="kpi-value kpi-value--brand">{{ formatKpiMoney(monthProjection.estimated) }}</text>
+        </view>
+        <view class="kpi">
+          <text class="kpi-label">综合毛利率</text>
+          <text class="kpi-value">{{ periodProfitRate }}</text>
+        </view>
+      </view>
+
+      <view v-if="networkMessage" class="receipt-hint receipt-hint-box">{{ networkMessage }}</view>
+      <view v-if="logoutError" class="error notice">{{ logoutError }}</view>
+      <view v-if="error && !dashboard" class="panel load-error">
+        <text class="error">{{ error }}</text>
+        <text class="link-btn" role="button" @tap="load({ refreshDaily: true })">重试</text>
+      </view>
+
+      <!-- 所选周期的指标小卡：上浮叠在 Hero 下沿；仅本月进行中显示本月预估，其余维度为三列 -->
+      <view v-if="summary" class="kpi-grid" :class="{ 'kpi-grid--3': !monthProjection }">
+        <view class="kpi">
+          <text class="kpi-label">收款笔数</text>
+          <text class="kpi-value">{{ summary.total.people }}</text>
+        </view>
+        <view class="kpi">
+          <text class="kpi-label">客单价</text>
+          <text class="kpi-value">{{ summary.total.people ? formatMoney(summary.total.amount / summary.total.people) : '—' }}</text>
+        </view>
+        <view v-if="monthProjection" id="projection-anchor" class="kpi kpi--tap" role="button" @tap="showProjection">
+          <text class="kpi-label">本月预估</text>
+          <text class="kpi-value kpi-value--brand">{{ formatKpiMoney(monthProjection.estimated) }}</text>
         </view>
         <view class="kpi">
           <text class="kpi-label">综合毛利率</text>
@@ -845,22 +877,8 @@ onPullDownRefresh(async () => {
           </view>
         </view>
 
-        <!-- 周期切换：保留翻月、区间锚点与年份选择 -->
-        <view v-if="!isYearComparison" class="period-bar">
-          <template v-if="filters.range === 'current'">
-            <view class="period-btn" role="button" @tap="shiftMonth(-1)">‹</view>
-            <view class="period-label" role="button" @tap="openPicker">{{ periodSummary }} ▾</view>
-            <view class="period-btn" :class="{ 'period-btn--dis': !canShiftNextMonth }" role="button" @tap="shiftMonth(1)">›</view>
-          </template>
-          <view v-else class="period-range" role="button" @tap="openPicker">{{ periodSummary }} · {{ isLatestPeriod ? '截至今日' : '自定义' }} ▾</view>
-        </view>
-        <view v-else class="year-bar">
-          <scroll-view scroll-x class="year-scroll">
-            <view class="year-chips">
-              <view v-for="year in yearOptions" :key="year" class="year-chip" :class="{ 'year-chip--on': filters.years.includes(year) }"
-                role="button" @tap="toggleYear(year)">{{ year }}</view>
-            </view>
-          </scroll-view>
+        <!-- 周期与年份筛选已上移至 Hero，此处仅保留展示形式切换 -->
+        <view v-if="isYearComparison" class="year-view-bar">
           <view class="seg-tabs seg-tabs--small">
             <view v-for="item in yearViews" :key="item.value" class="seg-tab" :class="{ 'seg-tab--on': yearView === item.value }"
               role="button" @tap="changeYearView(item.value)">{{ item.payload }}</view>
@@ -958,9 +976,9 @@ onPullDownRefresh(async () => {
 .dashboard-page { min-height: 100vh; background: var(--app-bg); padding-bottom: calc(32rpx + env(safe-area-inset-bottom)); font-size: 32rpx; }
 .sec-title { color: var(--app-text); font-size: 34rpx; font-weight: 700; }
 
-/* Hero：固定深色渐变，文字固定浅色 */
+/* Hero：固定深色渐变，文字固定浅色；顺序为 今昨实时 → 维度筛选 → 所选周期概览 */
 .hero {
-  padding: 24rpx 28rpx 100rpx;
+  padding: 20rpx 24rpx 110rpx;
   background: linear-gradient(180deg, var(--app-hero-top) 0%, var(--app-hero-bottom) 100%);
   color: #fff;
 }
@@ -969,11 +987,22 @@ onPullDownRefresh(async () => {
 .hero-actions { display: flex; align-items: center; gap: 12rpx; flex-shrink: 0; }
 .hero-pill { padding: 10rpx 16rpx; border-radius: 28rpx; background: rgba(255,255,255,.14); border: 1rpx solid rgba(255,255,255,.24); color: #fff; font-size: 25rpx; font-weight: 600; white-space: nowrap; }
 .hero-pill--ghost { background: rgba(255,255,255,.1); }
+.hero-pill--disabled { opacity: .5; }
 .pill-pressed { opacity: .78; }
 .hero-tabs { display: flex; gap: 12rpx; margin-top: 28rpx; }
 .hero-tab { flex: 1; min-width: 0; text-align: center; padding: 14rpx 0; border-radius: 16rpx; font-size: 28rpx; color: #d2e8e3; background: rgba(255,255,255,.11); }
 .hero-tab--on { background: #fff; color: #0f625a; font-weight: 700; box-shadow: 0 4rpx 12rpx rgba(0,0,0,.12); }
-.hero-label { margin-top: 32rpx; color: #cfe6e1; font-size: 28rpx; }
+.hero-period { display: flex; align-items: center; justify-content: center; gap: 20rpx; margin-top: 20rpx; }
+.hp-btn { display: flex; align-items: center; justify-content: center; width: 56rpx; height: 56rpx; border-radius: 16rpx; background: rgba(255,255,255,.14); color: #fff; font-size: 34rpx; }
+.hp-btn--dis { opacity: .4; }
+.hp-label { padding: 8rpx 16rpx; color: #fff; font-size: 30rpx; font-weight: 700; }
+.hp-range { min-width: 0; max-width: 100%; padding: 12rpx 24rpx; border-radius: 999rpx; background: rgba(255,255,255,.14); color: #fff; font-size: 26rpx; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hero-years { margin-top: 20rpx; }
+.hp-year-scroll { width: 100%; white-space: nowrap; }
+.hp-year-chips { display: inline-flex; gap: 12rpx; }
+.hp-year-chip { padding: 8rpx 22rpx; border-radius: 999rpx; background: rgba(255,255,255,.14); color: #d2e8e3; font-size: 26rpx; }
+.hp-year-chip--on { background: #fff; color: #0f625a; font-weight: 700; }
+.hero-label { margin-top: 28rpx; color: #cfe6e1; font-size: 28rpx; }
 .hero-amount { margin-top: 8rpx; color: #fff; font-size: 72rpx; line-height: 1.2; font-weight: 700; letter-spacing: 1rpx; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .hero-amount--mode { font-size: 52rpx; }
 .hero-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 14rpx; margin-top: 18rpx; }
@@ -983,28 +1012,35 @@ onPullDownRefresh(async () => {
 .hero-badge--neutral { background: #eef2f4; color: #526473; }
 .hero-prev, .hero-sub { color: #d2e8e3; font-size: 25rpx; }
 
-.dash-body { padding: 0 24rpx; }
-/* 叠层卡上浮覆盖 Hero 下沿 */
-.overlay-card { position: relative; z-index: 2; margin-top: -80rpx; margin-bottom: 24rpx; padding: 30rpx 26rpx 22rpx; background: var(--app-card); border: 1rpx solid var(--app-border); border-radius: 32rpx; box-shadow: 0 18rpx 44rpx rgba(12,40,50,.14); }
+.dash-body { padding: 24rpx 24rpx 0; }
+/* 今昨实时卡：方案 A 深色半透明玻璃感，融入 Hero 渐变，不依赖 backdrop-filter，兼容安卓与暗色 */
+.overlay-card { position: relative; z-index: 2; margin-top: 24rpx; padding: 30rpx 26rpx 22rpx; background: linear-gradient(135deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.08) 100%); border: 1rpx solid rgba(255,255,255,.22); border-radius: 32rpx; box-shadow: inset 0 1rpx 0 rgba(255,255,255,.16), 0 16rpx 40rpx rgba(6,26,32,.12); }
 .dual-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 22rpx; }
 .dual-col { min-width: 0; }
-.dual-col--border { border-left: 1rpx solid var(--app-border-light); padding-left: 22rpx; }
+.dual-col--border { border-left: 1rpx solid rgba(255,255,255,.18); padding-left: 22rpx; }
 .dual-col--tap { border-radius: 12rpx; }
 .cell-pressed { opacity: .75; }
-.dual-k { color: var(--app-text-muted); font-size: 26rpx; margin-bottom: 8rpx; }
-.dual-k--brand { color: var(--app-brand-strong); font-weight: 600; }
-.dual-v { color: var(--app-text); font-size: 46rpx; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.dual-v--alt { color: var(--app-text-2); }
-.dual-sub { margin-top: 6rpx; color: var(--app-text-muted); font-size: 26rpx; }
-.dual-cta { margin-left: 8rpx; color: var(--app-brand); font-weight: 600; }
+.dual-k { color: #bfe2d9; font-size: 26rpx; margin-bottom: 8rpx; }
+.dual-k--brand { color: #7de8d2; font-weight: 600; }
+.dual-v { color: #ffffff; font-size: 46rpx; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dual-v--alt { color: rgba(255,255,255,.88); font-size: 44rpx; }
+.dual-sub { display: flex; align-items: center; flex-wrap: wrap; gap: 10rpx; margin-top: 6rpx; color: #cde8e1; font-size: 26rpx; }
+.dual-delta { padding: 2rpx 10rpx; border-radius: 8rpx; font-size: 24rpx; line-height: 1.4; font-weight: 600; }
+.dual-delta--up { color: #ffb0ba; background: rgba(255,130,145,.16); }
+.dual-delta--down { color: #8be8b0; background: rgba(120,230,160,.16); }
+.dual-delta--neutral { color: #cde8e1; background: rgba(255,255,255,.10); }
+.dual-cta { color: #7de8d2; font-weight: 600; }
+.dual-loading { padding: 12rpx 0; color: #cde8e1; font-size: 28rpx; text-align: center; }
 .load-error { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin-top: 16rpx; padding: 22rpx 24rpx; font-size: 28rpx; }
-.dual-loading { padding: 12rpx 0; font-size: 28rpx; text-align: center; }
-.overlap-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 22rpx; padding-top: 18rpx; border-top: 1rpx solid var(--app-border-light); font-size: 28rpx; }
-.foot-label { color: var(--app-text-muted); }
-.foot-value { color: var(--app-text); font-weight: 700; font-size: 30rpx; }
-.foot-link, .link-btn { color: var(--app-brand); font-size: 28rpx; font-weight: 600; }
+.overlap-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 22rpx; padding-top: 18rpx; border-top: 1rpx solid rgba(255,255,255,.14); font-size: 28rpx; }
+.foot-label { color: #bfe2d9; }
+.foot-value { color: #ffffff; font-weight: 700; font-size: 30rpx; }
+.foot-link { color: #7de8d2; font-size: 28rpx; font-weight: 600; }
+.link-btn { color: var(--app-brand); font-size: 28rpx; font-weight: 600; }
 
-.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12rpx; margin-bottom: 24rpx; }
+/* KPI 上浮叠在 Hero 下沿 */
+.kpi-grid { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12rpx; margin-top: -104rpx; margin-bottom: 20rpx; }
+.kpi-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .kpi { display: flex; flex-direction: column; gap: 10rpx; padding: 20rpx 10rpx; background: var(--app-card); border: 1rpx solid var(--app-border); border-radius: 24rpx; min-width: 0; }
 .kpi--tap:active { opacity: .8; }
 .kpi-label { color: var(--app-text-muted); font-size: 24rpx; line-height: 1.3; }
@@ -1017,17 +1053,8 @@ onPullDownRefresh(async () => {
 .seg-tab { padding: 8rpx 14rpx; border-radius: 10rpx; color: var(--app-text-2); font-size: 26rpx; }
 .seg-tab--on { background: var(--app-card); color: var(--app-brand-strong); font-weight: 700; }
 .seg-tabs--small { margin-top: 12rpx; }
-
-.period-bar { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin-top: 20rpx; }
-.period-btn { width: 60rpx; height: 60rpx; border-radius: 14rpx; background: var(--app-surface-2); color: var(--app-brand-strong); font-size: 38rpx; display: flex; align-items: center; justify-content: center; }
-.period-btn--dis { color: var(--app-text-muted); opacity: .45; }
-.period-label { font-size: 32rpx; font-weight: 700; color: var(--app-text); }
-.period-range { font-size: 28rpx; color: var(--app-text-2); padding: 10rpx 16rpx; border-radius: 14rpx; background: var(--app-surface-2); }
-.year-bar { margin-top: 18rpx; }
-.year-scroll { width: 100%; white-space: nowrap; }
-.year-chips { display: inline-flex; gap: 12rpx; }
-.year-chip { padding: 8rpx 20rpx; border-radius: 999rpx; background: var(--app-surface-2); color: var(--app-text-muted); font-size: 28rpx; }
-.year-chip--on { background: var(--app-brand-btn); color: #fff; font-weight: 600; }
+.year-view-bar { margin-top: 16rpx; }
+.year-view-bar .seg-tabs--small { margin-top: 0; }
 
 .chart-toolbar { margin-top: 20rpx; }
 .legend-row { display: flex; align-items: center; flex-wrap: wrap; gap: 16rpx; }

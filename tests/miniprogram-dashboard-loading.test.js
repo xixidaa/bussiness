@@ -43,11 +43,12 @@ function createPage({ currentUser = { id: 'admin' }, overrides = {} } = {}) {
     loadDailyOverview: () => pendingDaily.promise,
     loadDailyProfit: (today, read) => loadTwoDayProfit(today, read),
     receiptItemsApi: { read: async () => ({ data: { days: [] } }) },
+    signOut: async () => ({}),
     uni: { showToast() {} },
     ...overrides
   };
   const execute = new Function(...Object.keys(dependencies), `${script}
-return { load, changeRange, dashboard, dailyOverview, dailyProfits, dailyRows, loading, toggleYoy, showYoy, changeMetric, metric, yoyPoints };`);
+return { load, changeRange, dashboard, dailyOverview, dailyProfits, dailyRows, loading, toggleYoy, showYoy, changeMetric, metric, yoyPoints, logout, leaving };`);
   return { ...execute(...Object.values(dependencies)), state, sessionUser, pendingSession, pendingDaily, pendingDashboards };
 }
 
@@ -295,4 +296,37 @@ test('同比去年曲线默认关闭，开启按需拉取并缓存，切到毛�
   assert.equal(page.showYoy.value, false);
   await page.toggleYoy();
   assert.equal(page.showYoy.value, false, '毛利指标下不开启同比曲线');
+});
+
+test('设置胶囊改为直接注销，点击执行 signOut 并回到登录页', async () => {
+  assert.match(page, /@tap="logout">注销<\/view>/);
+  assert.doesNotMatch(page, /openSettingsMenu|>设置<\/view>/);
+
+  let signOutCount = 0;
+  const relaunches = [];
+  const pageInstance = createPage({ overrides: {
+    signOut: async () => { signOutCount += 1; return {}; },
+    uni: { showToast() {}, reLaunch: (options) => relaunches.push(options.url) }
+  } });
+  await pageInstance.logout();
+  assert.equal(signOutCount, 1);
+  assert.deepEqual(relaunches, ['/pages/login/index']);
+  assert.equal(pageInstance.leaving.value, false);
+});
+
+test('首页顺序为今昨实时、维度筛选、周期概览；本月预估仅当月显示，年度对比文案精简', () => {
+  const todayIdx = page.indexOf('class="overlay-card"');
+  const tabsIdx = page.indexOf('class="hero-tabs"');
+  const periodIdx = page.indexOf('class="hero-period"');
+  const amountIdx = page.indexOf('class="hero-amount"');
+  assert.ok(todayIdx > 0 && todayIdx < tabsIdx, '今日卡位于筛选上方');
+  assert.ok(tabsIdx < periodIdx, '时间胶囊后紧跟周期筛选');
+  assert.ok(periodIdx < amountIdx, '周期筛选完成后才是大金额展示区');
+  assert.doesNotMatch(page, /period-bar|year-bar/, '趋势卡内不再重复月份/年份筛选');
+  assert.match(page, /v-if="summary" class="kpi-grid" :class="\{ 'kpi-grid--3': !monthProjection \}"/);
+  assert.match(page, /v-if="monthProjection" id="projection-anchor"/);
+  const yearBranch = page.match(/<template v-else-if="isYearComparison">([\s\S]*?)<\/template>/);
+  assert.ok(yearBranch && /<view class="hero-amount">年度收款对比<\/view>/.test(yearBranch[1]));
+  assert.ok(!/hero-label|hero-sub/.test(yearBranch[1]), '年度对比不再渲染重复小字与说明行');
+  assert.doesNotMatch(page, /下方查看趋势与渠道对比/);
 });
