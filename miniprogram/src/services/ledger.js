@@ -112,6 +112,15 @@ export function groupDayRecords(records) {
     });
 }
 
+export function groupChannelTotals(records) {
+  return ALL_CHANNEL_VALUES
+    .map((channel) => {
+      const items = records.filter((row) => row.channel === channel);
+      return items.length ? { channel, ...sumLedgerRows(items) } : null;
+    })
+    .filter(Boolean);
+}
+
 export function buildMonthCalendar(parentPeriod, dayTotals = {}, today = '') {
   const [year, month] = parentPeriod.slice(0, 7).split('-').map(Number);
   const offset = (new Date(year, month - 1, 1).getDay() + 6) % 7;

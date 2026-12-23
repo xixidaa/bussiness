@@ -31,7 +31,7 @@ function createPage({ currentUser = { id: 'admin' }, overrides = {} } = {}) {
     dueReports, loadReport, estimateMonthTotal,
     createTripleTap: () => () => {}, openDebugLog: () => {},
     useNetworkRecovery: () => ref(''),
-    channels: [], todayPeriod: () => '2026-12-11',
+    channels: [], todayPeriod: () => '2026-12-11', openDayListInLedger: () => {},
     getSessionToken: () => state.token, getMutationCount: () => state.mutation,
     sessionUser, requireUser: () => pendingSession.promise,
     receiptApi: { trends() {} }, createTrendBatcher: () => () => {},

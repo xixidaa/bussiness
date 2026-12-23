@@ -1,7 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { emptyDashboardSummary, sumDashboardRows } from '../client/src/utils/dashboard.js';
-import { dashboardTrend, loadDailyOverview, loadDailyProfit, loadDashboard, monthToDateComparison, todayEntryTarget } from '../miniprogram/src/services/dashboard.js';
+import { readFile } from 'node:fs/promises';
+import { ref } from '../miniprogram/node_modules/vue/index.mjs';
+import { dashboardTrend, loadDailyOverview, loadDailyProfit, loadDashboard, monthToDateComparison } from '../miniprogram/src/services/dashboard.js';
 import { filterLedgerRows, ledgerQuery, parseLedgerFilters } from '../miniprogram/src/services/ledger.js';
 
 function row(period, amount, people = 0, cash = 0) {
@@ -11,39 +13,41 @@ function row(period, amount, people = 0, cash = 0) {
   return { period, summary: sumDashboardRows([{ summary }]) };
 }
 
-test('今日无记录时新建，单渠道时携带原记录 ID 进入编辑', async () => {
-  const day = '2026-12-13';
-  const records = [];
-  const list = async (query) => {
-    assert.deepEqual(query, { granularity: 'day', period: day });
-    return { data: records };
-  };
-  const create = await todayEntryTarget(day, undefined, list, assert.fail);
-  assert.equal(create.url, '/pages/entry/edit?from=dashboard&granularity=day&period=2026-12-13');
-  records.push({ id: 'original', channel: 'cash', amount: 100, remark: '保留原备注' });
-  const edit = await todayEntryTarget(day, undefined, list, assert.fail);
-  assert.equal(edit.url, create.url + '&channel=cash&id=original');
+const dashFile = await readFile(new URL('../miniprogram/src/pages/dashboard/index.vue', import.meta.url), 'utf8');
+const mixFile = await readFile(new URL('../miniprogram/src/components/DashboardChannelMix.vue', import.meta.url), 'utf8');
+const chartFile = await readFile(new URL('../miniprogram/src/components/ReceiptChart.vue', import.meta.url), 'utf8');
+
+test('首页今日卡片与今日明细入口直接跳台账，不再弹渠道选择或走编辑跳转', async () => {
+  const fnMatch = dashFile.match(/async function openToday\(\) \{[\s\S]*?\n\}/);
+  assert.ok(fnMatch, '找到 openToday 函数');
+  assert.doesNotMatch(dashFile, /todayEntryTarget/);
+  assert.doesNotMatch(fnMatch[0], /showActionSheet|navigateTo|selectReceiptInLedger/);
+  assert.match(dashFile, /@tap="openToday"/);
+  assert.match(dashFile, /@tap\.stop="openQuickReceipt"/);
+
+  const opened = [];
+  const switched = [];
+  const toasts = [];
+  const build = new Function('openingToday', 'leaving', 'openDayListInLedger', 'todayPeriod', 'uni', `return (${fnMatch[0]});`);
+  const openToday = build(
+    ref(false), ref(false),
+    (period) => opened.push(period),
+    () => '2026-12-23',
+    { switchTab: async (arg) => { switched.push(arg); }, showToast: (arg) => toasts.push(arg), showActionSheet: () => { throw new Error('不应弹出渠道选择'); } }
+  );
+  await openToday();
+  assert.deepEqual(opened, ['2026-12-23']);
+  assert.deepEqual(switched, [{ url: '/pages/ledger/index' }]);
+  assert.deepEqual(toasts, []);
 });
 
-test('今日多渠道按固定顺序选择，点击渠道直接定位，取消选择不跳转', async () => {
-  const day = '2026-12-13';
-  const list = async () => ({ data: [{ id: 'a', channel: 'other' }, { id: 'b', channel: 'alipay' }] });
-  const selected = await todayEntryTarget(day, undefined, list, async (options) => {
-    assert.deepEqual(options.map((option) => option.label), ['支付宝', '其他']);
-    return options[1].value;
-  });
-  assert.match(selected.url, /&channel=other&id=a$/);
-  const direct = await todayEntryTarget(day, 'alipay', list, assert.fail);
-  assert.match(direct.url, /&channel=alipay&id=b$/);
-  assert.equal(await todayEntryTarget(day, undefined, list, async () => null), null);
-});
-
-test('今日渠道已被删除或明细请求失败时，不误入新建或其他渠道', async () => {
-  const day = '2026-12-13';
-  const stale = await todayEntryTarget(day, 'wechat', async () => ({ data: [] }), assert.fail);
-  assert.match(stale.error, /记录已变更/);
-  const failed = await todayEntryTarget(day, undefined, async () => ({ error: '加载失败' }), assert.fail);
-  assert.deepEqual(failed, { error: '加载失败' });
+test('首页文字与首页趋势图坐标字号已放大且不影响历史概览页默认字号', () => {
+  assert.doesNotMatch(dashFile, /\.kpi-label\s*\{[^}]*font-size:\s*20rpx/);
+  assert.doesNotMatch(dashFile, /\.profit-s\s*\{[^}]*font-size:\s*20rpx/);
+  assert.match(dashFile, /\.kpi-label\s*\{[^}]*font-size:\s*24rpx/);
+  assert.match(dashFile, /:label-font-size="12"/);
+  assert.doesNotMatch(mixFile, /font-size:\s*20rpx/);
+  assert.match(chartFile, /labelFontSize:\s*\{\s*type:\s*Number,\s*default:\s*10\s*\}/);
 });
 
 async function loadMonth(today, monthly, daily, period = today.slice(0, 7)) {

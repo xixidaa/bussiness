@@ -10,11 +10,12 @@ const props = defineProps({
   bars: { type: Boolean, default: false },
   area: { type: Boolean, default: true },
   selectable: { type: Boolean, default: true },
-  selectedIndex: { type: Number, default: -1 }
+  selectedIndex: { type: Number, default: -1 },
+  labelFontSize: { type: Number, default: 10 }
 });
 const emit = defineEmits(['select']);
 const instance = getCurrentInstance().proxy;
-const padding = { left: 41, right: 9, top: 12, bottom: 26 };
+const defaultPadding = { left: 41, right: 9, top: 12, bottom: 26 };
 let frame;
 let disposed = false;
 
@@ -26,6 +27,9 @@ function labelValue(value) {
 }
 
 function drawTrend({ ctx, width, height }) {
+  const padding = props.labelFontSize >= 12
+    ? { ...defaultPadding, left: 48, bottom: 30 }
+    : defaultPadding;
   const count = props.labels.length;
   if (!count) return;
   const plotWidth = width - padding.left - padding.right;
@@ -46,7 +50,7 @@ function drawTrend({ ctx, width, height }) {
 
   const dark = systemTheme.value === 'dark';
   const palette = chartPalette(dark);
-  ctx.font = '10px sans-serif';
+  ctx.font = `${props.labelFontSize}px sans-serif`;
   ctx.lineWidth = 1;
   ctx.fillStyle = palette.axis;
   ctx.strokeStyle = palette.grid;
@@ -233,7 +237,7 @@ onBeforeUnmount(() => {
   uni.offWindowResize(measure);
 });
 
-watch(() => [props.labels, props.series, props.slices, props.bars, props.area, props.selectedIndex, systemTheme.value], render);
+watch(() => [props.labels, props.series, props.slices, props.bars, props.area, props.selectedIndex, props.labelFontSize, systemTheme.value], render);
 </script>
 
 <template>

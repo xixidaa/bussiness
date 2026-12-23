@@ -31,6 +31,10 @@ export function selectReceiptInLedger({ granularity, period, channel }, { saved 
   ledgerFilter = { granularity, parentPeriod: period.slice(0, granularity === 'day' ? 7 : 4), channel, saved, ...(openItems ? { period, receiptId } : {}) };
 }
 
+export function openDayListInLedger(period) {
+  ledgerFilter = { granularity: 'day', parentPeriod: period.slice(0, 7), expandDate: period };
+}
+
 export function takeLedgerFilter() {
   const filter = ledgerFilter;
   ledgerFilter = null;

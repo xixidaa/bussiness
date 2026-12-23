@@ -8,9 +8,9 @@ import ReceiptChart from '../../components/ReceiptChart.vue';
 import ReceiptPeriodPicker from '../../components/ReceiptPeriodPicker.vue';
 import { annualChannelAnalysis, annualTrend } from '../../services/annual-dashboard.js';
 import { createTripleTap, openDebugLog } from '../../services/debug-log.js';
-import { createTrendBatcher, dashboardTrend, estimateMonthTotal, loadDailyOverview, loadDailyProfit, loadDashboard, monthToDateComparison, todayEntryTarget } from '../../services/dashboard.js';
+import { createTrendBatcher, dashboardTrend, estimateMonthTotal, loadDailyOverview, loadDailyProfit, loadDashboard, monthToDateComparison } from '../../services/dashboard.js';
 import { getMutationCount, getSessionToken, receiptApi, receiptItemsApi, requireUser, sessionUser, signOut } from '../../services/merchant.js';
-import { channels, formatLocalPeriod, formatMoney, periodTimestamp, selectReceiptInLedger, todayPeriod } from '../../services/period.js';
+import { channels, formatLocalPeriod, formatMoney, openDayListInLedger, periodTimestamp, todayPeriod } from '../../services/period.js';
 import { profitAnnualComparison, profitPeriods, profitRate, totalProfit } from '../../services/receipt-profit.js';
 import { changeText } from '../../services/reports.js';
 import { useNetworkRecovery } from '../../services/use-network-recovery.js';
@@ -672,32 +672,14 @@ function changeYearView(value) {
 }
 
 async function openToday() {
-  const day = todayRow.value;
-  if (!day) return;
-  const owner = sessionUser.value?.id;
-  if (!owner || openingToday.value || leaving.value) return;
-  if (day.date !== todayPeriod()) {
-    load({ refreshDaily: true });
-    return;
-  }
+  if (openingToday.value || leaving.value) return;
   openingToday.value = true;
-  const version = dailySequence;
-  const active = () => version === dailySequence && sessionUser.value?.id === owner;
   try {
-    const target = await todayEntryTarget(day.date, null, receiptApi.list, async (options) => {
-      if (!active()) return;
-      const { tapIndex } = await uni.showActionSheet({ itemList: options.map((item) => item.label) });
-      return options[tapIndex]?.value;
-    });
-    if (!active() || !target) return;
-    if (target.error) uni.showToast({ title: target.error, icon: 'none' });
-    else if (target.ledgerReceipt) {
-      selectReceiptInLedger(target.ledgerReceipt, { openItems: true, receiptId: target.ledgerReceipt.id });
-      await uni.switchTab({ url: '/pages/ledger/index' });
-    } else await uni.navigateTo({ url: target.url });
+    openDayListInLedger(todayPeriod());
+    await uni.switchTab({ url: '/pages/ledger/index' });
   } catch (failure) {
-    if (active() && !failure.errMsg?.includes('cancel')) {
-      uni.showToast({ title: '打开录入失败，请重试', icon: 'none' });
+    if (!failure?.errMsg?.includes('cancel')) {
+      uni.showToast({ title: '打开台账失败，请重试', icon: 'none' });
     }
   } finally {
     openingToday.value = false;
@@ -904,7 +886,7 @@ onPullDownRefresh(async () => {
 
         <template v-if="hasTrend && dashboard">
           <receipt-chart v-if="!quickOpen" :labels="chart.labels" :series="chartSeries" :bars="chart.bars" :area="!isYearComparison"
-            :selectable="!isAnnualTotal" :selected-index="activeChartIndex" @select="selectedIndex = $event" />
+            :label-font-size="12" :selectable="!isAnnualTotal" :selected-index="activeChartIndex" @select="selectedIndex = $event" />
         </template>
         <view v-else class="chart-empty muted">
           {{ error ? '加载失败，请下拉重试' : loading ? '正在加载趋势…' : metric === 'profit' && profitError ? '毛利数据加载失败' : metric === 'profit' && !profitResult ? '正在加载毛利…' : '所选范围暂无记录' }}
@@ -973,8 +955,8 @@ onPullDownRefresh(async () => {
 </template>
 
 <style scoped lang="scss">
-.dashboard-page { min-height: 100vh; background: var(--app-bg); padding-bottom: calc(32rpx + env(safe-area-inset-bottom)); }
-.sec-title { color: var(--app-text); font-size: 30rpx; font-weight: 700; }
+.dashboard-page { min-height: 100vh; background: var(--app-bg); padding-bottom: calc(32rpx + env(safe-area-inset-bottom)); font-size: 32rpx; }
+.sec-title { color: var(--app-text); font-size: 34rpx; font-weight: 700; }
 
 /* Hero：固定深色渐变，文字固定浅色 */
 .hero {
@@ -982,24 +964,24 @@ onPullDownRefresh(async () => {
   background: linear-gradient(180deg, var(--app-hero-top) 0%, var(--app-hero-bottom) 100%);
   color: #fff;
 }
-.hero-top { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; min-height: 56rpx; }
-.store-name { color: #fff; font-size: 32rpx; font-weight: 700; overflow-wrap: anywhere; }
+.hero-top { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; min-height: 56rpx; }
+.store-name { flex: 1; min-width: 0; color: #fff; font-size: 36rpx; font-weight: 700; overflow-wrap: anywhere; }
 .hero-actions { display: flex; align-items: center; gap: 12rpx; flex-shrink: 0; }
-.hero-pill { padding: 10rpx 20rpx; border-radius: 28rpx; background: rgba(255,255,255,.14); border: 1rpx solid rgba(255,255,255,.24); color: #fff; font-size: 22rpx; font-weight: 600; white-space: nowrap; }
+.hero-pill { padding: 10rpx 16rpx; border-radius: 28rpx; background: rgba(255,255,255,.14); border: 1rpx solid rgba(255,255,255,.24); color: #fff; font-size: 25rpx; font-weight: 600; white-space: nowrap; }
 .hero-pill--ghost { background: rgba(255,255,255,.1); }
 .pill-pressed { opacity: .78; }
 .hero-tabs { display: flex; gap: 12rpx; margin-top: 28rpx; }
-.hero-tab { flex: 1; min-width: 0; text-align: center; padding: 14rpx 0; border-radius: 16rpx; font-size: 24rpx; color: #d2e8e3; background: rgba(255,255,255,.11); }
+.hero-tab { flex: 1; min-width: 0; text-align: center; padding: 14rpx 0; border-radius: 16rpx; font-size: 28rpx; color: #d2e8e3; background: rgba(255,255,255,.11); }
 .hero-tab--on { background: #fff; color: #0f625a; font-weight: 700; box-shadow: 0 4rpx 12rpx rgba(0,0,0,.12); }
-.hero-label { margin-top: 32rpx; color: #cfe6e1; font-size: 24rpx; }
-.hero-amount { margin-top: 8rpx; color: #fff; font-size: 66rpx; line-height: 1.2; font-weight: 700; letter-spacing: 1rpx; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.hero-amount--mode { font-size: 48rpx; }
+.hero-label { margin-top: 32rpx; color: #cfe6e1; font-size: 28rpx; }
+.hero-amount { margin-top: 8rpx; color: #fff; font-size: 72rpx; line-height: 1.2; font-weight: 700; letter-spacing: 1rpx; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.hero-amount--mode { font-size: 52rpx; }
 .hero-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 14rpx; margin-top: 18rpx; }
-.hero-badge { padding: 4rpx 14rpx; border-radius: 10rpx; font-size: 22rpx; font-weight: 600; }
+.hero-badge { padding: 4rpx 12rpx; border-radius: 10rpx; font-size: 25rpx; font-weight: 600; }
 .hero-badge--up { background: #fdeef0; color: #b42336; }
 .hero-badge--down { background: #e5f5ea; color: #15803d; }
 .hero-badge--neutral { background: #eef2f4; color: #526473; }
-.hero-prev, .hero-sub { color: #d2e8e3; font-size: 22rpx; }
+.hero-prev, .hero-sub { color: #d2e8e3; font-size: 25rpx; }
 
 .dash-body { padding: 0 24rpx; }
 /* 叠层卡上浮覆盖 Hero 下沿 */
@@ -1009,42 +991,42 @@ onPullDownRefresh(async () => {
 .dual-col--border { border-left: 1rpx solid var(--app-border-light); padding-left: 22rpx; }
 .dual-col--tap { border-radius: 12rpx; }
 .cell-pressed { opacity: .75; }
-.dual-k { color: var(--app-text-muted); font-size: 22rpx; margin-bottom: 8rpx; }
+.dual-k { color: var(--app-text-muted); font-size: 26rpx; margin-bottom: 8rpx; }
 .dual-k--brand { color: var(--app-brand-strong); font-weight: 600; }
-.dual-v { color: var(--app-text); font-size: 42rpx; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.dual-v { color: var(--app-text); font-size: 46rpx; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .dual-v--alt { color: var(--app-text-2); }
-.dual-sub { margin-top: 6rpx; color: var(--app-text-muted); font-size: 22rpx; }
+.dual-sub { margin-top: 6rpx; color: var(--app-text-muted); font-size: 26rpx; }
 .dual-cta { margin-left: 8rpx; color: var(--app-brand); font-weight: 600; }
-.load-error { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin-top: 16rpx; padding: 22rpx 24rpx; font-size: 24rpx; }
-.dual-loading { padding: 12rpx 0; font-size: 24rpx; text-align: center; }
-.overlap-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 22rpx; padding-top: 18rpx; border-top: 1rpx solid var(--app-border-light); font-size: 24rpx; }
+.load-error { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin-top: 16rpx; padding: 22rpx 24rpx; font-size: 28rpx; }
+.dual-loading { padding: 12rpx 0; font-size: 28rpx; text-align: center; }
+.overlap-foot { display: flex; align-items: center; justify-content: space-between; margin-top: 22rpx; padding-top: 18rpx; border-top: 1rpx solid var(--app-border-light); font-size: 28rpx; }
 .foot-label { color: var(--app-text-muted); }
-.foot-value { color: var(--app-text); font-weight: 700; font-size: 26rpx; }
-.foot-link, .link-btn { color: var(--app-brand); font-size: 24rpx; font-weight: 600; }
+.foot-value { color: var(--app-text); font-weight: 700; font-size: 30rpx; }
+.foot-link, .link-btn { color: var(--app-brand); font-size: 28rpx; font-weight: 600; }
 
-.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 14rpx; margin-bottom: 24rpx; }
-.kpi { display: flex; flex-direction: column; gap: 10rpx; padding: 20rpx 14rpx; background: var(--app-card); border: 1rpx solid var(--app-border); border-radius: 24rpx; min-width: 0; }
+.kpi-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12rpx; margin-bottom: 24rpx; }
+.kpi { display: flex; flex-direction: column; gap: 10rpx; padding: 20rpx 10rpx; background: var(--app-card); border: 1rpx solid var(--app-border); border-radius: 24rpx; min-width: 0; }
 .kpi--tap:active { opacity: .8; }
-.kpi-label { color: var(--app-text-muted); font-size: 20rpx; white-space: nowrap; }
-.kpi-value { color: var(--app-text); font-size: 26rpx; line-height: 1.25; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.kpi-label { color: var(--app-text-muted); font-size: 24rpx; line-height: 1.3; }
+.kpi-value { color: var(--app-text); font-size: 30rpx; line-height: 1.3; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .kpi-value--brand { color: var(--app-brand-strong); }
 
 .trend-panel { padding: 24rpx; }
 .trend-head, .chart-toolbar, .profit-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; flex-wrap: wrap; }
 .seg-tabs { display: inline-flex; padding: 4rpx; border-radius: 14rpx; background: var(--app-surface-2); gap: 4rpx; }
-.seg-tab { padding: 8rpx 18rpx; border-radius: 10rpx; color: var(--app-text-2); font-size: 22rpx; }
+.seg-tab { padding: 8rpx 14rpx; border-radius: 10rpx; color: var(--app-text-2); font-size: 26rpx; }
 .seg-tab--on { background: var(--app-card); color: var(--app-brand-strong); font-weight: 700; }
 .seg-tabs--small { margin-top: 12rpx; }
 
 .period-bar { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin-top: 20rpx; }
-.period-btn { width: 56rpx; height: 56rpx; border-radius: 14rpx; background: var(--app-surface-2); color: var(--app-brand-strong); font-size: 36rpx; display: flex; align-items: center; justify-content: center; }
+.period-btn { width: 60rpx; height: 60rpx; border-radius: 14rpx; background: var(--app-surface-2); color: var(--app-brand-strong); font-size: 38rpx; display: flex; align-items: center; justify-content: center; }
 .period-btn--dis { color: var(--app-text-muted); opacity: .45; }
-.period-label { font-size: 28rpx; font-weight: 700; color: var(--app-text); }
-.period-range { font-size: 24rpx; color: var(--app-text-2); padding: 10rpx 16rpx; border-radius: 14rpx; background: var(--app-surface-2); }
+.period-label { font-size: 32rpx; font-weight: 700; color: var(--app-text); }
+.period-range { font-size: 28rpx; color: var(--app-text-2); padding: 10rpx 16rpx; border-radius: 14rpx; background: var(--app-surface-2); }
 .year-bar { margin-top: 18rpx; }
 .year-scroll { width: 100%; white-space: nowrap; }
 .year-chips { display: inline-flex; gap: 12rpx; }
-.year-chip { padding: 8rpx 20rpx; border-radius: 999rpx; background: var(--app-surface-2); color: var(--app-text-muted); font-size: 24rpx; }
+.year-chip { padding: 8rpx 20rpx; border-radius: 999rpx; background: var(--app-surface-2); color: var(--app-text-muted); font-size: 28rpx; }
 .year-chip--on { background: var(--app-brand-btn); color: #fff; font-weight: 600; }
 
 .chart-toolbar { margin-top: 20rpx; }
@@ -1052,33 +1034,33 @@ onPullDownRefresh(async () => {
 .legend-item { display: flex; align-items: center; gap: 8rpx; }
 .legend-dot { width: 12rpx; height: 12rpx; border-radius: 50%; }
 .legend-dash { width: 22rpx; height: 4rpx; border-radius: 2rpx; }
-.legend-label { color: var(--app-text-muted); font-size: 22rpx; }
+.legend-label { color: var(--app-text-muted); font-size: 26rpx; }
 .toolbar-actions { display: flex; gap: 12rpx; flex-wrap: wrap; }
-.tool-chip { padding: 8rpx 16rpx; border-radius: 12rpx; background: var(--app-surface-2); color: var(--app-text-2); font-size: 22rpx; font-weight: 600; }
+.tool-chip { padding: 8rpx 14rpx; border-radius: 12rpx; background: var(--app-surface-2); color: var(--app-text-2); font-size: 26rpx; font-weight: 600; }
 .tool-chip--on { background: var(--app-brand-bg); color: var(--app-brand-strong); }
-.chart-note { margin-top: 10rpx; color: var(--receipt-hint-color); font-size: 20rpx; }
-.chart-empty { padding: 48rpx 0; text-align: center; font-size: 24rpx; }
+.chart-note { margin-top: 10rpx; color: var(--receipt-hint-color); font-size: 24rpx; }
+.chart-empty { padding: 48rpx 0; text-align: center; font-size: 28rpx; }
 
-.summary-bar { margin-top: 12rpx; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8rpx 16rpx; padding: 18rpx 20rpx; border-radius: 18rpx; background: var(--app-brand-bg); font-size: 24rpx; }
+.summary-bar { margin-top: 12rpx; display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8rpx 16rpx; padding: 18rpx 20rpx; border-radius: 18rpx; background: var(--app-brand-bg); font-size: 28rpx; }
 .summary-label { color: var(--app-text); font-weight: 600; }
-.summary-value { color: var(--app-text); font-weight: 700; font-size: 28rpx; }
-.summary-side { font-size: 22rpx; font-weight: 600; }
+.summary-value { color: var(--app-text); font-weight: 700; font-size: 32rpx; }
+.summary-side { font-size: 26rpx; font-weight: 600; }
 .annual-list { margin-top: 16rpx; }
-.annual-row { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 14rpx 0; border-top: 1rpx solid var(--app-border-light); color: var(--app-text); font-size: 24rpx; }
-.annual-value { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+.annual-row { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 14rpx 0; border-top: 1rpx solid var(--app-border-light); color: var(--app-text); font-size: 28rpx; }
+.annual-value { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; line-height: 1.4; }
 
 .txt-up { color: var(--app-danger); }
 .txt-down { color: var(--app-success); }
 .txt-neutral, .txt-muted { color: var(--app-text-muted); }
 
 .profit-panel { padding: 24rpx; }
-.profit-fail { display: flex; align-items: center; justify-content: space-between; margin-top: 16rpx; font-size: 24rpx; }
-.profit-loading { margin-top: 16rpx; font-size: 24rpx; }
+.profit-fail { display: flex; align-items: center; justify-content: space-between; margin-top: 16rpx; font-size: 28rpx; }
+.profit-loading { margin-top: 16rpx; font-size: 28rpx; }
 .profit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18rpx; margin-top: 20rpx; }
 .profit-box { display: flex; flex-direction: column; gap: 6rpx; padding: 20rpx; border-radius: 20rpx; background: var(--app-profit-bg); min-width: 0; }
-.profit-k { color: var(--app-text-2); font-size: 22rpx; }
-.profit-v { color: var(--app-brand-strong); font-size: 36rpx; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.profit-s { color: var(--app-text-muted); font-size: 20rpx; }
+.profit-k { color: var(--app-text-2); font-size: 26rpx; line-height: 1.35; }
+.profit-v { color: var(--app-brand-strong); font-size: 40rpx; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.profit-s { color: var(--app-text-muted); font-size: 24rpx; line-height: 1.35; }
 .profit-s.receipt-hint { color: var(--receipt-hint-color); font-weight: 600; }
 .quick-receipt-spacing { height: 150rpx; }
 
@@ -1086,7 +1068,7 @@ onPullDownRefresh(async () => {
 .projection-mask { position: fixed; inset: 0; z-index: 900; background: var(--app-mask); }
 .projection-tip { position: absolute; left: 32rpx; right: 32rpx; box-sizing: border-box; padding: 28rpx 30rpx; background: var(--app-overlay-bg); border: 1rpx solid var(--app-overlay-border); border-radius: 20rpx; box-shadow: var(--app-overlay-shadow); }
 .projection-tip-head { display: flex; align-items: center; gap: 12rpx; margin-bottom: 14rpx; }
-.projection-tip-icon { flex: 0 0 34rpx; width: 34rpx; height: 34rpx; line-height: 34rpx; text-align: center; border-radius: 50%; background: var(--app-tip-icon-bg); color: var(--app-on-brand); font-size: 24rpx; font-weight: 700; }
-.projection-tip-title { font-size: 30rpx; font-weight: 700; color: var(--app-text); }
-.projection-tip-body { display: block; font-size: 26rpx; line-height: 1.7; color: var(--receipt-hint-color); }
+.projection-tip-icon { flex: 0 0 38rpx; width: 38rpx; height: 38rpx; line-height: 38rpx; text-align: center; border-radius: 50%; background: var(--app-tip-icon-bg); color: var(--app-on-brand); font-size: 26rpx; font-weight: 700; }
+.projection-tip-title { font-size: 34rpx; font-weight: 700; color: var(--app-text); }
+.projection-tip-body { display: block; font-size: 30rpx; line-height: 1.45; color: var(--receipt-hint-color); }
 </style>

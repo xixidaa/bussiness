@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { computed, nextTick, reactive, ref, shallowRef } from '../miniprogram/node_modules/vue/index.mjs';
 import {
-  ALL_CHANNEL_VALUES, buildMonthCalendar, filterLedgerRows, groupDayRecords, ledgerQuery,
+  ALL_CHANNEL_VALUES, buildMonthCalendar, filterLedgerRows, groupChannelTotals, groupDayRecords, ledgerQuery,
   parseLedgerFilters, quickRangeDates, requiredMonthScopes, shiftMonth, sumLedgerRows
 } from '../miniprogram/src/services/ledger.js';
 import { channelLabel, formatMoney } from '../miniprogram/src/services/period.js';
@@ -31,7 +31,7 @@ function createPage({ currentUser = { id: 'admin' }, overrides = {} } = {}) {
     useToast: () => ({ error() {}, success() {} }),
     useDialog: () => ({ confirm: () => Promise.reject(new Error('cancel')) }),
     filterLedgerRows, ledgerQuery, parseLedgerFilters,
-    ALL_CHANNEL_VALUES, buildMonthCalendar, groupDayRecords, quickRangeDates, requiredMonthScopes, shiftMonth, sumLedgerRows,
+    ALL_CHANNEL_VALUES, buildMonthCalendar, groupChannelTotals, groupDayRecords, quickRangeDates, requiredMonthScopes, shiftMonth, sumLedgerRows,
     receiptApi: { list: (params) => {
       const request = deferred();
       state.list.push({ params, ...request });
@@ -60,7 +60,7 @@ function createPage({ currentUser = { id: 'admin' }, overrides = {} } = {}) {
       ledgerCache, openDetail, closeDetail, handleDetailVisibility, detailRow, detailReceiptId,
       viewMode, selectedChannels, quickRange, filterCount, filterSheetOpen, allSelected, dayGroups, visibleDayGroups,
       toggleChannel, selectAllChannels, applyQuickRange, openFilterSheet, applyAdvanced, resetFilterFields, clearAllFilters,
-      isDayExpanded, toggleDay, draft, applied, selectedDate
+      isDayExpanded, toggleDay, draft, applied, selectedDate, monthChannelTotals, restoreMonthView, selectCalendarDay, setViewMode, onNativePeriodChange
     };`);
   return { ...execute(...Object.values(dependencies)), state, sessionUser };
 }
@@ -346,4 +346,82 @@ test('按天分组默认展开最新一天，点击切换展开状态', async ()
   assert.equal(page.isDayExpanded('2026-12-11'), false);
   page.toggleDay('2026-12-10');
   assert.equal(page.isDayExpanded('2026-12-10'), true);
+});
+
+test('展开状态变更立即触发响应式依赖更新（防止 hasOwnProperty 未追踪回归）', async () => {
+  const page = createPage();
+  const first = page.load();
+  (await started(page, 0)).resolve({ data: [row('d1', '2026-12-10'), row('d2', '2026-12-11')] });
+  await first;
+
+  const targetFlag = computed(() => page.isDayExpanded('2026-12-10'));
+  const latestFlag = computed(() => page.isDayExpanded('2026-12-11'));
+  assert.equal(targetFlag.value, false);
+  assert.equal(latestFlag.value, true);
+
+  page.toggleDay('2026-12-10');
+  assert.equal(targetFlag.value, true, '首次点击折叠项后 computed 必须立即变为 true');
+
+  page.toggleDay('2026-12-11');
+  assert.equal(latestFlag.value, false, '再次点击默认展开项后 computed 必须立即变为 false');
+});
+
+test('日历点日期后可通过恢复整月清除高亮并切回整月查询与汇总', async () => {
+  const page = createPage();
+  page.setViewMode('calendar');
+  assert.equal(page.selectedDate.value, '');
+
+  page.selectCalendarDay({ inMonth: true, future: false, period: '2026-12-11' });
+  assert.equal(page.selectedDate.value, '2026-12-11');
+
+  page.applyQuickRange('today');
+  assert.deepEqual(page.query.value, { granularity: 'day', period: '2026-12-11' });
+  page.selectCalendarDay({ inMonth: true, future: false, period: '2026-12-11' });
+  page.restoreMonthView();
+
+  assert.equal(page.selectedDate.value, '');
+  assert.equal(page.quickRange.value, 'month');
+  assert.deepEqual(page.query.value, { granularity: 'day', parentPeriod: '2026-12' });
+  assert.deepEqual(page.monthChannelTotals.value, []);
+});
+
+test('首页今日跳入台账展示整月列表、全选渠道并展开定位今日卡片', async (t) => {
+  const scrolled = [];
+  const originalUni = globalThis.uni;
+  globalThis.uni = {
+    pageScrollTo: (options) => scrolled.push(options.selector),
+    showToast() {},
+    stopPullDownRefresh() {}
+  };
+  t.after(() => { globalThis.uni = originalUni; });
+
+  const page = createPage();
+  page.state.filter = { granularity: 'day', parentPeriod: '2026-12', expandDate: '2026-12-11' };
+  page.state.show();
+
+  assert.equal(page.granularity.value, 'day');
+  assert.equal(page.viewMode.value, 'list');
+  assert.equal(page.quickRange.value, 'month');
+  assert.deepEqual(page.query.value, { granularity: 'day', parentPeriod: '2026-12' });
+  assert.equal(page.detailReceiptId.value, null);
+  assert.equal(page.allSelected.value, true);
+  assert.equal(page.isDayExpanded('2026-12-11'), true);
+  assert.equal(page.isDayExpanded('2026-12-10'), false);
+
+  const request = await started(page, 0);
+  request.resolve({ data: [row('today-w', '2026-12-11', 'wechat'), row('yday-a', '2026-12-10', 'alipay')] });
+  await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.ok(scrolled.includes('#day-2026-12-11'), '数据渲染后滚动定位到今日卡片');
+});
+
+test('抽屉样式为顶层选择器且不依赖 root-portal 外的 .ledger-c 祖先', () => {
+  const style = page.match(/<style scoped[^>]*>([\s\S]*?)<\/style>/)[1];
+  for (const cls of ['filter-sheet', 'fs-head', 'fs-title', 'fs-modes', 'fs-mode', 'fs-actions', 'fs-reset', 'fs-apply']) {
+    assert.ok(new RegExp(`(?:^|\\n)\\s*\\.${cls}(?:[\\s.{:,]|$)`).test(style), `缺少顶层抽屉样式 .${cls}`);
+    assert.ok(!style.includes(`.ledger-c .${cls}`), `抽屉样式 .${cls} 不应嵌套在 .ledger-c 下`);
+  }
+  assert.doesNotMatch(style, /\.ledger-c\s+\.(?:fs-|filter-sheet)/);
+  assert.doesNotMatch(page, /hidden-picker/);
+  assert.doesNotMatch(script, /hasOwnProperty/);
+  assert.match(page, /<wd-popup :model-value="!!detailRow" v-if="detailRow" position="bottom"/);
 });

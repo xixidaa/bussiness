@@ -82,22 +82,22 @@ function deltaClass(row) {
 <style scoped>
 .mix-panel { padding: 24rpx; }
 .mix-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
-.sec-title { color: var(--app-text); font-size: 30rpx; font-weight: 700; }
-.mix-caption { font-size: 20rpx; }
-.mix-year { width: 164rpx; }
-.mix-fallback { margin-top: 12rpx; font-size: 21rpx; }
+.sec-title { color: var(--app-text); font-size: 34rpx; font-weight: 700; }
+.mix-caption { font-size: 24rpx; }
+.mix-year { width: 196rpx; }
+.mix-fallback { margin-top: 12rpx; font-size: 25rpx; }
 .stack-bar { display: flex; height: 22rpx; margin: 22rpx 0 20rpx; border-radius: 11rpx; overflow: hidden; gap: 4rpx; background: var(--app-surface-3); }
 .stack-bar > view { flex-shrink: 0; height: 100%; }
 .mix-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16rpx; }
 .mix-cell { min-width: 0; padding: 18rpx; border-radius: 18rpx; background: var(--app-surface); border: 1rpx solid var(--app-border-light); }
 .cell-head { display: flex; align-items: center; justify-content: space-between; gap: 8rpx; }
-.cell-name { display: flex; align-items: center; gap: 8rpx; color: var(--app-text); font-size: 24rpx; font-weight: 600; }
+.cell-name { display: flex; align-items: center; gap: 8rpx; color: var(--app-text); font-size: 28rpx; font-weight: 600; }
 .dot { width: 14rpx; height: 14rpx; border-radius: 50%; flex-shrink: 0; }
-.cell-pct { color: var(--app-brand-strong); font-size: 26rpx; font-weight: 700; font-variant-numeric: tabular-nums; }
-.cell-amount { display: block; margin-top: 10rpx; color: var(--app-text); font-size: 28rpx; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.cell-delta { display: block; margin-top: 6rpx; font-size: 20rpx; line-height: 1.35; overflow-wrap: anywhere; }
+.cell-pct { color: var(--app-brand-strong); font-size: 30rpx; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cell-amount { display: block; margin-top: 10rpx; color: var(--app-text); font-size: 32rpx; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cell-delta { display: block; margin-top: 6rpx; font-size: 24rpx; line-height: 1.4; overflow-wrap: anywhere; }
 .delta-up { color: var(--app-danger); }
 .delta-down { color: var(--app-success); }
 .delta-muted { color: var(--app-text-muted); }
-.mix-empty { margin-top: 20rpx; padding: 24rpx 0 8rpx; font-size: 24rpx; text-align: center; }
+.mix-empty { margin-top: 20rpx; padding: 24rpx 0 8rpx; font-size: 28rpx; text-align: center; }
 </style>

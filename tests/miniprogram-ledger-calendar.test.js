@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  buildMonthCalendar, filterLedgerRows, groupDayRecords, quickRangeDates, requiredMonthScopes, shiftMonth
+  buildMonthCalendar, filterLedgerRows, groupChannelTotals, groupDayRecords, quickRangeDates, requiredMonthScopes, shiftMonth
 } from '../miniprogram/src/services/ledger.js';
 
 const baseFilters = { start: '', end: '', remark: '', min: null, max: null };
@@ -44,6 +44,21 @@ test('按天聚合排序、渠道顺序与分位精度正确', () => {
   assert.deepEqual(groups[0].channels, ['wechat', 'alipay', 'cash']);
   assert.equal(groups[0].amount, 10.3);
   assert.equal(groups[0].people, 4);
+});
+
+test('整月各渠道汇总按固定渠道顺序且金额精确', () => {
+  const totals = groupChannelTotals([
+    { channel: 'cash', amount: 0.2, people: 1 },
+    { channel: 'alipay', amount: 20, people: 2 },
+    { channel: 'wechat', amount: 0.1, people: 1 },
+    { channel: 'cash', amount: 0.1, people: 2 }
+  ]);
+  assert.deepEqual(totals, [
+    { channel: 'wechat', amount: 0.1, people: 1 },
+    { channel: 'alipay', amount: 20, people: 2 },
+    { channel: 'cash', amount: 0.3, people: 3 }
+  ]);
+  assert.deepEqual(groupChannelTotals([]), []);
 });
 
 test('月历周首周一、相对热力分档与未来日期规则', () => {

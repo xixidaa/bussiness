@@ -5,7 +5,7 @@ import { useDialog, useToast } from '@wot-ui/ui';
 import LedgerReceiptItems from '../../components/LedgerReceiptItems.vue';
 import ReceiptPeriodPicker from '../../components/ReceiptPeriodPicker.vue';
 import {
-  ALL_CHANNEL_VALUES, buildMonthCalendar, filterLedgerRows, groupDayRecords, ledgerQuery,
+  ALL_CHANNEL_VALUES, buildMonthCalendar, filterLedgerRows, groupChannelTotals, groupDayRecords, ledgerQuery,
   parseLedgerFilters, quickRangeDates, requiredMonthScopes, shiftMonth, sumLedgerRows
 } from '../../services/ledger.js';
 import { getMutationCount, getSessionToken, receiptApi, requireUser, sessionUser } from '../../services/merchant.js';
@@ -54,9 +54,11 @@ const sourceOwner = ref(null);
 const loading = ref(false);
 const error = ref('');
 const limit = ref(20);
-const periodPicker = ref(null);
 const selectedDate = ref('');
-const expandedDays = reactive({});
+// 用 ref 持有不可变映射并整体替换，保证模板与 computed 100% 追踪到展开状态变化。
+const expandedDays = ref(null);
+const focusDay = ref('');
+let pendingScrollDate = '';
 const filters = computed(() => parseLedgerFilters(applied.value));
 // 网络查询固定查全部渠道，渠道多选在前端过滤，共享同一份列表缓存。
 const query = computed(() => {
@@ -114,6 +116,7 @@ const calendarData = computed(() => buildMonthCalendar(parentPeriod.value, dayAm
 const calendarMonthTotal = computed(() => sumLedgerRows(
   dayGroups.value.filter((group) => group.period.startsWith(parentPeriod.value)).flatMap((group) => group.rows)
 ).amount);
+const monthChannelTotals = computed(() => groupChannelTotals(filtered.value?.records || []));
 const selectedDayGroup = computed(() => dayGroups.value.find((group) => group.period === selectedDate.value) || null);
 const selectedDayHidden = computed(() => sumLedgerRows((baseFiltered.value?.records || []).filter(
   (row) => row.period === selectedDate.value && !selectedChannels.value.includes(row.channel)
@@ -126,10 +129,9 @@ const selectedDayTitle = computed(() => {
 });
 const stepperLabel = computed(() => isDaily.value
   ? `${parentPeriod.value.slice(0, 4)}年${parentPeriod.value.slice(5, 7)}月` : `${parentPeriod.value}年`);
-const periodPrecision = computed(() => isDaily.value ? 'month' : 'year');
-const periodTitle = computed(() => isDaily.value ? '选择月份' : '选择年份');
 const canPrevPeriod = computed(() => parentPeriod.value > (isDaily.value ? '2020-01' : '2020'));
 const canNextPeriod = computed(() => parentPeriod.value < (isDaily.value ? today.value.slice(0, 7) : today.value.slice(0, 4)));
+const showFocusMissing = computed(() => Boolean(focusDay.value) && !dayGroups.value.some((group) => group.period === focusDay.value));
 const detailRow = computed(() => detailReceiptId.value && sourceRows.value
   ? sourceRows.value.find((row) => row.id === detailReceiptId.value && row.hasItems) || null
   : null);
@@ -147,6 +149,19 @@ function cachedRows(userId, token, queryKey) {
     && Date.now() - cached.at < LEDGER_CACHE_TTL ? cached.rows : null;
 }
 
+function scrollToFocusDay() {
+  if (!pendingScrollDate) return;
+  const target = pendingScrollDate;
+  pendingScrollDate = '';
+  nextTick(() => {
+    setTimeout(() => {
+      if (typeof uni !== 'undefined' && uni.pageScrollTo) {
+        uni.pageScrollTo({ selector: '#day-' + target, duration: 200, fail: () => {} });
+      }
+    }, 50);
+  });
+}
+
 function storeRows(rows, userId, key, fromDetail, token, mutation) {
   const previous = detailRow.value;
   sourceOwner.value = userId;
@@ -157,7 +172,7 @@ function storeRows(rows, userId, key, fromDetail, token, mutation) {
     ledgerCache.delete(ledgerCache.keys().next().value);
   }
   ledgerCache.set(key, { rows, at: Date.now(), mutation, token });
-  ensureSelectedDate();
+  scrollToFocusDay();
 }
 
 async function load({ force = false, fromDetail = false } = {}) {
@@ -180,7 +195,7 @@ async function load({ force = false, fromDetail = false } = {}) {
       limit.value = 20;
       error.value = '';
       loading.value = false;
-      ensureSelectedDate();
+      scrollToFocusDay();
       return;
     }
   }
@@ -220,26 +235,14 @@ async function load({ force = false, fromDetail = false } = {}) {
 }
 
 function clearExpanded() {
-  for (const key of Object.keys(expandedDays)) delete expandedDays[key];
-}
-
-function resetSelectedDate() {
-  const start = applied.value.start;
-  if (start && applied.value.end === start) selectedDate.value = start;
-  else if (dayGroups.value[0]?.period) selectedDate.value = dayGroups.value[0].period;
-  else selectedDate.value = today.value.slice(0, 7) === parentPeriod.value ? today.value : `${parentPeriod.value}-01`;
-}
-
-function ensureSelectedDate() {
-  if (selectedDate.value && selectedDate.value === applied.value.start && applied.value.start === applied.value.end) return;
-  if (!selectedDayGroup.value) resetSelectedDate();
+  expandedDays.value = null;
 }
 
 function applyFilter() {
   openedId.value = null;
   detailReceiptId.value = null;
   limit.value = 20;
-  ensureSelectedDate();
+  focusDay.value = '';
   if (activeQuery !== requestKey.value || (!loading.value && (!filtered.value || error.value))) load();
 }
 
@@ -268,8 +271,9 @@ function changePeriod(value) {
   applyFilter();
 }
 
-function openPeriodPicker() {
-  periodPicker.value?.open();
+function onNativePeriodChange(event) {
+  const value = String(event?.detail?.value || '');
+  if (value && value !== parentPeriod.value) changePeriod(value);
 }
 
 function stepPeriod(delta) {
@@ -318,21 +322,30 @@ function selectAllChannels() {
 }
 
 function isDayExpanded(period) {
-  return Object.prototype.hasOwnProperty.call(expandedDays, period) ? expandedDays[period] : period === defaultExpandedDay.value;
+  const map = expandedDays.value;
+  return map ? Boolean(map[period]) : period === defaultExpandedDay.value;
 }
 
 function toggleDay(period) {
-  expandedDays[period] = !isDayExpanded(period);
+  const base = expandedDays.value ? { ...expandedDays.value } : { [defaultExpandedDay.value]: true };
+  base[period] = !isDayExpanded(period);
+  expandedDays.value = base;
 }
 
 function setViewMode(mode) {
   viewMode.value = mode;
-  if (mode === 'calendar') ensureSelectedDate();
+  if (mode === 'calendar') selectedDate.value = '';
 }
 
 function selectCalendarDay(cell) {
   if (!cell.inMonth || cell.future) return;
   selectedDate.value = cell.period;
+}
+
+function restoreMonthView() {
+  selectedDate.value = '';
+  if (quickRange.value !== 'month' || dateFilterActive.value) applyQuickRange('month');
+  else applyFilter();
 }
 
 function channelMetaText(row) {
@@ -473,26 +486,45 @@ onShow(() => {
   navigating = false;
   today.value = todayPeriod();
   const filter = takeLedgerFilter();
-  if (filter) {
-    granularity.value = filter.granularity;
-    parentPeriod.value = filter.parentPeriod;
-    selectedChannels.value = [...ALL_CHANNEL_VALUES];
+  if (filter && filter.expandDate) {
+    granularity.value = 'day';
     viewMode.value = 'list';
-    const nextFilters = { ...blankFilters(), start: filter.period || '' };
-    applied.value = nextFilters;
-    Object.assign(draft, nextFilters);
-    quickRange.value = filter.period ? 'custom' : 'month';
-    detailReceiptId.value = filter.receiptId || null;
+    parentPeriod.value = filter.expandDate.slice(0, 7);
+    selectedChannels.value = [...ALL_CHANNEL_VALUES];
+    quickRange.value = 'month';
+    applied.value = blankFilters();
+    Object.assign(draft, applied.value);
+    detailReceiptId.value = null;
     filterSheetOpen.value = false;
     filterError.value = '';
-    selectedDate.value = filter.period || '';
-    clearExpanded();
+    selectedDate.value = filter.expandDate;
+    expandedDays.value = { [filter.expandDate]: true };
+    focusDay.value = filter.expandDate;
+    pendingScrollDate = filter.expandDate;
     sourceRows.value = null;
-    if (filter.saved) nextTick(() => {
-      if (sessionUser.value) toast.success('已保存');
-    });
+  } else {
+    focusDay.value = '';
+    pendingScrollDate = '';
+    if (filter) {
+      granularity.value = filter.granularity;
+      parentPeriod.value = filter.parentPeriod;
+      selectedChannels.value = [...ALL_CHANNEL_VALUES];
+      viewMode.value = 'list';
+      const nextFilters = { ...blankFilters(), start: filter.period || '' };
+      applied.value = nextFilters;
+      Object.assign(draft, nextFilters);
+      quickRange.value = filter.period ? 'custom' : 'month';
+      detailReceiptId.value = filter.receiptId || null;
+      filterSheetOpen.value = false;
+      filterError.value = '';
+      selectedDate.value = filter.period || '';
+      clearExpanded();
+      sourceRows.value = null;
+      if (filter.saved) nextTick(() => {
+        if (sessionUser.value) toast.success('已保存');
+      });
+    }
   }
-  ensureSelectedDate();
   load();
 });
 onPullDownRefresh(async () => {
@@ -532,10 +564,12 @@ onPullDownRefresh(async () => {
           <view class="step-arrow" :class="{ disabled: !canPrevPeriod }" role="button" @tap="stepPeriod(-1)">
             <wd-icon name="left" size="28rpx" />
           </view>
-          <view class="step-label" role="button" @tap="openPeriodPicker">
-            <text>{{ stepperLabel }}</text>
-            <wd-icon name="down" size="20rpx" color="var(--app-text-muted)" />
-          </view>
+          <picker mode="date" class="step-picker" :fields="isDaily ? 'month' : 'year'" :value="parentPeriod" @change="onNativePeriodChange">
+            <view class="step-label">
+              <text>{{ stepperLabel }}</text>
+              <wd-icon name="down" size="20rpx" color="var(--app-text-muted)" />
+            </view>
+          </picker>
           <view class="step-arrow" :class="{ disabled: !canNextPeriod }" role="button" @tap="stepPeriod(1)">
             <wd-icon name="right" size="28rpx" />
           </view>
@@ -550,10 +584,6 @@ onPullDownRefresh(async () => {
             <text>日历</text>
           </view>
         </view>
-      </view>
-      <view class="hidden-picker">
-        <receipt-period-picker ref="periodPicker" :model-value="parentPeriod" :precision="periodPrecision"
-          :today="today" :title="periodTitle" :trigger="false" @update:model-value="changePeriod" />
       </view>
 
       <view v-if="isDaily" class="quick-row">
@@ -613,8 +643,9 @@ onPullDownRefresh(async () => {
         <text class="sec-title">按天查看</text>
         <text class="sec-sub">点击日期展开当天渠道</text>
       </view>
+      <view v-if="showFocusMissing" class="panel muted focus-missing">今日暂无已选渠道收款记录，下方为本月其他日期</view>
       <view v-if="!visibleDayGroups.length && !loading" class="panel muted">当前筛选范围暂无收款记录</view>
-      <view v-for="group in visibleDayGroups" :key="group.period" class="day-card" :class="{ open: isDayExpanded(group.period) }">
+      <view v-for="group in visibleDayGroups" :id="'day-' + group.period" :key="group.period" class="day-card" :class="{ open: isDayExpanded(group.period) }">
         <view class="day-head" role="button" @tap="toggleDay(group.period)">
           <view class="day-head-top">
             <view class="day-date"><text>{{ group.label }}</text><text class="day-week">{{ group.weekday }}</text></view>
@@ -692,44 +723,68 @@ onPullDownRefresh(async () => {
         </view>
       </view>
 
-      <view v-if="selectedDate" class="sel-head">
+      <view class="sel-head">
         <view class="sel-title">
-          <text>{{ selectedDayTitle }}</text>
-          <text v-if="!allSelected" class="filter-pill">已筛选 {{ selectedChannels.length }} 个渠道</text>
+          <text>{{ selectedDate ? selectedDayTitle : `${Number(parentPeriod.slice(5, 7))}月各渠道汇总` }}</text>
+          <text v-if="selectedDate && !allSelected" class="filter-pill">已筛选 {{ selectedChannels.length }} 个渠道</text>
+          <text v-if="!selectedDate" class="month-pill">整月</text>
         </view>
-        <text class="sel-total">{{ formatMoney(selectedDayGroup ? selectedDayGroup.amount : 0) }}</text>
+        <view v-if="selectedDate" class="restore-month-btn" role="button" @tap="restoreMonthView">恢复整月</view>
+        <text v-else class="month-state-hint">当前为整月</text>
       </view>
-      <view v-if="selectedDayGroup" class="sel-card">
-        <wd-swipe-action v-for="row in selectedDayGroup.rows" :key="row.id" class="ch-swipe" :disabled="!!row.hasItems || row.derivedFrom === 'day'"
-          :model-value="openedId === row.id ? 'right' : 'close'" @update:model-value="changeSwipe(row.id, $event)">
-          <view class="ch-row">
-            <view class="ch-left">
-              <wd-tag size="small" :round="false" :color="tagColors[row.channel].text"
-                :bg-color="tagColors[row.channel].background">{{ channelLabel[row.channel] }}</wd-tag>
-              <view class="ch-meta">
-                <text class="ch-sub">{{ channelMetaText(row) }}</text>
-                <text v-if="row.remark" class="ch-remark">{{ row.remark }}</text>
+
+      <!-- 单日明细态 -->
+      <template v-if="selectedDate">
+        <view v-if="selectedDayGroup" class="sel-card">
+          <view class="sel-day-total">当天合计 <text>{{ formatMoney(selectedDayGroup.amount) }}</text></view>
+          <wd-swipe-action v-for="row in selectedDayGroup.rows" :key="row.id" class="ch-swipe" :disabled="!!row.hasItems || row.derivedFrom === 'day'"
+            :model-value="openedId === row.id ? 'right' : 'close'" @update:model-value="changeSwipe(row.id, $event)">
+            <view class="ch-row">
+              <view class="ch-left">
+                <wd-tag size="small" :round="false" :color="tagColors[row.channel].text"
+                  :bg-color="tagColors[row.channel].background">{{ channelLabel[row.channel] }}</wd-tag>
+                <view class="ch-meta">
+                  <text class="ch-sub">{{ channelMetaText(row) }}</text>
+                  <text v-if="row.remark" class="ch-remark">{{ row.remark }}</text>
+                </view>
+              </view>
+              <view class="ch-right">
+                <text class="ch-amount" :class="{ 'amount-long': recordAmount(row) >= 100000 }">{{ formatMoney(recordAmount(row)) }}</text>
+                <text v-if="row.hasItems" class="ch-link" role="button" @tap.stop="openDetail(row)">明细 ›</text>
+                <text v-else-if="row.derivedFrom !== 'day'" class="ch-link" role="button" @tap.stop="edit(row)">编辑 ›</text>
               </view>
             </view>
-            <view class="ch-right">
-              <text class="ch-amount" :class="{ 'amount-long': recordAmount(row) >= 100000 }">{{ formatMoney(recordAmount(row)) }}</text>
-              <text v-if="row.hasItems" class="ch-link" role="button" @tap.stop="openDetail(row)">明细 ›</text>
-              <text v-else-if="row.derivedFrom !== 'day'" class="ch-link" role="button" @tap.stop="edit(row)">编辑 ›</text>
-            </view>
+            <template v-if="!row.hasItems && row.derivedFrom !== 'day'" #right>
+              <view class="record-actions">
+                <view class="record-action edit" role="button" hover-class="pressed" @tap.stop="edit(row)">编辑</view>
+                <view class="record-action delete" role="button" hover-class="pressed" @tap.stop="removeReceipt(row)">删除</view>
+              </view>
+            </template>
+          </wd-swipe-action>
+          <view v-if="!allSelected && selectedDayHidden.people > 0" class="hidden-note">
+            <text>{{ hiddenChannelNames }}（{{ formatMoney(selectedDayHidden.amount) }}）已被筛选隐藏</text>
+            <text class="link-btn" role="button" @tap="selectAllChannels">显示全部 ›</text>
           </view>
-          <template v-if="!row.hasItems && row.derivedFrom !== 'day'" #right>
-            <view class="record-actions">
-              <view class="record-action edit" role="button" hover-class="pressed" @tap.stop="edit(row)">编辑</view>
-              <view class="record-action delete" role="button" hover-class="pressed" @tap.stop="removeReceipt(row)">删除</view>
-            </view>
-          </template>
-        </wd-swipe-action>
-        <view v-if="!allSelected && selectedDayHidden.people > 0" class="hidden-note">
-          <text>{{ hiddenChannelNames }}（{{ formatMoney(selectedDayHidden.amount) }}）已被筛选隐藏</text>
-          <text class="link-btn" role="button" @tap="selectAllChannels">显示全部 ›</text>
         </view>
-      </view>
-      <view v-else-if="selectedDate && !loading" class="panel muted">当天暂无已选渠道收款</view>
+        <view v-else class="panel muted">当天暂无已选渠道收款</view>
+      </template>
+
+      <!-- 整月汇总态 -->
+      <template v-else>
+        <view v-if="monthChannelTotals.length" class="sel-card month-card">
+          <view class="sel-day-total">整月合计 <text>{{ formatMoney(filtered.amount) }}</text></view>
+          <view v-for="item in monthChannelTotals" :key="item.channel" class="ch-row">
+            <view class="ch-left">
+              <wd-tag size="small" :round="false" :color="tagColors[item.channel].text"
+                :bg-color="tagColors[item.channel].background">{{ channelLabel[item.channel] }}</wd-tag>
+              <text class="ch-sub">收款 {{ item.people }} 笔</text>
+            </view>
+            <text class="ch-amount">{{ formatMoney(item.amount) }}</text>
+          </view>
+          <view class="month-tip">点上方日期查看当天明细</view>
+        </view>
+        <view v-else class="panel muted">当前筛选范围暂无收款记录</view>
+      </template>
     </template>
 
     <!-- 月记录列表（保留原有月卡片） -->
@@ -773,47 +828,56 @@ onPullDownRefresh(async () => {
       <wd-button v-if="limit < filtered.records.length" variant="soft" :round="false" block @click="limit += 20">加载更多</wd-button>
     </template>
 
-    <!-- 底部高级筛选抽屉 -->
-    <wd-popup :model-value="filterSheetOpen" position="bottom" root-portal round safe-area-inset-bottom :z-index="945"
-      :close-on-click-modal="false" @update:model-value="handleFilterSheetVisibility">
-      <view class="sheet-body" @touchmove.stop.prevent="noop">
-        <view class="sheet-head">
-          <view class="sheet-title">筛选</view>
-          <view class="sheet-close" role="button" @tap="closeFilterSheet"><wd-icon name="close" size="30rpx" /></view>
+    <!-- 逐笔明细弹层 -->
+    <wd-popup :model-value="!!detailRow" v-if="detailRow" position="bottom" root-portal round safe-area-inset-bottom :z-index="940"
+      :close-on-click-modal="true" @update:model-value="handleDetailVisibility">
+      <view class="detail-popup-body" @touchmove.stop.prevent="noop">
+        <ledger-receipt-items v-if="detailRow" :row="detailRow" :refresh-version="detailRefresh"
+          @changed="load({ force: true, fromDetail: true })" @close="closeDetail" />
+      </view>
+    </wd-popup>
+
+    <!-- 底部高级筛选抽屉（样式类在顶层定义，避免 root-portal 脱离 .ledger-c 祖先） -->
+    <wd-popup :model-value="filterSheetOpen" v-if="filterSheetOpen" position="bottom" root-portal round safe-area-inset-bottom :z-index="945"
+      :close-on-click-modal="true" @update:model-value="handleFilterSheetVisibility">
+      <view class="filter-sheet" @touchmove.stop.prevent="noop">
+        <view class="fs-head">
+          <text class="fs-title">筛选</text>
+          <view class="fs-close" role="button" @tap="closeFilterSheet">关闭</view>
         </view>
 
-        <view class="sheet-block">
-          <view class="sheet-label-row">
+        <view class="fs-block">
+          <view class="fs-label-row">
             <text class="field-label">日期范围</text>
-            <text v-if="draft.start || draft.end" class="link-btn" role="button" @tap="clearDraftDates">清空日期</text>
+            <text v-if="draft.start || draft.end" class="fs-link" role="button" @tap="clearDraftDates">清空日期</text>
           </view>
-          <view class="mode-chips">
-            <view v-for="option in modeOptions" :key="option.value" class="mode-chip" :class="{ on: draft.dateMode === option.value }"
+          <view class="fs-modes">
+            <view v-for="option in modeOptions" :key="option.value" class="fs-mode" :class="{ on: draft.dateMode === option.value }"
               role="button" @tap="setDraftDateMode(option.value)">{{ option.label }}</view>
           </view>
-          <view v-if="draft.dateMode === 'single'" class="drawer-picker">
+          <view v-if="draft.dateMode === 'single'" class="fs-picker">
             <receipt-period-picker v-model="draft.start" :precision="isDaily ? 'day' : 'month'" :today="today"
               :title="isDaily ? '选择指定日期' : '选择指定月份'" />
           </view>
-          <view v-else class="receipt-control-grid drawer-picker">
-            <view>
-              <text class="field-label">{{ isDaily ? '开始日期' : '开始月份' }}</text>
+          <view v-else class="fs-grid2">
+            <view class="fs-grid-cell">
+              <text class="fs-sub-label">{{ isDaily ? '开始日期' : '开始月份' }}</text>
               <receipt-period-picker v-model="draft.start" :precision="isDaily ? 'day' : 'month'" :today="today" title="选择起始时间" />
             </view>
-            <view>
-              <text class="field-label">{{ isDaily ? '结束日期' : '结束月份' }}</text>
+            <view class="fs-grid-cell">
+              <text class="fs-sub-label">{{ isDaily ? '结束日期' : '结束月份' }}</text>
               <receipt-period-picker v-model="draft.end" :precision="isDaily ? 'day' : 'month'" :today="today" title="选择结束时间" />
             </view>
           </view>
         </view>
 
-        <view class="sheet-block">
+        <view class="fs-block">
           <text class="field-label">备注关键词</text>
           <wd-input v-model="draft.remark" custom-class="receipt-input" placeholder="搜索备注" confirm-type="search"
             :maxlength="200" @confirm="applyAdvanced" />
         </view>
 
-        <view class="sheet-block">
+        <view class="fs-block">
           <text class="field-label">金额范围</text>
           <view class="receipt-control-grid">
             <wd-input v-model="draft.min" type="digit" custom-class="receipt-input" placeholder="最低金额" />
@@ -821,24 +885,13 @@ onPullDownRefresh(async () => {
           </view>
         </view>
 
-        <view class="sheet-hint">渠道多选在页面顶部直接勾选，默认全选，改动即时生效。</view>
-        <text v-if="filterError" class="error sheet-error" role="alert">{{ filterError }}</text>
+        <view class="fs-tip">渠道多选在页面顶部勾选，默认全选、即时生效。</view>
+        <text v-if="filterError" class="fs-error error" role="alert">{{ filterError }}</text>
 
-        <view class="sheet-footer">
-          <text class="reset-text" role="button" @tap="resetFilterFields">重置</text>
-          <view class="apply-wrap">
-            <wd-button custom-style="height: 72rpx; border-radius: 999rpx; font-size: 28rpx;" block size="large" @click="applyAdvanced">应用筛选</wd-button>
-          </view>
+        <view class="fs-actions">
+          <view class="fs-reset" role="button" @tap="resetFilterFields">重置</view>
+          <view class="fs-apply" role="button" @tap="applyAdvanced">应用筛选</view>
         </view>
-      </view>
-    </wd-popup>
-
-    <!-- 逐笔明细弹层 -->
-    <wd-popup :model-value="!!detailRow" position="bottom" root-portal round safe-area-inset-bottom :z-index="940"
-      :close-on-click-modal="true" @update:model-value="handleDetailVisibility">
-      <view class="detail-popup-body" @touchmove.stop.prevent="noop">
-        <ledger-receipt-items v-if="detailRow" :row="detailRow" :refresh-version="detailRefresh"
-          @changed="load({ force: true, fromDetail: true })" @close="closeDetail" />
       </view>
     </wd-popup>
   </view>
@@ -846,6 +899,35 @@ onPullDownRefresh(async () => {
 
 <style scoped lang="scss">
 .detail-popup-body { display: flex; flex-direction: column; }
+
+/* 抽屉样式全部顶层定义：root-portal 弹层不在 .ledger-c 内，不能依赖 .ledger-c 祖先选择器 */
+.filter-sheet {
+  box-sizing: border-box;
+  width: 100%;
+  max-height: 82vh;
+  overflow-y: auto;
+  padding: 32rpx 32rpx 28rpx;
+  background: var(--app-card);
+  color: var(--app-text);
+}
+.fs-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8rpx; }
+.fs-title { font-size: 34rpx; font-weight: 700; color: var(--app-text); line-height: 1.3; }
+.fs-close { display: flex; align-items: center; justify-content: center; padding: 10rpx 24rpx; border-radius: 14rpx; background: var(--app-field-bg); color: var(--app-link); font-size: 28rpx; font-weight: 600; }
+.fs-block { margin-top: 20rpx; }
+.fs-label-row { display: flex; align-items: center; justify-content: space-between; }
+.fs-link { font-size: 24rpx; color: var(--app-link); font-weight: 600; padding: 4rpx 8rpx; }
+.fs-modes { display: flex; align-items: center; gap: 16rpx; margin-bottom: 16rpx; }
+.fs-mode { display: flex; align-items: center; justify-content: center; height: 60rpx; padding: 0 26rpx; border-radius: 14rpx; background: var(--app-field-bg); color: var(--app-text-muted-2); font-size: 26rpx; font-weight: 500; box-sizing: border-box; }
+.fs-mode.on { background: var(--app-brand-bg); color: var(--app-brand-strong); font-weight: 700; border: 1rpx solid var(--app-primary-4); }
+.fs-picker { width: 100%; }
+.fs-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16rpx; width: 100%; }
+.fs-grid-cell { min-width: 0; }
+.fs-sub-label { display: block; margin-bottom: 8rpx; font-size: 24rpx; color: var(--app-label); font-weight: 600; }
+.fs-tip { margin-top: 22rpx; font-size: 24rpx; line-height: 1.5; color: var(--app-text-muted); }
+.fs-error { display: block; margin-top: 14rpx; font-size: 24rpx; }
+.fs-actions { display: flex; align-items: center; gap: 20rpx; margin-top: 28rpx; padding-top: 20rpx; border-top: 1rpx solid var(--app-border); }
+.fs-reset { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 200rpx; height: 76rpx; border-radius: 999rpx; background: var(--app-field-bg); color: var(--app-text); font-size: 28rpx; font-weight: 600; }
+.fs-apply { display: flex; align-items: center; justify-content: center; flex: 1; min-width: 0; height: 76rpx; border-radius: 999rpx; background: var(--app-brand-btn); color: #ffffff; font-size: 30rpx; font-weight: 700; }
 
 .ledger-c {
   .filter-top { margin-bottom: 4rpx; }
@@ -867,11 +949,11 @@ onPullDownRefresh(async () => {
   .stepper { display: flex; align-items: center; gap: 16rpx; }
   .step-arrow { display: flex; align-items: center; justify-content: center; width: 48rpx; height: 48rpx; color: var(--app-text-muted-2); }
   .step-arrow.disabled { opacity: .3; }
+  .step-picker { display: inline-flex; }
   .step-label { display: flex; align-items: center; gap: 6rpx; font-size: 28rpx; font-weight: 700; color: var(--app-text); }
   .view-switch { display: flex; align-items: center; height: 56rpx; padding: 4rpx; border-radius: 18rpx; background: var(--app-surface-3); }
   .vs-item { display: inline-flex; align-items: center; gap: 6rpx; height: 48rpx; padding: 0 20rpx; border-radius: 14rpx; font-size: 24rpx; color: var(--app-text-muted-2); font-weight: 500; }
   .vs-item.on { background: var(--app-card); color: var(--app-brand-strong); font-weight: 700; box-shadow: 0 2rpx 6rpx rgba(16, 36, 58, .1); }
-  .hidden-picker { position: absolute; width: 0; height: 0; overflow: hidden; }
 
   .quick-row { display: flex; align-items: center; gap: 12rpx; margin-top: 20rpx; }
   .q-lbl { font-size: 22rpx; color: var(--app-text-muted); flex-shrink: 0; }
@@ -888,7 +970,7 @@ onPullDownRefresh(async () => {
   .ch-grid { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12rpx; }
   .m-chip { display: flex; align-items: center; justify-content: center; gap: 8rpx; height: 60rpx; border-radius: 14rpx; background: var(--app-field-bg); border: 1rpx solid transparent; color: var(--app-text-muted); font-size: 24rpx; font-weight: 500; }
   .m-chip .sq { display: inline-flex; align-items: center; justify-content: center; width: 24rpx; height: 24rpx; border-radius: 6rpx; border: 2rpx solid var(--app-border-input); background: var(--app-card); font-size: 18rpx; line-height: 1; color: inherit; }
-  .m-chip.on { font-weight: 600; border-color: currentColor; }
+  .m-chip.on { font-weight: 600; }
   .m-chip.on .sq { border-color: transparent; background: transparent; color: inherit; font-weight: 700; }
 
   .sum-bar { display: flex; align-items: center; justify-content: space-between; margin-top: 20rpx; padding: 16rpx 24rpx; border-radius: 20rpx; background: var(--app-tint-bg); border: 1rpx solid var(--app-tint-border); }
@@ -901,6 +983,7 @@ onPullDownRefresh(async () => {
   .list-sec-head { display: flex; align-items: center; justify-content: space-between; margin: 20rpx 4rpx 14rpx; }
   .sec-title { font-size: 25rpx; font-weight: 700; color: var(--app-label); }
   .sec-sub { font-size: 21rpx; color: var(--app-text-muted); }
+  .focus-missing { margin-bottom: 16rpx; font-size: 24rpx; }
 
   .day-card { margin-bottom: 20rpx; border: 1rpx solid var(--app-border); border-radius: 24rpx; background: var(--app-card); overflow: hidden; }
   .day-card.open { border-color: var(--app-primary-3); }
@@ -945,11 +1028,17 @@ onPullDownRefresh(async () => {
   .cal-sum-num { color: var(--app-text-green); font-size: 25rpx; font-weight: 700; margin-left: 6rpx; font-variant-numeric: tabular-nums; }
   .cal-tip { font-size: 20rpx; color: var(--app-text-muted); }
 
-  .sel-head { display: flex; align-items: center; justify-content: space-between; margin: 24rpx 4rpx 14rpx; }
-  .sel-title { display: flex; align-items: center; gap: 12rpx; font-size: 28rpx; font-weight: 700; color: var(--app-text); }
+  .sel-head { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin: 24rpx 4rpx 16rpx; }
+  .sel-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10rpx; min-width: 0; flex: 1; font-size: 28rpx; font-weight: 700; color: var(--app-text); }
   .filter-pill { background: var(--app-warn-bg); color: var(--receipt-hint-color); font-size: 20rpx; font-weight: 600; padding: 4rpx 12rpx; border-radius: 10rpx; }
-  .sel-total { font-size: 32rpx; font-weight: 700; color: var(--app-text-green); font-variant-numeric: tabular-nums; }
-  .sel-card { background: var(--app-card); border: 1rpx solid var(--app-border); border-radius: 24rpx; padding: 4rpx 24rpx 8rpx; overflow: hidden; }
+  .month-pill { background: var(--app-brand-bg); color: var(--app-brand-strong); font-size: 20rpx; font-weight: 600; padding: 4rpx 12rpx; border-radius: 10rpx; }
+  .restore-month-btn { display: flex; align-items: center; justify-content: center; flex-shrink: 0; height: 60rpx; padding: 0 28rpx; border-radius: 999rpx; background: var(--app-brand-btn); color: #ffffff; font-size: 28rpx; font-weight: 700; box-shadow: 0 4rpx 12rpx rgba(15, 118, 110, .18); }
+  .month-state-hint { flex-shrink: 0; font-size: 24rpx; color: var(--app-text-muted); }
+  .sel-day-total { display: flex; align-items: center; justify-content: space-between; padding: 14rpx 4rpx 12rpx; border-bottom: 1rpx solid var(--app-border-light); font-size: 24rpx; color: var(--app-text-2); }
+  .sel-day-total text { font-size: 32rpx; font-weight: 700; color: var(--app-text-green); font-variant-numeric: tabular-nums; }
+  .month-tip { padding: 16rpx 0 8rpx; text-align: center; font-size: 22rpx; color: var(--app-text-muted); }
+
+  .sel-card { background: var(--app-card); border: 1rpx solid var(--app-border); border-radius: 24rpx; padding: 0 24rpx 8rpx; overflow: hidden; }
   .hidden-note { display: flex; align-items: center; justify-content: space-between; padding: 16rpx 0 10rpx; border-top: 1rpx dashed var(--app-border); font-size: 21rpx; color: var(--app-text-muted); }
 
   .record { margin-bottom: 20rpx; overflow: hidden; border: 1rpx solid var(--app-border); border-radius: var(--wot-card-radius); background: var(--wot-card-bg); }
@@ -966,22 +1055,5 @@ onPullDownRefresh(async () => {
   .remark { margin-top: 12rpx; overflow-wrap: anywhere; }
   .record-actions { display: flex; align-items: stretch; height: 100%; }
   .record-action { display: flex; align-items: center; justify-content: center; width: 136rpx; color: var(--app-white); font-weight: 600; &.edit { background: var(--app-brand-btn); } &.delete { background: var(--app-delete); } &.pressed { opacity: .8; } }
-
-  /* 筛选抽屉 */
-  .sheet-body { padding: 28rpx 32rpx 20rpx; }
-  .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 20rpx; }
-  .sheet-title { font-size: 34rpx; font-weight: 700; color: var(--app-text); }
-  .sheet-close { display: flex; align-items: center; justify-content: center; width: 52rpx; height: 52rpx; border-radius: 50%; background: var(--app-field-bg); color: var(--app-text-muted-2); }
-  .sheet-block { margin-top: 20rpx; }
-  .sheet-label-row { display: flex; align-items: center; justify-content: space-between; }
-  .mode-chips { display: flex; gap: 14rpx; margin-bottom: 14rpx; }
-  .mode-chip { height: 56rpx; padding: 0 24rpx; border-radius: 14rpx; background: var(--app-field-bg); color: var(--app-text-muted-2); font-size: 24rpx; font-weight: 500; display: flex; align-items: center; }
-  .mode-chip.on { background: var(--app-brand-bg); color: var(--app-brand-strong); font-weight: 600; box-shadow: inset 0 0 0 1rpx var(--app-primary-4); }
-  .drawer-picker { margin-top: 4rpx; }
-  .sheet-hint { margin-top: 22rpx; font-size: 22rpx; color: var(--app-text-muted); line-height: 1.5; }
-  .sheet-error { display: block; margin-top: 14rpx; font-size: 24rpx; }
-  .sheet-footer { display: flex; align-items: center; justify-content: space-between; gap: 24rpx; margin-top: 28rpx; padding-top: 20rpx; border-top: 1rpx dashed var(--app-border); }
-  .reset-text { font-size: 28rpx; color: var(--app-text-muted); padding: 12rpx 16rpx; }
-  .apply-wrap { flex: 1; max-width: 420rpx; }
 }
 </style>

@@ -4,7 +4,6 @@ import {
 } from '../../../client/src/utils/dashboard.js';
 import { loadAnnualDashboard } from './annual-dashboard.js';
 import { dateWindow, monthPeriod, periodStatus } from './dashboard-month.js';
-import { channels } from './period.js';
 
 // 合并同一轮请求，并在本次加载期间复用相同的趋势结果。
 export function createTrendBatcher(fetchTrends) {
@@ -162,24 +161,6 @@ export async function loadDailyProfit(today, readItems) {
   if (response.error) return { error: response.error };
   const days = Object.fromEntries((response.data?.days || []).map((row) => [row.period, row]));
   return { days };
-}
-
-// 速览只有汇总，按当日原始记录确定编辑目标，避免把合计当成单渠道金额。
-export async function todayEntryTarget(period, channel, list, chooseChannel) {
-  const result = await list({ granularity: 'day', period });
-  if (result.error) return { error: result.error };
-  const records = result.data;
-  const base = `/pages/entry/edit?from=dashboard&granularity=day&period=${period}`;
-  if (!channel && !records.length) return { url: base };
-  if (!channel && records.length > 1) {
-    const options = channels.filter(({ value }) => records.some((row) => row.channel === value));
-    channel = await chooseChannel(options);
-    if (!channel) return null;
-  }
-  const record = channel ? records.find((row) => row.channel === channel) : records[0];
-  if (!record) return { error: '该渠道记录已变更，请刷新后重试' };
-  if (record.hasItems) return { ledgerReceipt: record };
-  return { url: `${base}&channel=${record.channel}&id=${encodeURIComponent(record.id)}` };
 }
 
 function monthDays(month, today) {
