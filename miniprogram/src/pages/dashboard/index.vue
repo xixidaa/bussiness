@@ -733,7 +733,7 @@ onPullDownRefresh(async () => {
     </view>
 
     <!-- 沉浸 Hero -->
-    <view class="hero">
+    <view class="hero" :class="{ 'hero--with-kpis': summary }">
       <view v-if="sessionUser" class="hero-top">
         <text class="store-name" @tap="onHeadingTap">{{ sessionUser.storeName || sessionUser.name }}</text>
         <view class="hero-actions">
@@ -847,26 +847,6 @@ onPullDownRefresh(async () => {
         <text class="link-btn" role="button" @tap="load({ refreshDaily: true })">重试</text>
       </view>
 
-      <!-- 所选周期的指标小卡：上浮叠在 Hero 下沿；仅本月进行中显示本月预估，其余维度为三列 -->
-      <view v-if="summary" class="kpi-grid" :class="{ 'kpi-grid--3': !monthProjection }">
-        <view class="kpi">
-          <text class="kpi-label">收款笔数</text>
-          <text class="kpi-value">{{ summary.total.people }}</text>
-        </view>
-        <view class="kpi">
-          <text class="kpi-label">客单价</text>
-          <text class="kpi-value">{{ summary.total.people ? formatMoney(summary.total.amount / summary.total.people) : '—' }}</text>
-        </view>
-        <view v-if="monthProjection" id="projection-anchor" class="kpi kpi--tap" role="button" @tap="showProjection">
-          <text class="kpi-label">本月预估</text>
-          <text class="kpi-value kpi-value--brand">{{ formatKpiMoney(monthProjection.estimated) }}</text>
-        </view>
-        <view class="kpi">
-          <text class="kpi-label">综合毛利率</text>
-          <text class="kpi-value">{{ periodProfitRate }}</text>
-        </view>
-      </view>
-
       <!-- 经营趋势卡 -->
       <view id="trend-section" class="panel trend-panel">
         <view class="trend-head">
@@ -978,10 +958,11 @@ onPullDownRefresh(async () => {
 
 /* Hero：固定深色渐变，文字固定浅色；顺序为 今昨实时 → 维度筛选 → 所选周期概览 */
 .hero {
-  padding: 20rpx 24rpx 110rpx;
+  padding: 20rpx 24rpx 24rpx;
   background: linear-gradient(180deg, var(--app-hero-top) 0%, var(--app-hero-bottom) 100%);
   color: #fff;
 }
+.hero--with-kpis { padding-bottom: 110rpx; }
 .hero-top { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; min-height: 56rpx; }
 .store-name { flex: 1; min-width: 0; color: #fff; font-size: 36rpx; font-weight: 700; overflow-wrap: anywhere; }
 .hero-actions { display: flex; align-items: center; gap: 12rpx; flex-shrink: 0; }

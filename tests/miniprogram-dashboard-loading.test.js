@@ -323,6 +323,8 @@ test('首页顺序为今昨实时、维度筛选、周期概览；本月预估�
   assert.ok(tabsIdx < periodIdx, '时间胶囊后紧跟周期筛选');
   assert.ok(periodIdx < amountIdx, '周期筛选完成后才是大金额展示区');
   assert.doesNotMatch(page, /period-bar|year-bar/, '趋势卡内不再重复月份/年份筛选');
+  assert.equal(page.match(/class="kpi-grid"/g)?.length, 1, '每个周期只渲染一组指标卡');
+  assert.match(page, /'hero--with-kpis': summary/, '仅在有指标卡时预留上浮空间');
   assert.match(page, /v-if="summary" class="kpi-grid" :class="\{ 'kpi-grid--3': !monthProjection \}"/);
   assert.match(page, /v-if="monthProjection" id="projection-anchor"/);
   const yearBranch = page.match(/<template v-else-if="isYearComparison">([\s\S]*?)<\/template>/);
