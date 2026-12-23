@@ -153,14 +153,31 @@ onUnmounted(reset);
   <view class="items-sheet">
     <view class="items-sheet-head">
       <view class="items-title">
-        <text class="items-heading">逐笔明细</text>
+        <view class="items-heading-row">
+          <text class="items-heading">逐笔明细</text>
+          <text class="items-channel-tag">{{ channelLabel[row.channel] }}</text>
+        </view>
         <text class="items-meta muted">{{ row.period }} · {{ channelLabel[row.channel] }}</text>
       </view>
       <wd-button size="small" variant="text" :disabled="busy" @click="emit('close')">关闭</wd-button>
     </view>
+    <view class="items-summary">
+      <view class="items-metric">
+        <text class="items-metric-label">收款金额</text>
+        <text class="items-metric-value">{{ formatMoney(row.amount) }}</text>
+      </view>
+      <view class="items-metric">
+        <text class="items-metric-label">收款笔数</text>
+        <text class="items-metric-value">{{ row.people }} 笔</text>
+      </view>
+      <view class="items-metric">
+        <text class="items-metric-label">渠道毛利</text>
+        <text class="items-metric-value">{{ row.itemProfitCents == null ? '—' : formatMoney(row.itemProfitCents / 100) }}</text>
+      </view>
+    </view>
     <view class="items-toolbar">
       <text class="items-hint receipt-hint">左滑每笔可编辑或撤销</text>
-      <wd-button size="small" variant="soft" :disabled="busy" @click="startCheck">核对渠道总额</wd-button>
+      <wd-button size="small" variant="soft" custom-style="border-radius: 16rpx;" :disabled="busy" @click="startCheck">核对渠道总额</wd-button>
     </view>
     <scroll-view scroll-y class="items-scroll" @scrolltolower="nextPage">
       <view v-for="item in items" :key="item.id" class="item-swipe">
@@ -182,8 +199,13 @@ onUnmounted(reset);
           <text class="error">{{ pageError }}</text>
           <wd-button size="small" variant="text" :disabled="busy" @click="retry">重试</wd-button>
         </view>
-        <wd-button v-else-if="hasMore" size="small" variant="text" :disabled="busy" @click="nextPage">加载更多</wd-button>
-        <text v-else class="muted">{{ items.length ? '已全部加载' : '暂无逐笔明细' }}</text>
+        <template v-else>
+          <view v-if="items.length" class="items-progress muted">
+            已加载 {{ items.length }}{{ Number(row.people) >= items.length && Number.isFinite(Number(row.people)) ? ' / ' + row.people : '' }} 笔
+          </view>
+          <wd-button v-if="hasMore" size="small" variant="text" :disabled="busy" @click="nextPage">加载更多</wd-button>
+          <text v-else class="muted">{{ items.length ? '已全部加载' : '暂无逐笔明细' }}</text>
+        </template>
       </view>
     </scroll-view>
     <wd-popup :model-value="checking" position="bottom" root-portal round safe-area-inset-bottom :z-index="960" :close-on-click-modal="false">
@@ -212,12 +234,19 @@ onUnmounted(reset);
 <style scoped>
 .items-sheet { display: flex; flex-direction: column; padding: 24rpx 28rpx 24rpx; max-height: 82vh; }
 .items-sheet-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; }
-.items-title { display: grid; gap: 4rpx; min-width: 0; }
-.items-heading { color: var(--app-text); font-size: 34rpx; font-weight: 700; }
+.items-title { display: grid; gap: 6rpx; min-width: 0; }
+.items-heading-row { display: flex; align-items: center; gap: 16rpx; }
+.items-heading { color: var(--app-text); font-size: 36rpx; font-weight: 700; }
+.items-channel-tag { padding: 4rpx 16rpx; border-radius: 10rpx; background: var(--app-tint-bg); color: var(--app-text-green); font-size: 23rpx; font-weight: 600; }
 .items-meta { font-size: 23rpx; }
-.items-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; margin: 14rpx 0 8rpx; }
-.items-hint { min-width: 0; font-size: 24rpx; font-weight: 600; padding: 8rpx 12rpx; background: var(--app-warn-bg); border-radius: 10rpx; }
-.items-scroll { height: 56vh; max-height: 540px; }
+.items-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); margin-top: 18rpx; padding: 18rpx 20rpx; border-radius: 20rpx; background: var(--app-tint-bg); border: 1rpx solid var(--app-tint-border); }
+.items-metric { display: flex; flex-direction: column; gap: 6rpx; padding-left: 20rpx; border-left: 1rpx solid var(--app-tint-border); }
+.items-metric:first-child { padding-left: 0; border-left: none; }
+.items-metric-label { color: var(--app-text-3); font-size: 21rpx; }
+.items-metric-value { color: var(--app-text-green); font-size: 30rpx; font-weight: 700; font-variant-numeric: tabular-nums; }
+.items-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; margin: 18rpx 0 8rpx; }
+.items-hint { min-width: 0; font-size: 22rpx; font-weight: 600; padding: 8rpx 12rpx; background: var(--app-warn-bg); border-radius: 10rpx; }
+.items-scroll { height: 48vh; max-height: 480px; }
 .item-swipe { border-bottom: 1rpx solid var(--app-border-light); }
 .item-actions { display: flex; align-items: stretch; height: 100%; }
 .item-action { display: flex; align-items: center; justify-content: center; width: 112rpx; color: var(--app-white); font-size: 24rpx; font-weight: 600; }
@@ -225,6 +254,7 @@ onUnmounted(reset);
 .item-action.delete { background: var(--app-delete); }
 .item-action.pressed { opacity: .8; }
 .items-footer { padding: 20rpx 0; font-size: 24rpx; text-align: center; }
+.items-progress { margin-bottom: 8rpx; font-size: 23rpx; }
 .items-error { padding: 12rpx 0; }
 .reconcile-popup-body { display: flex; flex-direction: column; }
 .reconcile-sheet { padding: 28rpx 34rpx; display: grid; gap: 16rpx; }

@@ -2,11 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { computed, nextTick, reactive, ref, shallowRef } from '../miniprogram/node_modules/vue/index.mjs';
-import { filterLedgerRows, ledgerQuery, parseLedgerFilters } from '../miniprogram/src/services/ledger.js';
+import {
+  ALL_CHANNEL_VALUES, buildMonthCalendar, filterLedgerRows, groupDayRecords, ledgerQuery,
+  parseLedgerFilters, quickRangeDates, requiredMonthScopes, shiftMonth, sumLedgerRows
+} from '../miniprogram/src/services/ledger.js';
 import { channelLabel, formatMoney } from '../miniprogram/src/services/period.js';
 
 const page = await readFile(new URL('../miniprogram/src/pages/ledger/index.vue', import.meta.url), 'utf8');
-const script = page.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .+;\s*$/gm, '');
+const script = page.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/import\s+[\s\S]*?from\s+['"][^'"]+['"];/g, '');
 
 function deferred() {
   let resolve;
@@ -28,6 +31,7 @@ function createPage({ currentUser = { id: 'admin' }, overrides = {} } = {}) {
     useToast: () => ({ error() {}, success() {} }),
     useDialog: () => ({ confirm: () => Promise.reject(new Error('cancel')) }),
     filterLedgerRows, ledgerQuery, parseLedgerFilters,
+    ALL_CHANNEL_VALUES, buildMonthCalendar, groupDayRecords, quickRangeDates, requiredMonthScopes, shiftMonth, sumLedgerRows,
     receiptApi: { list: (params) => {
       const request = deferred();
       state.list.push({ params, ...request });
@@ -51,7 +55,13 @@ function createPage({ currentUser = { id: 'admin' }, overrides = {} } = {}) {
     ...overrides
   };
   const execute = new Function(...Object.keys(dependencies),
-    `${script}\nreturn { load, sourceRows, sourceOwner, loading, error, limit, filtered, query, granularity, parentPeriod, changeGranularity, ledgerCache, openDetail, closeDetail, handleDetailVisibility, detailRow, detailReceiptId };`);
+    `${script}\nreturn {
+      load, sourceRows, sourceOwner, loading, error, limit, filtered, query, granularity, parentPeriod, changeGranularity,
+      ledgerCache, openDetail, closeDetail, handleDetailVisibility, detailRow, detailReceiptId,
+      viewMode, selectedChannels, quickRange, filterCount, filterSheetOpen, allSelected, dayGroups, visibleDayGroups,
+      toggleChannel, selectAllChannels, applyQuickRange, openFilterSheet, applyAdvanced, resetFilterFields, clearAllFilters,
+      isDayExpanded, toggleDay, draft, applied, selectedDate
+    };`);
   return { ...execute(...Object.values(dependencies)), state, sessionUser };
 }
 
@@ -225,4 +235,115 @@ test('逐笔明细从底部卡片打开，不在台账卡片下方展开', async
   assert.match(page, /<wd-popup :model-value="!!detailRow"[^>]*position="bottom"/);
   assert.match(page, /<ledger-receipt-items v-if="detailRow" :row="detailRow"/);
   assert.doesNotMatch(page, /<ledger-receipt-items v-if="row\.hasItems/);
+});
+
+test('渠道筛选默认全选，取消勾选纯前端生效且至少保留一个', async (t) => {
+  const toasts = [];
+  const originalUni = globalThis.uni;
+  globalThis.uni = { showToast: (options) => toasts.push(options) };
+  t.after(() => { globalThis.uni = originalUni; });
+
+  const page = createPage();
+  assert.deepEqual(page.selectedChannels.value, ['wechat', 'alipay', 'cash', 'other']);
+  assert.equal(page.allSelected.value, true);
+  assert.equal(page.filterCount.value, 0);
+  assert.equal(page.viewMode.value, 'list');
+
+  const first = page.load();
+  (await started(page, 0)).resolve({
+    data: [row('w1', '2026-12-11', 'wechat'), { ...row('a1', '2026-12-11', 'alipay'), amount: 30 }]
+  });
+  await first;
+  assert.equal(page.filtered.value.amount, 40);
+
+  page.toggleChannel('wechat');
+  assert.deepEqual(page.selectedChannels.value, ['alipay', 'cash', 'other']);
+  assert.equal(page.filterCount.value, 1);
+  assert.equal(page.allSelected.value, false);
+  assert.equal(page.filtered.value.amount, 30);
+  assert.deepEqual(page.dayGroups.value[0].rows.map((item) => item.channel), ['alipay']);
+  assert.equal(page.state.list.length, 1, '切换渠道不应发起新的网络请求');
+
+  page.toggleChannel('alipay');
+  assert.deepEqual(page.selectedChannels.value, ['cash', 'other']);
+  page.toggleChannel('cash');
+  assert.deepEqual(page.selectedChannels.value, ['other']);
+  page.toggleChannel('other');
+  assert.deepEqual(page.selectedChannels.value, ['other']);
+  assert.equal(toasts.at(-1).title, '至少保留一个收款渠道');
+
+  page.selectAllChannels();
+  assert.equal(page.allSelected.value, true);
+  assert.equal(page.filterCount.value, 0);
+});
+
+test('快捷日期筛选与本月恢复更新查询条件', () => {
+  const page = createPage();
+  page.applyQuickRange('today');
+  assert.equal(page.quickRange.value, 'today');
+  assert.deepEqual(page.query.value, { granularity: 'day', period: '2026-12-11' });
+
+  page.applyQuickRange('7d');
+  assert.equal(page.quickRange.value, '7d');
+  assert.deepEqual(page.query.value, { granularity: 'day', parentPeriod: '2026-12' });
+
+  page.applyQuickRange('month');
+  assert.equal(page.quickRange.value, 'month');
+  assert.deepEqual(page.query.value, { granularity: 'day', parentPeriod: '2026-12' });
+});
+
+test('筛选抽屉应用备注与金额、文字重置保留渠道子集且不重拉列表', async () => {
+  const page = createPage();
+  const first = page.load();
+  (await started(page, 0)).resolve({
+    data: [
+      { ...row('r1', '2026-12-11', 'alipay'), amount: 50, remark: '团购套餐' },
+      { ...row('r2', '2026-12-11', 'alipay'), amount: 5, remark: '团购' },
+      { ...row('r3', '2026-12-11', 'wechat'), amount: 50, remark: '团购' }
+    ]
+  });
+  await first;
+
+  page.toggleChannel('wechat');
+  page.openFilterSheet();
+  assert.equal(page.filterSheetOpen.value, true);
+  page.draft.remark = ' 团购 ';
+  page.draft.min = '15';
+  page.applyAdvanced();
+
+  assert.equal(page.filterSheetOpen.value, false);
+  assert.equal(page.filterCount.value, 3);
+  assert.deepEqual(page.filtered.value.records.map((item) => item.id), ['r1']);
+  assert.equal(page.state.list.length, 1);
+
+  page.resetFilterFields();
+  assert.equal(page.filterCount.value, 1, '抽屉重置只清日期/备注/金额，保留渠道勾选');
+  assert.deepEqual(page.selectedChannels.value, ['alipay', 'cash', 'other']);
+  assert.equal(page.filtered.value.records.length, 2);
+
+  page.clearAllFilters();
+  assert.equal(page.filterCount.value, 0);
+  assert.equal(page.allSelected.value, true);
+});
+
+test('按天分组默认展开最新一天，点击切换展开状态', async () => {
+  const page = createPage();
+  const first = page.load();
+  (await started(page, 0)).resolve({
+    data: [
+      row('d2a', '2026-12-11', 'wechat'),
+      row('d2b', '2026-12-11', 'cash'),
+      row('d1a', '2026-12-10', 'alipay')
+    ]
+  });
+  await first;
+
+  assert.equal(page.dayGroups.value.length, 2);
+  assert.equal(page.dayGroups.value[0].period, '2026-12-11');
+  assert.equal(page.isDayExpanded('2026-12-11'), true);
+  assert.equal(page.isDayExpanded('2026-12-10'), false);
+  page.toggleDay('2026-12-11');
+  assert.equal(page.isDayExpanded('2026-12-11'), false);
+  page.toggleDay('2026-12-10');
+  assert.equal(page.isDayExpanded('2026-12-10'), true);
 });
