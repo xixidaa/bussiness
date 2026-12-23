@@ -93,6 +93,8 @@ page,
   --app-warn-light: #ffd666;
   --app-hero-bg: linear-gradient(120deg, #154943, #176b60);
   --app-hero-2-bg: linear-gradient(120deg, #133f3c, #13665c);
+  --app-hero-top: #10243a;
+  --app-hero-bottom: #15574f;
   --app-hero-text: #d6eee8;
   --app-hero-text-2: #d7eee9;
   --app-hero-border: rgba(255, 255, 255, .28);
@@ -258,6 +260,8 @@ page,
     --app-warn-light: #ffd666;
     --app-hero-bg: linear-gradient(120deg, #0e322e, #12564e);
     --app-hero-2-bg: linear-gradient(120deg, #0d2c29, #104b44);
+    --app-hero-top: #0c1720;
+    --app-hero-bottom: #0f3d38;
     --app-hero-text: #cfe6e1;
     --app-hero-text-2: #cfe6e1;
     --app-hero-border: rgba(255, 255, 255, .2);

@@ -77,7 +77,7 @@ function drawTrend({ ctx, width, height }) {
     ctx.setLineDash([]);
   }
 
-  props.series.forEach(({ points, color }, seriesIndex) => {
+  props.series.forEach(({ points, color, dashed = false }, seriesIndex) => {
     const lineColor = resolveChartColor(color, dark);
     const todayIndex = points.findIndex(({ isToday }) => isToday);
     const solidEnd = todayIndex > 0 ? todayIndex - 1 : count - 1;
@@ -92,6 +92,23 @@ function drawTrend({ ctx, width, height }) {
         const barTop = y(point.value);
         ctx.fillRect(x(index) + offset - barWidth / 2, Math.min(barTop, y(0)), barWidth - 2, Math.abs(y(0) - barTop));
       });
+      return;
+    }
+
+    if (dashed) {
+      // 去年同期对比线：整段虚线绘制，跳过空值点断连，不画数据点圆点。
+      ctx.save();
+      ctx.setLineDash([4, 3]);
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      for (let index = 0; index < count; index += 1) {
+        const value = points[index]?.value;
+        if (!Number.isFinite(value)) continue;
+        if (Number.isFinite(points[index - 1]?.value)) ctx.lineTo(x(index), y(value));
+        else ctx.moveTo(x(index), y(value));
+      }
+      ctx.stroke();
+      ctx.restore();
       return;
     }
 

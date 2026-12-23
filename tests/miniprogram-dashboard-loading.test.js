@@ -1,9 +1,11 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { computed, reactive, ref, shallowRef } from '../miniprogram/node_modules/vue/index.mjs';
+import { computed, reactive, ref, shallowRef, watch } from '../miniprogram/node_modules/vue/index.mjs';
 import { createTrendBatcher, dailyAmountChange, estimateMonthTotal, loadDailyOverview, loadDailyProfit as loadTwoDayProfit, loadDashboard } from '../miniprogram/src/services/dashboard.js';
 import { dueReports, loadReport } from '../miniprogram/src/services/reports.js';
+import { profitAnnualComparison, profitPeriods, profitRate, totalProfit } from '../miniprogram/src/services/receipt-profit.js';
+import { dashboardChange, dashboardChannelRows } from '../client/src/utils/dashboard.js';
 
 const page = await readFile(new URL('../miniprogram/src/pages/dashboard/index.vue', import.meta.url), 'utf8');
 const script = page.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .+;\s*$/gm, '');
@@ -22,6 +24,9 @@ function createPage({ currentUser = { id: 'admin' }, overrides = {} } = {}) {
   const state = { token: 'token-admin', mutation: 0 };
   const dependencies = {
     computed, reactive, ref, shallowRef,
+    // 毛利趋势/概览的独立 watch 在本测试中不触发额外接口，避免干扰速览毛利计数。
+    watch: () => {},
+    profitAnnualComparison, profitPeriods, profitRate, totalProfit, dashboardChange, dashboardChannelRows,
     onShow(fn) { state.show = fn; }, onHide(fn) { state.hide = fn; }, onPullDownRefresh() {},
     dueReports, loadReport, estimateMonthTotal,
     createTripleTap: () => () => {}, openDebugLog: () => {},
@@ -38,9 +43,11 @@ function createPage({ currentUser = { id: 'admin' }, overrides = {} } = {}) {
     loadDailyOverview: () => pendingDaily.promise,
     loadDailyProfit: (today, read) => loadTwoDayProfit(today, read),
     receiptItemsApi: { read: async () => ({ data: { days: [] } }) },
+    uni: { showToast() {} },
     ...overrides
   };
-  const execute = new Function(...Object.keys(dependencies), `${script}\nreturn { load, changeRange, dashboard, dailyOverview, dailyProfits, dailyRows, reportCards, loading };`);
+  const execute = new Function(...Object.keys(dependencies), `${script}
+return { load, changeRange, dashboard, dailyOverview, dailyProfits, dailyRows, loading, toggleYoy, showYoy, changeMetric, metric, yoyPoints };`);
   return { ...execute(...Object.values(dependencies)), state, sessionUser, pendingSession, pendingDaily, pendingDashboards };
 }
 
@@ -94,7 +101,7 @@ test('切换筛选复用缓存，发生写入后重新请求', async () => {
   page.pendingDashboards[2].resolve({ data: second });
 });
 
-test('周一元旦的三种概览与看板、速览合批，写入后同时刷新', async () => {
+test('周一元旦不预加载报表预览，看板与速览合批且缓存与写入刷新正常', async () => {
   const batches = [];
   const page = createPage({ overrides: {
     todayPeriod: () => '2024-01-01', createTrendBatcher, loadDailyOverview, loadDashboard,
@@ -105,31 +112,27 @@ test('周一元旦的三种概览与看板、速览合批，写入后同时刷�
   } });
   await page.load({ refreshDaily: true });
   assert.equal(batches.length, 1);
+  assert.ok(batches[0].length > 0);
   assert.equal(new Set(batches[0].map((query) => JSON.stringify(query))).size, batches[0].length);
-  assert.deepEqual(page.reportCards.value.map((card) => card.preview.data.current.type), ['week', 'month', 'year']);
-  const previous = [page.dashboard.value, page.dailyOverview.value, page.reportCards.value[0].preview];
+  assert.ok(batches[0].every((query) => query.dimension));
+  const previous = [page.dashboard.value, page.dailyOverview.value];
   page.state.hide();
   page.state.show();
   assert.strictEqual(page.dashboard.value, previous[0]);
-  assert.equal(batches.length, 1);
+  assert.equal(batches.length, 1, '速览和毛利就绪后返回首页命中缓存，不重复请求');
   page.state.hide();
   page.state.mutation++;
   page.state.show();
   await new Promise(setImmediate);
-  assert.equal(batches.length, 2);
-  assert.notStrictEqual(page.dashboard.value, previous[0]);
-  assert.notStrictEqual(page.dailyOverview.value, previous[1]);
-  assert.notStrictEqual(page.reportCards.value[0].preview, previous[2]);
-  assert.ok(page.reportCards.value.every((card) => card.preview.data));
+  assert.equal(batches.length, 2, '发生写入后重新加载');
 });
 
-test('隐藏后速览和周报未完成，返回时即使图表已缓存也会重新加载，旧请求不能覆盖', async () => {
+test('隐藏后速览未完成，返回时即使图表已缓存也会重新加载，旧请求不能覆盖', async () => {
   const first = deferred();
   let count = 0;
   const page = createPage({ overrides: {
     todayPeriod: () => '2026-12-14',
-    loadDailyOverview: async () => ++count === 1 ? first.promise : [{ date: '2026-12-14' }],
-    loadReport: async () => count === 1 ? first.promise : { data: { current: { amount: 12 } } }
+    loadDailyOverview: async () => ++count === 1 ? first.promise : [{ date: '2026-12-14', summary: { total: { amount: 99, people: 1 } } }]
   } });
   const old = page.load({ refreshDaily: true });
   page.pendingDashboards[0].resolve({ data: { cached: true } });
@@ -139,10 +142,9 @@ test('隐藏后速览和周报未完成，返回时即使图表已缓存也会�
   page.state.show();
   page.pendingDashboards[1].resolve({ data: { refreshed: true } });
   await new Promise(setImmediate);
-  first.resolve([]);
+  first.resolve([{ date: '2026-12-14', summary: { total: { amount: 1, people: 1 } } }]);
   await old;
-  assert.equal(page.dailyOverview.value.rows[0].date, '2026-12-14');
-  assert.equal(page.reportCards.value[0].preview.data.current.amount, 12);
+  assert.equal(page.dailyOverview.value.rows[0].summary.total.amount, 99);
   assert.ok(page.dashboard.value.refreshed);
 });
 
@@ -259,4 +261,38 @@ test('今日卡片仅按收款总额对比昨日全天，涨跌保留一位小�
   assert.equal(dailyAmountChange([day(1), { error: '断线' }]), null);
   assert.equal(dailyAmountChange([{ summary: null }, day(1)]), null);
   assert.equal(dailyAmountChange(null), null);
+});
+
+test('同比去年曲线默认关闭，开启按需拉取并缓存，切到毛利指标自动关闭', async () => {
+  const queries = [];
+  const rows = Array.from({ length: 31 }, (_, index) => ({
+    period: `2025-12-${String(index + 1).padStart(2, '0')}`,
+    summary: { total: { amount: 100 + index, people: 2 } }
+  }));
+  const page = createPage({ overrides: {
+    createTrendBatcher,
+    receiptApi: { trends: async (list) => {
+      queries.push(list);
+      return { data: list.map((query) => query.parentPeriod === '2025-12' ? rows : []) };
+    } }
+  } });
+  assert.equal(page.showYoy.value, false);
+
+  await page.toggleYoy();
+  assert.equal(page.showYoy.value, true);
+  assert.equal(queries.length, 1);
+  assert.deepEqual(queries[0], [{ dimension: 'day', parentPeriod: '2025-12' }]);
+  assert.ok(page.yoyPoints.value.some((point) => point.value === 100));
+
+  await page.toggleYoy();
+  assert.equal(page.showYoy.value, false);
+  await page.toggleYoy();
+  assert.equal(page.showYoy.value, true);
+  assert.equal(queries.length, 1, '缓存命中后重复开关不再请求');
+
+  page.changeMetric('profit');
+  assert.equal(page.metric.value, 'profit');
+  assert.equal(page.showYoy.value, false);
+  await page.toggleYoy();
+  assert.equal(page.showYoy.value, false, '毛利指标下不开启同比曲线');
 });

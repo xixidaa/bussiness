@@ -1,8 +1,7 @@
 <script setup>
-import ReceiptChart from './ReceiptChart.vue';
 import ReceiptSelectPicker from './ReceiptSelectPicker.vue';
 import { formatMoney } from '../services/period.js';
-import { shareText } from '../services/reports.js';
+import { changeText, shareText } from '../services/reports.js';
 
 const props = defineProps({
   data: { type: Object, required: true },
@@ -13,79 +12,92 @@ const props = defineProps({
 });
 const emit = defineEmits(['update:year']);
 
-function comparisonClass(percent) {
-  if (percent == null) return 'receipt-hint';
-  if (percent === 0) return 'muted';
-  return percent > 0 ? 'yoy-up' : 'yoy-down';
+function shareOf(row) {
+  if (props.annual) return row.percent != null ? row.percent + '%' : '—';
+  if (!props.data.total || !(row.value > 0)) return '—';
+  return shareText(row.value / props.data.total * 100);
 }
 
-function formatYoY({ yoy, status, previousStatus }) {
-  if (yoy === null) {
-    return status !== 'incomplete' && previousStatus === 'incomplete'
-      ? '暂无可比数据 · 上年截止月仅有月汇总'
-      : '暂无可比数据';
+function barStyle(row) {
+  const ratio = props.data.total > 0 && row.value > 0 ? row.value / props.data.total : 0;
+  return { width: (ratio * 100).toFixed(2) + '%', backgroundColor: row.color };
+}
+
+function rowValueText(row) {
+  if (row.status === 'incomplete') return '缺少日明细';
+  if (row.status === 'missing') return '未录入';
+  return formatMoney(row.value);
+}
+
+function deltaText(row) {
+  if (props.annual) {
+    if (!row.hasData || row.yoy == null) return '同比暂无可比数据';
+    return '同比 ' + changeText(row.yoy);
   }
-  if (yoy === 0) return '同比持平 0.0%';
-  return `同比${yoy > 0 ? '增长' : '下降'} ${Math.abs(yoy).toFixed(1)}%`;
+  return row.change || '';
+}
+
+function deltaClass(row) {
+  const percent = props.annual ? row.yoy : row.changePercent;
+  if (percent == null || percent === 0) return 'delta-muted';
+  return percent > 0 ? 'delta-up' : 'delta-down';
 }
 </script>
 
 <template>
-  <view class="panel chart-panel">
-    <view class="chart-heading">
-      <text class="section-title">渠道分析</text>
+  <view class="panel mix-panel">
+    <view class="mix-head">
+      <text class="sec-title">渠道结构</text>
       <view v-if="annual" class="mix-year">
         <receipt-select-picker :model-value="year" :options="choices" title="选择年份"
           @update:model-value="emit('update:year', $event)" />
       </view>
+      <text v-else class="mix-caption muted">较上月同期对比</text>
     </view>
-    <view class="mix-note muted">{{ data.range }}{{ annual ? ' · 对比上一年同渠道收款' : '' }}</view>
-    <view v-if="data.hasFallback" class="mix-note receipt-hint">上年同期缺少日明细的渠道，改与上年全年比较。</view>
-    <view v-if="data.total > 0 || annual" class="mix-layout" :class="{ 'mix-layout--annual': annual }">
-      <view v-if="data.total > 0" class="mix-chart"><receipt-chart mode="share" :slices="data.rows" /></view>
-      <view class="mix-rows">
-        <view v-for="row in data.rows" :key="row.key" class="mix-row">
-          <view class="legend-item">
-            <view class="legend-mark" :style="{ backgroundColor: row.color }" /><text>{{ row.label }}</text>
-          </view>
-          <view class="mix-value">
-            <view class="mix-numbers">
-              <text :class="{ 'receipt-hint': row.status === 'incomplete' }">{{ row.status === 'incomplete' ? '本期缺少日明细' : row.status === 'missing' ? '未录入' : formatMoney(row.value) }}</text>
-              <text v-if="data.total > 0 && row.value > 0" class="muted">{{ shareText(row.value / data.total * 100) }}</text>
+
+    <view v-if="data.hasFallback" class="mix-fallback receipt-hint">上年同期缺少日明细的渠道，改与上年全年比较</view>
+
+    <template v-if="data.total > 0 || annual">
+      <view v-if="data.total > 0" class="stack-bar" aria-label="渠道金额占比">
+        <view v-for="row in data.rows" :key="row.key" :style="barStyle(row)" />
+      </view>
+      <view class="mix-grid">
+        <view v-for="row in data.rows" :key="row.key" class="mix-cell">
+          <view class="cell-head">
+            <view class="cell-name">
+              <text class="dot" :style="{ backgroundColor: row.color }" />
+              <text>{{ row.label }}</text>
             </view>
-            <text v-if="annual && row.hasData && row.previousValue !== null" class="yoy muted">
-              {{ row.previousLabel }} · {{ formatMoney(row.previousValue) }}
-            </text>
-            <text v-if="annual && row.hasData" class="yoy" :class="comparisonClass(row.yoy)">
-              {{ formatYoY(row) }}
-            </text>
-            <text v-if="!annual && (row.previousValue > 0 || (props.monthComparison && row.value > 0))" class="yoy"
-              :class="row.previousStatus === 'error' ? 'error' : comparisonClass(row.changePercent)">{{ row.change }}</text>
+            <text class="cell-pct">{{ shareOf(row) }}</text>
           </view>
+          <text class="cell-amount">{{ rowValueText(row) }}</text>
+          <text class="cell-delta" :class="deltaClass(row)">{{ deltaText(row) }}</text>
         </view>
       </view>
-    </view>
-    <view v-else class="chart-empty muted">所选范围暂无渠道数据</view>
+    </template>
+    <view v-else class="mix-empty muted">所选范围暂无渠道数据</view>
   </view>
 </template>
 
-<style scoped lang="scss">
-.mix-year { min-width: 164rpx; }
-.section-title { font-size: 31rpx; font-weight: 700; }
-.chart-heading { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: var(--receipt-control-gap); }
-.legend-item { display: flex; align-items: center; gap: 8rpx; white-space: nowrap; font-size: 23rpx; }
-.legend-mark { flex: 0 0 13rpx; width: 13rpx; height: 13rpx; border-radius: 50%; }
-.mix-layout { display: flex; align-items: center; gap: 14rpx; margin-top: 7rpx; }
-.mix-chart { flex: 0 0 185rpx; }
-.mix-rows { flex: 1; min-width: 0; }
-.mix-row { display: flex; justify-content: space-between; align-items: center; gap: 10rpx; padding: 9rpx 0; }
-.mix-value { min-width: 0; font-size: 23rpx; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; }
-.mix-note { margin-top: 12rpx; font-size: 23rpx; line-height: 1.5; }
-.mix-numbers { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 2rpx 10rpx; }
-.mix-numbers .muted { min-width: 61rpx; }
-.mix-layout--annual { flex-wrap: wrap; }
-.mix-layout--annual .mix-rows { min-width: min(100%, 310rpx); }
-.yoy { display: block; margin-top: 3rpx; font-size: 21rpx; }
-.yoy-up { color: var(--app-danger); }
-.yoy-down { color: var(--app-success); }
+<style scoped>
+.mix-panel { padding: 24rpx; }
+.mix-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
+.sec-title { color: var(--app-text); font-size: 30rpx; font-weight: 700; }
+.mix-caption { font-size: 20rpx; }
+.mix-year { width: 164rpx; }
+.mix-fallback { margin-top: 12rpx; font-size: 21rpx; }
+.stack-bar { display: flex; height: 22rpx; margin: 22rpx 0 20rpx; border-radius: 11rpx; overflow: hidden; gap: 4rpx; background: var(--app-surface-3); }
+.stack-bar > view { flex-shrink: 0; height: 100%; }
+.mix-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16rpx; }
+.mix-cell { min-width: 0; padding: 18rpx; border-radius: 18rpx; background: var(--app-surface); border: 1rpx solid var(--app-border-light); }
+.cell-head { display: flex; align-items: center; justify-content: space-between; gap: 8rpx; }
+.cell-name { display: flex; align-items: center; gap: 8rpx; color: var(--app-text); font-size: 24rpx; font-weight: 600; }
+.dot { width: 14rpx; height: 14rpx; border-radius: 50%; flex-shrink: 0; }
+.cell-pct { color: var(--app-brand-strong); font-size: 26rpx; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cell-amount { display: block; margin-top: 10rpx; color: var(--app-text); font-size: 28rpx; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cell-delta { display: block; margin-top: 6rpx; font-size: 20rpx; line-height: 1.35; overflow-wrap: anywhere; }
+.delta-up { color: var(--app-danger); }
+.delta-down { color: var(--app-success); }
+.delta-muted { color: var(--app-text-muted); }
+.mix-empty { margin-top: 20rpx; padding: 24rpx 0 8rpx; font-size: 24rpx; text-align: center; }
 </style>

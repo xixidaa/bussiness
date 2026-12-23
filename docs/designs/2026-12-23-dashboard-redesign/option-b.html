@@ -1,0 +1,182 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="base.css">
+<style>
+  .store-row { padding: 12px 4px 12px; }
+  .store-name { font-size: 19px; font-weight: 700; }
+  .store-sub { font-size: 11px; color: var(--muted); margin-top: 2px; }
+  .icon-circle { width: 32px; height: 32px; border-radius: 16px; background: #fff; border: 1px solid #e4ece9; display: flex; align-items: center; justify-content: center; color: var(--text2); margin-left: 8px; }
+  .today-card { background: #fff; border-radius: 20px; padding: 16px; box-shadow: 0 6px 18px rgba(15,98,90,.08); margin-bottom: 10px; position: relative; overflow: hidden; }
+  .today-card::before { content: ''; position: absolute; left: 0; right: 0; top: 0; height: 4px; background: linear-gradient(90deg, #0f766e, #45b8a4); }
+  .today-amt { font-size: 34px; font-weight: 700; color: var(--text); margin: 6px 0 8px; }
+  .mini-metrics { display: grid; grid-template-columns: 1fr 1.2fr 1fr; background: #f1f7f5; border-radius: 12px; padding: 10px 12px; margin: 12px 0 14px; }
+  .mini-metrics .l { font-size: 10.5px; color: var(--muted); margin-bottom: 3px; }
+  .mini-metrics .v { font-size: 14px; font-weight: 700; color: var(--text); }
+  .cta { height: 44px; border-radius: 12px; background: var(--brand); color: #fff; display: flex; align-items: center; justify-content: center; font-size: 15px; font-weight: 700; box-shadow: 0 6px 14px rgba(15,118,110,.24); }
+  .yday-bar { background: #fff; border-radius: 14px; padding: 11px 14px; margin-bottom: 12px; box-shadow: 0 2px 8px rgba(15,45,60,.03); }
+  .month-card { background: #fff; border-radius: 20px; padding: 15px; margin-bottom: 12px; box-shadow: 0 2px 10px rgba(15,45,60,.04); }
+  .track { height: 6px; background: #e7f0ed; border-radius: 4px; overflow: hidden; margin: 10px 0 6px; }
+  .track > div { height: 100%; background: linear-gradient(90deg, #0f766e, #3eb5a3); border-radius: 4px; }
+  .trend-card { padding: 14px; }
+  .ch-item { margin-top: 12px; }
+  .ch-top { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
+  .ch-bar-row { display: flex; align-items: center; gap: 10px; margin-top: 6px; }
+  .ch-bar { flex: 1; height: 5px; background: #edf3f0; border-radius: 4px; overflow: hidden; }
+  .ch-bar > div { height: 100%; border-radius: 4px; }
+  .report-grid { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 9px; margin-top: 8px; }
+  .report-item { background: #fff; border-radius: 14px; padding: 11px 10px; border: 1px solid #e6efec; position: relative; }
+  .report-item .k { font-size: 12px; font-weight: 700; color: var(--text); }
+  .report-item .v { font-size: 14px; font-weight: 700; color: var(--brand-deep); margin: 6px 0 3px; }
+  .report-item .s { font-size: 10px; color: var(--muted); }
+  .badge-new { position: absolute; top: 10px; right: 10px; width: 6px; height: 6px; border-radius: 50%; background: #e05a66; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="label-bar" style="background:#0f625a"><span>方案 B · 效率优先版</span><span>今日与记一笔优先 · 缩短操作路径</span></div>
+  <div class="phone" style="background:#f5f8f6">
+    <div class="statusbar cream">
+      <span>22:20</span>
+      <div class="sb-icons">
+        <svg width="16" height="11" viewBox="0 0 16 11"><rect x="0" y="7" width="3" height="4" rx="1" fill="#142334"/><rect x="4" y="5" width="3" height="6" rx="1" fill="#142334"/><rect x="8" y="2" width="3" height="9" rx="1" fill="#142334"/><rect x="12" y="0" width="3" height="11" rx="1" fill="#142334"/></svg>
+        <svg width="22" height="11" viewBox="0 0 25 12"><rect x="0.5" y="0.5" width="21" height="11" rx="3" fill="none" stroke="#142334" stroke-opacity=".6"/><rect x="2" y="2" width="17" height="8" rx="1.5" fill="#142334"/><path d="M23 4v4" stroke="#142334" stroke-opacity=".6" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </div>
+    </div>
+    <div class="navbar cream">经营看板
+      <div class="capsule light"><span class="dots">•••</span><span class="divider"></span><span class="ring"></span></div>
+    </div>
+
+    <div class="body-pad" style="padding-top:4px">
+      <div class="store-row row between">
+        <div>
+          <div class="store-name">老王便利店</div>
+          <div class="store-sub">今天也是生意兴隆的一天</div>
+        </div>
+        <div class="row">
+          <div class="icon-circle">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg>
+          </div>
+          <div class="icon-circle">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="today-card">
+        <div class="row between">
+          <span class="small" style="font-weight:600;color:var(--brand-deep)">今日收款 · 12月23日 周三</span>
+          <span class="tiny link" style="color:var(--brand);font-weight:600">今日明细 ›</span>
+        </div>
+        <div class="today-amt">¥1,286.00</div>
+        <div class="row" style="gap:8px"><span class="up-pill">较昨日 ↑ 8.6%</span><span class="tiny muted">昨日全天 ¥1,184.00</span></div>
+        <div class="mini-metrics">
+          <div><div class="l">收款笔数</div><div class="v">12 笔</div></div>
+          <div><div class="l">今日毛利</div><div class="v">¥182.40</div></div>
+          <div><div class="l">毛利率</div><div class="v">14.2%</div></div>
+        </div>
+        <div class="cta">＋ 记一笔</div>
+      </div>
+
+      <div class="yday-bar row between">
+        <span class="small muted">昨日 12-22</span>
+        <span style="font-size:15px;font-weight:700">¥1,184.00</span>
+        <span class="tiny muted">10 笔 · 毛利 ¥165.20 ›</span>
+      </div>
+
+      <div class="month-card">
+        <div class="row between">
+          <span class="sec-title">本月累计</span>
+          <span class="up-pill">较上月同期 ↑ 12.4%</span>
+        </div>
+        <div style="font-size:25px;font-weight:700;margin-top:8px">¥28,640.50</div>
+        <div class="track"><div style="width:74%"></div></div>
+        <div class="row between tiny muted"><span>时间进度 23 / 31 天</span><span>预计全月 <b style="color:var(--brand-deep)">¥38,632</b></span></div>
+        <div class="row between" style="border-top:1px solid var(--border-soft);margin-top:11px;padding-top:10px;font-size:11.5px;color:var(--text2)">
+          <span>笔数 <b>326</b></span>
+          <span>客单价 <b>¥87.85</b></span>
+          <span>毛利 <b style="color:var(--brand-deep)">¥3,920.60</b></span>
+        </div>
+      </div>
+
+      <div class="card trend-card" style="border:1px solid var(--border);box-shadow:none;background:#fff">
+        <div class="seg">
+          <div class="on">按月</div><div>近 7 天</div><div>近 12 月</div><div>年度对比</div>
+        </div>
+        <div class="row between" style="margin-top:10px">
+          <div class="seg mini" style="width:126px"><div class="on">金额</div><div>笔数</div><div>毛利</div></div>
+          <span class="small" style="color:var(--text2);font-weight:600">2026年12月 ▾</span>
+        </div>
+        <div class="row between" style="margin-top:10px;font-size:11px;color:var(--muted)">
+          <span class="row" style="gap:4px"><i class="dot" style="background:#0f766e"></i>收款金额（虚线为今日）</span>
+          <span class="chip-btn" style="border:1px solid #c7ded8;background:#f2f9f7;color:var(--brand-deep);border-radius:8px;padding:3px 8px;font-size:11px;font-weight:600">渠道曲线</span>
+        </div>
+        <div id="trendB" style="margin-top:4px;margin-left:-4px"></div>
+        <div class="summary-bar" style="background:#f3f7f6;border-radius:10px;padding:9px 10px;display:flex;justify-content:space-between;font-size:12px;margin-top:6px">
+          <span style="font-weight:600">12-22</span><span style="font-weight:700">¥1,184.00</span><span class="muted small">10 笔</span>
+        </div>
+      </div>
+
+      <div class="card" style="padding:14px;border:1px solid var(--border);box-shadow:none;background:#fff">
+        <div class="row between">
+          <span class="sec-title">渠道占比 · 本月</span>
+          <span class="tiny muted">占比 / 较上月同期</span>
+        </div>
+        <div class="ch-item">
+          <div class="ch-top"><span class="row" style="gap:6px;font-weight:600"><i class="dot" style="background:#21864c"></i>微信</span><span style="font-weight:700">¥14,893.06</span></div>
+          <div class="ch-bar-row"><div class="ch-bar"><div style="width:52%;background:#21864c"></div></div><span class="tiny" style="width:86px;text-align:right">52% · <b style="color:var(--up)">+15.2%</b></span></div>
+        </div>
+        <div class="ch-item">
+          <div class="ch-top"><span class="row" style="gap:6px;font-weight:600"><i class="dot" style="background:#2563eb"></i>支付宝</span><span style="font-weight:700">¥8,878.56</span></div>
+          <div class="ch-bar-row"><div class="ch-bar"><div style="width:31%;background:#2563eb"></div></div><span class="tiny" style="width:86px;text-align:right">31% · <b style="color:var(--up)">+6.8%</b></span></div>
+        </div>
+        <div class="ch-item">
+          <div class="ch-top"><span class="row" style="gap:6px;font-weight:600"><i class="dot" style="background:#b85a10"></i>现金</span><span style="font-weight:700">¥3,436.86</span></div>
+          <div class="ch-bar-row"><div class="ch-bar"><div style="width:12%;background:#b85a10"></div></div><span class="tiny" style="width:86px;text-align:right">12% · <b style="color:var(--down)">−4.1%</b></span></div>
+        </div>
+        <div class="ch-item" style="margin-bottom:2px">
+          <div class="ch-top"><span class="row" style="gap:6px;font-weight:600"><i class="dot" style="background:#7c3aed"></i>其他</span><span style="font-weight:700">¥1,432.02</span></div>
+          <div class="ch-bar-row"><div class="ch-bar"><div style="width:5%;background:#7c3aed"></div></div><span class="tiny" style="width:86px;text-align:right">5% · 持平</span></div>
+        </div>
+      </div>
+
+      <div style="margin:4px 2px 8px" class="row between">
+        <span class="sec-title">历史概览</span>
+        <span class="tiny muted">入口常驻 · 有更新显示红点</span>
+      </div>
+      <div class="report-grid" style="margin-top:0">
+        <div class="report-item"><div class="k">周报</div><div class="v">¥8,640</div><div class="s">上周收款概览</div></div>
+        <div class="report-item"><div class="k">月报</div><div class="v">¥118,420</div><div class="s">上月收款概览</div></div>
+        <div class="report-item"><div class="k">年报</div><div class="v">¥1,286,400</div><div class="s">上年收款概览</div></div>
+      </div>
+      <div style="height:10px"></div>
+    </div>
+
+    <div class="tabbar">
+      <div class="tab on">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="4" height="9" rx="1"/><rect x="10" y="5" width="4" height="15" rx="1"/><rect x="17" y="8" width="4" height="12" rx="1"/></svg>
+        <span>看板</span>
+      </div>
+      <div class="tab">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+        <span>录入</span>
+      </div>
+      <div class="tab">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+        <span>台账</span>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="chart-helpers.js"></script>
+<script>
+renderTrend(document.getElementById('trendB'), {
+  uid: 'trendGradB', width: 340, height: 156, maxY: 1800, ticks: [0, 500, 1000, 1500],
+  values: [920, 1140, 860, 1320, 980, 760, 1210, 1430, 1080, 920, 1380, 1560, 1120, 890, 1240, 1150, 1340, 980, 1420, 1290, 1170, 1184, 1286],
+  xLabels: [{ index: 0, text: '12-01' }, { index: 6, text: '12-07' }, { index: 12, text: '12-13' }, { index: 18, text: '12-19' }, { index: 22, text: '今日' }],
+  selectedIndex: 21, color: '#0f766e', areaOpacity: 0.16
+});
+</script>
+</body>
+</html>

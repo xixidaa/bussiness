@@ -21,16 +21,18 @@ function readViewport() {
 
 /**
  * 底部弹窗键盘避让：把弹窗内容整体限制在键盘上方，并保持接近全屏的可用高度。
- * 返回的 scrollStyle 绑定到弹窗内 scroll-view 上。
+ * maxHeight 为弹窗总高上限，reserve 为滚动区外固定头部占用的高度，返回的 scrollStyle 绑定到弹窗内 scroll-view 上。
  */
 export function useKeyboardSheet(options = {}) {
   const maxHeight = Number.isFinite(options.maxHeight) ? options.maxHeight : Infinity;
+  const reserve = Number.isFinite(options.reserve) ? options.reserve : 0;
   const viewport = ref(readViewport());
   const keyboardHeight = ref(0);
   const cover = computed(() => Math.max(0, keyboardHeight.value - viewport.value.bottomOffset));
   const sheetHeight = computed(() => {
     const available = viewport.value.windowHeight - cover.value - 12;
-    return Math.max(260, Math.min(available, maxHeight));
+    const floor = reserve > 0 ? 160 : 260;
+    return Math.max(floor, Math.min(available, maxHeight) - reserve);
   });
   const scrollStyle = computed(() => `height:${sheetHeight.value}px;margin-bottom:${cover.value}px;`);
 

@@ -15,12 +15,11 @@ const error = ref('');
 const pending = shallowRef(null);
 const tip = shallowRef('');
 const form = reactive({ channel: 'cash', amount: '', productName: '', profit: '' });
-const { keyboardHeight, scrollStyle } = useKeyboardSheet({ maxHeight: 380 });
+// 标题行与常驻提示横幅固定在滚动区外，约占 84px，计算滚动区高度时预留。
+const { keyboardHeight, scrollStyle } = useKeyboardSheet({ maxHeight: 380, reserve: 84 });
 const activeField = ref('');
 const scrollIntoView = ref('');
 const pendingKey = (owner) => 'quick-receipt-pending:' + owner;
-const TIP_TEXT = '请注意修改支付方式\n每天只提醒一次';
-const tipKey = (owner) => 'quick-receipt-tip-date:' + owner;
 let tipTimer;
 let scrollTimer;
 let viewVersion = 0;
@@ -41,14 +40,6 @@ function leaveView() {
   viewVersion++;
   clearTip();
   clearTimeout(scrollTimer);
-}
-
-function showDailyTip(owner) {
-  const date = todayPeriod();
-  const key = tipKey(owner);
-  if (storage.getItem(key) === date) return;
-  storage.setItem(key, date);
-  showTip(TIP_TEXT);
 }
 
 function scrollToActiveField() {
@@ -93,7 +84,6 @@ function start() {
   error.value = '';
   clearTip();
   open.value = true;
-  showDailyTip(owner);
 }
 
 async function save() {
@@ -162,33 +152,41 @@ defineExpose({ start });
   <wd-popup :model-value="open" position="bottom" root-portal round :z-index="950"
     :close-on-click-modal="false" @after-enter="focus = !pending">
     <view class="quick-popup-body" @touchmove.stop.prevent="noop">
-    <scroll-view scroll-y scroll-with-animation :scroll-into-view="scrollIntoView" :style="scrollStyle" class="quick-scroll">
-      <view class="quick-sheet">
+      <view class="quick-fixed-head">
         <view class="quick-heading">
           <text>记一笔</text>
-          <text v-if="tip && open" class="quick-daily-tip receipt-hint" role="status">{{ tip }}</text>
           <wd-button size="small" variant="text" :disabled="busy" @click="close">关闭</wd-button>
         </view>
-        <receipt-item-fields v-model:channel="form.channel" v-model:amount="form.amount"
-          v-model:productName="form.productName" v-model:profit="form.profit"
-          :disabled="busy || !!pending" :amount-focus="focus" show-rate
-          :submit-text="pending ? '重试确认' : '保存收款'" :submitting="busy"
-          @field-focus="onFieldFocus" @submit="save">
-          <text v-if="pending && !busy" class="receipt-hint quick-error">上次保存结果未确认，请重试确认。</text>
-          <text v-if="error" class="error quick-error" role="alert">{{ error }}</text>
-        </receipt-item-fields>
+        <view class="payment-tip-banner receipt-hint" role="status">
+          <text class="payment-tip-icon">i</text>
+          <text class="payment-tip-text">请注意核对收款方式</text>
+        </view>
       </view>
-    </scroll-view>
+      <scroll-view scroll-y scroll-with-animation :scroll-into-view="scrollIntoView" :style="scrollStyle" class="quick-scroll">
+        <view class="quick-sheet">
+          <receipt-item-fields v-model:channel="form.channel" v-model:amount="form.amount"
+            v-model:productName="form.productName" v-model:profit="form.profit"
+            :disabled="busy || !!pending" :amount-focus="focus" show-rate
+            :submit-text="pending ? '重试确认' : '保存收款'" :submitting="busy"
+            @field-focus="onFieldFocus" @submit="save">
+            <text v-if="pending && !busy" class="receipt-hint quick-error">上次保存结果未确认，请重试确认。</text>
+            <text v-if="error" class="error quick-error" role="alert">{{ error }}</text>
+          </receipt-item-fields>
+        </view>
+      </scroll-view>
     </view>
   </wd-popup>
 </template>
 
 <style scoped>
 .quick-popup-body { display: flex; flex-direction: column; }
+.quick-fixed-head { padding: 36rpx 36rpx 0; }
 .quick-scroll { width: 100%; }
-.quick-sheet { padding: 36rpx 28rpx 20rpx; }
-.quick-heading { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; min-height: 46rpx; margin-bottom: 28rpx; padding-left: 8rpx; color: var(--app-text); font-size: 38rpx; font-weight: 700; }
-.quick-daily-tip { flex: 1; min-width: 0; padding: 4rpx 12rpx; border-radius: 12rpx; background: var(--app-warn-bg); text-align: center; white-space: pre-line; font-size: 22rpx; line-height: 1.3; }
+.quick-sheet { padding: 20rpx 28rpx 20rpx; }
+.quick-heading { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; min-height: 46rpx; padding-left: 8rpx; color: var(--app-text); font-size: 38rpx; font-weight: 700; }
+.payment-tip-banner { display: flex; align-items: center; gap: 12rpx; margin-top: 20rpx; padding: 12rpx 18rpx; border-radius: 12rpx; background: var(--app-warn-bg); font-size: 24rpx; line-height: 1.4; }
+.payment-tip-icon { flex: none; width: 28rpx; height: 28rpx; border-radius: 50%; border: 2rpx solid currentColor; font-size: 20rpx; font-weight: 700; line-height: 24rpx; text-align: center; font-style: italic; }
+.payment-tip-text { flex: 1; min-width: 0; }
 .quick-error { display: block; margin-top: 16rpx; font-size: 24rpx; line-height: 1.4; }
 .quick-result {
   position: fixed;

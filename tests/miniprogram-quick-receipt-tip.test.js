@@ -37,36 +37,35 @@ function createQuickReceipt(t, write = async ({ channel, amount }) => ({
   return { ...execute(...Object.values(dependencies)), state, saved, sessionUser, props };
 }
 
-test('支付方式每天仅在首次打开记一笔时提醒，3 秒自动消失', (t) => {
+test('支付方式提示常驻固定横幅，不受时间与保存结果影响且不写按天缓存', async (t) => {
   const receipt = createQuickReceipt(t);
+  assert.match(page, /class="payment-tip-banner/);
+  assert.match(page, /请注意核对收款方式/);
+  assert.doesNotMatch(page, /showDailyTip|quick-receipt-tip-date|v-if="tip && open"/);
+  assert.ok(page.indexOf('payment-tip-banner') < page.indexOf('<scroll-view'), '提示横幅位于滚动区上方固定位置');
+
   receipt.start();
   assert.equal(receipt.open.value, true);
-  assert.match(receipt.tip.value, /请注意修改支付方式/);
-  assert.equal(receipt.saved.get('quick-receipt-tip-date:admin'), '2026-12-16');
-  t.mock.timers.tick(2999);
-  assert.match(receipt.tip.value, /请注意修改支付方式/);
-  t.mock.timers.tick(1);
+  assert.equal(receipt.tip.value, '', '常驻提示不占结果浮层 tip');
+  assert.equal(receipt.saved.has('quick-receipt-tip-date:admin'), false);
+  t.mock.timers.tick(10_000);
   assert.equal(receipt.tip.value, '');
 
   receipt.close();
   receipt.start();
-  assert.equal(receipt.tip.value, '');
-  receipt.close();
-  receipt.state.today = '2026-12-17';
-  receipt.start();
-  assert.match(receipt.tip.value, /请注意修改支付方式/);
-  assert.equal(receipt.saved.get('quick-receipt-tip-date:admin'), '2026-12-17');
-  receipt.close();
+  assert.equal(receipt.open.value, true);
+  t.mock.timers.tick(5_000);
   assert.equal(receipt.tip.value, '');
 });
 
-test('连续记账替换提示并重置 3 秒计时，成功提示不含撤销入口', async (t) => {
+test('保存成功结果浮层 3 秒自动消失，与顶部常驻提示互不干扰', async (t) => {
   const receipt = createQuickReceipt(t);
   receipt.start();
   Object.assign(receipt.form, { channel: 'wechat', amount: '4.5' });
   await receipt.save();
   assert.equal(receipt.open.value, false);
   assert.equal(receipt.tip.value, '✓ 已记微信 ¥4.50');
+  assert.match(page, /请注意核对收款方式/);
 
   t.mock.timers.tick(2000);
   receipt.start();
@@ -82,7 +81,7 @@ test('连续记账替换提示并重置 3 秒计时，成功提示不含撤销�
   assert.doesNotMatch(page, /撤销|receiptItemsApi\.undo/);
 });
 
-test('账号切换清空成功提示，并独立记录每天的支付方式提醒', async (t) => {
+test('账号切换清空成功提示，切换后打开弹窗不写按天提醒缓存', async (t) => {
   const receipt = createQuickReceipt(t);
   receipt.start();
   receipt.form.amount = '10';
@@ -91,8 +90,9 @@ test('账号切换清空成功提示，并独立记录每天的支付方式提�
   await nextTick();
   assert.equal(receipt.tip.value, '');
   receipt.start();
-  assert.match(receipt.tip.value, /请注意修改支付方式/);
-  assert.equal(receipt.saved.get('quick-receipt-tip-date:staff'), '2026-12-16');
+  assert.equal(receipt.open.value, true);
+  assert.equal(receipt.saved.has('quick-receipt-tip-date:staff'), false);
+  assert.match(page, /请注意核对收款方式/);
 });
 
 test('切页和卸载清理提示，延迟到达的成功响应只刷新数据', async (t) => {

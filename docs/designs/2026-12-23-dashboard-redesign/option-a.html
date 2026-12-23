@@ -1,0 +1,224 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<link rel="stylesheet" href="base.css">
+<style>
+  .store-row { padding: 10px 4px 10px; }
+  .store-name { font-size: 17px; font-weight: 700; }
+  .icon-pill { display: inline-flex; align-items: center; gap: 4px; height: 30px; padding: 0 10px; border-radius: 15px; background: #e3f2ee; color: var(--brand-deep); font-size: 12px; font-weight: 600; }
+  .gear-btn { width: 30px; height: 30px; border-radius: 15px; background: #fff; border: 1px solid var(--border); display: flex; align-items: center; justify-content: center; color: var(--muted); margin-left: 8px; }
+  .hero { background: linear-gradient(135deg, #154943 0%, #0f766e 100%); border-radius: 18px; padding: 16px; color: #fff; box-shadow: 0 8px 20px rgba(15,98,90,.2); margin-bottom: 12px; }
+  .hero-label { font-size: 12px; color: #cfeae3; }
+  .hero-tag { background: rgba(255,255,255,.14); border-radius: 10px; padding: 2px 8px; font-size: 10px; color: #e6f6f2; }
+  .hero-amount { font-size: 34px; font-weight: 700; letter-spacing: .5px; margin: 6px 0 8px; }
+  .hero-up { background: #fdeef0; color: var(--up); border-radius: 6px; padding: 2px 7px; font-size: 11px; font-weight: 600; display: inline-block; }
+  .hero-metrics { display: grid; grid-template-columns: 1fr 1fr 1.15fr; border-top: 1px solid rgba(255,255,255,.2); margin-top: 12px; padding-top: 11px; }
+  .hero-metrics .l { font-size: 11px; color: #cfeae3; margin-bottom: 3px; }
+  .hero-metrics .v { font-size: 15px; font-weight: 700; color: #fff; }
+  .proj-bar { margin-top: 11px; background: rgba(255,255,255,.13); border-radius: 10px; padding: 8px 10px; display: flex; align-items: center; justify-content: space-between; }
+  .proj-bar .k { font-size: 11px; color: #d7f1eb; margin-right: 6px; }
+  .proj-bar .num { font-size: 14px; font-weight: 700; color: #fff; }
+  .proj-bar .hint { font-size: 10px; color: #cfeae3; }
+  .daily-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 12px; }
+  .daily-card { background: #fff; border-radius: 16px; padding: 12px; border: 1px solid var(--border); }
+  .daily-card.today { border-color: #9ed4c8; background: #fcfffe; }
+  .daily-head { display: flex; justify-content: space-between; align-items: center; font-size: 12px; font-weight: 600; color: var(--text2); margin-bottom: 6px; }
+  .daily-amt { font-size: 22px; font-weight: 700; color: var(--text); }
+  .daily-sub { display: flex; align-items: center; gap: 6px; margin-top: 5px; font-size: 11px; color: var(--muted); }
+  .daily-profit { border-top: 1px solid var(--border-soft); margin-top: 10px; padding-top: 8px; font-size: 11px; color: var(--muted); display: flex; justify-content: space-between; }
+  .daily-profit b { color: var(--text); font-weight: 600; }
+  .filter-card { padding: 12px; }
+  .month-switch { display: flex; align-items: center; justify-content: space-between; margin-top: 10px; }
+  .m-btn { width: 32px; height: 32px; border-radius: 9px; background: #edf3f0; color: var(--brand-deep); font-size: 20px; display: flex; align-items: center; justify-content: center; font-weight: 600; }
+  .m-btn.dis { background: #f4f7f6; color: #bcc8c4; }
+  .m-cur { font-size: 15px; font-weight: 700; }
+  .basis { font-size: 10.5px; color: var(--muted); text-align: center; margin-top: 8px; }
+  .chart-card { padding: 12px 12px 12px; }
+  .chip-btn { height: 26px; padding: 0 10px; border-radius: 8px; border: 1px solid #c7ded8; background: #f2f9f7; color: var(--brand-deep); font-size: 11px; font-weight: 600; display: inline-flex; align-items: center; }
+  .summary-bar { margin-top: 8px; background: #f0f7f5; border-radius: 10px; padding: 9px 10px; display: flex; align-items: center; justify-content: space-between; font-size: 12px; }
+  .donut-wrap { width: 112px; height: 112px; position: relative; flex-shrink: 0; margin-right: 12px; }
+  .donut-center { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+  .donut-center .t { font-size: 10px; color: var(--muted); }
+  .donut-center .v { font-size: 14px; font-weight: 700; color: var(--text); }
+  .ch-rows { flex: 1; min-width: 0; display: flex; flex-direction: column; justify-content: space-between; height: 112px; }
+  .ch-line { display: flex; align-items: center; font-size: 12px; }
+  .ch-name { display: flex; align-items: center; gap: 5px; width: 54px; font-weight: 500; flex-shrink: 0; }
+  .ch-amt { flex: 1; font-weight: 700; font-size: 12.5px; text-align: right; }
+  .ch-pct { width: 72px; text-align: right; font-size: 10.5px; color: var(--muted); flex-shrink: 0; }
+  .profit-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-top: 10px; }
+  .profit-box { background: #f0f7f5; border-radius: 12px; padding: 11px; }
+  .profit-box .k { font-size: 11px; color: var(--text2); }
+  .profit-box .v { font-size: 19px; font-weight: 700; color: var(--brand-deep); margin: 4px 0; }
+  .profit-box .s { font-size: 10px; color: var(--muted); line-height: 1.4; }
+  .link { color: var(--brand); font-size: 12px; font-weight: 600; }
+  .pad-b { height: 60px; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="label-bar"><span>方案 A · 稳健精简版</span><span>沿用现有结构 · 低风险重排精简</span></div>
+  <div class="phone" style="background:#eef3f1">
+    <div class="statusbar dark">
+      <span>22:20</span>
+      <div class="sb-icons">
+        <svg width="16" height="11" viewBox="0 0 16 11"><rect x="0" y="7" width="3" height="4" rx="1" fill="#fff"/><rect x="4" y="5" width="3" height="6" rx="1" fill="#fff"/><rect x="8" y="2" width="3" height="9" rx="1" fill="#fff"/><rect x="12" y="0" width="3" height="11" rx="1" fill="#fff"/></svg>
+        <svg width="22" height="11" viewBox="0 0 25 12"><rect x="0.5" y="0.5" width="21" height="11" rx="3" fill="none" stroke="#fff" stroke-opacity=".6"/><rect x="2" y="2" width="17" height="8" rx="1.5" fill="#fff"/><path d="M23 4v4" stroke="#fff" stroke-opacity=".6" stroke-width="1.5" stroke-linecap="round"/></svg>
+      </div>
+    </div>
+    <div class="navbar dark">经营看板
+      <div class="capsule dark"><span class="dots">•••</span><span class="divider"></span><span class="ring"></span></div>
+    </div>
+
+    <div class="body-pad">
+      <div class="store-row row between">
+        <div>
+          <div class="store-name">老王便利店</div>
+        </div>
+        <div class="row">
+          <div class="icon-pill">
+            <svg width="13" height="13" viewBox="0 0 16 16" fill="none"><rect x="2" y="8" width="3" height="6" rx="1" fill="#0f625a"/><rect x="6.5" y="5" width="3" height="9" rx="1" fill="#0f625a"/><rect x="11" y="2" width="3" height="12" rx="1" fill="#0f625a"/></svg>
+            报表
+          </div>
+          <div class="gear-btn">
+            <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06A1.65 1.65 0 0 0 4.68 15a1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06A1.65 1.65 0 0 0 9 4.68a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06A1.65 1.65 0 0 0 19.4 9a1.65 1.65 0 0 0 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1z"/></svg>
+          </div>
+        </div>
+      </div>
+
+      <div class="hero">
+        <div class="row between">
+          <span class="hero-label">本月累计收款 · 12.1–12.23</span>
+          <span class="hero-tag">月视图</span>
+        </div>
+        <div class="hero-amount">¥28,640.50</div>
+        <span class="hero-up">较上月同期 ↑ 12.4%</span>
+        <div class="hero-metrics">
+          <div><div class="l">收款笔数</div><div class="v">326 笔</div></div>
+          <div><div class="l">客单价</div><div class="v">¥87.85</div></div>
+          <div><div class="l">本月毛利</div><div class="v">¥3,920.60</div></div>
+        </div>
+        <div class="proj-bar">
+          <div><span class="k">本月预估收款</span><span class="num">¥38,632</span></div>
+          <span class="hint">按日均 ¥1,245 推算</span>
+        </div>
+      </div>
+
+      <div class="daily-grid">
+        <div class="daily-card today">
+          <div class="daily-head"><span style="color:var(--brand-deep)">今日 · 12-23</span><span style="color:var(--muted);font-size:13px">›</span></div>
+          <div class="daily-amt">¥1,286.00</div>
+          <div class="daily-sub"><span>12 笔</span><span class="up-pill">↑ 8.6%</span></div>
+          <div class="daily-profit"><span>毛利</span><b>¥182.40 · 14.2%</b></div>
+        </div>
+        <div class="daily-card">
+          <div class="daily-head"><span>昨日 · 12-22</span><span style="color:var(--muted);font-size:13px">›</span></div>
+          <div class="daily-amt">¥1,184.00</div>
+          <div class="daily-sub"><span>10 笔</span><span style="color:#8b9aa5">全天已结</span></div>
+          <div class="daily-profit"><span>毛利</span><b>¥165.20 · 14.0%</b></div>
+        </div>
+      </div>
+
+      <div class="card border filter-card">
+        <div class="seg">
+          <div class="on">按月</div><div>近 7 天</div><div>近 12 月</div><div>年度对比</div>
+        </div>
+        <div class="month-switch">
+          <div class="m-btn">‹</div>
+          <div class="m-cur">2026年12月 ▾</div>
+          <div class="m-btn dis">›</div>
+        </div>
+        <div class="basis">对比口径：本月截至 12-23 对比上月截至 11-23</div>
+      </div>
+
+      <div class="card border chart-card">
+        <div class="row between">
+          <span class="sec-title">收款趋势</span>
+          <div class="seg mini" style="width:138px"><div class="on">金额</div><div>笔数</div><div>毛利</div></div>
+        </div>
+        <div class="row between" style="margin-top:10px">
+          <div class="row" style="gap:10px;font-size:11px;color:var(--muted)">
+            <span class="row" style="gap:4px"><i class="dot" style="background:#0f766e"></i>合计</span>
+            <span>虚线段为今日进行中</span>
+          </div>
+          <div class="chip-btn">渠道曲线</div>
+        </div>
+        <div id="trendA" style="margin-top:6px;margin-left:-4px"></div>
+        <div class="summary-bar">
+          <span style="font-weight:600">12-22</span>
+          <span style="font-weight:700;color:var(--text)">¥1,184.00</span>
+          <span class="muted small">10 笔 · 毛利 ¥165.20</span>
+        </div>
+      </div>
+
+      <div class="card border" style="padding:12px">
+        <div class="row between" style="margin-bottom:10px">
+          <span class="sec-title">渠道占比</span>
+          <span class="tiny muted">较上月同期（同口径）</span>
+        </div>
+        <div class="row">
+          <div class="donut-wrap">
+            <div id="donutA"></div>
+            <div class="donut-center"><span class="t">本月总额</span><span class="v">2.86万</span></div>
+          </div>
+          <div class="ch-rows">
+            <div class="ch-line"><span class="ch-name"><i class="dot" style="background:#21864c"></i>微信</span><span class="ch-amt">¥14,893.06</span><span class="ch-pct">52.0% <span style="color:var(--up)">↑</span></span></div>
+            <div class="ch-line"><span class="ch-name"><i class="dot" style="background:#2563eb"></i>支付宝</span><span class="ch-amt">¥8,878.56</span><span class="ch-pct">31.0% <span style="color:var(--up)">↑</span></span></div>
+            <div class="ch-line"><span class="ch-name"><i class="dot" style="background:#b85a10"></i>现金</span><span class="ch-amt">¥3,436.86</span><span class="ch-pct">12.0% <span style="color:var(--down)">↓</span></span></div>
+            <div class="ch-line"><span class="ch-name"><i class="dot" style="background:#7c3aed"></i>其他</span><span class="ch-amt">¥1,432.02</span><span class="ch-pct">5.0% —</span></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card border" style="padding:12px">
+        <div class="row between">
+          <span class="sec-title">毛利概览</span>
+          <span class="link">查看毛利趋势 ›</span>
+        </div>
+        <div class="profit-grid">
+          <div class="profit-box">
+            <div class="k">今日毛利</div>
+            <div class="v">¥182.40</div>
+            <div class="s">毛利率 14.2% · 覆盖 12/12 笔</div>
+          </div>
+          <div class="profit-box">
+            <div class="k">本月累计毛利</div>
+            <div class="v">¥3,920.60</div>
+            <div class="s">毛利率 13.7% · <span style="color:var(--warn)">16 笔未填</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="pad-b"></div>
+    </div>
+
+    <div class="fab">＋ 记一笔</div>
+    <div class="tabbar">
+      <div class="tab on">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="11" width="4" height="9" rx="1"/><rect x="10" y="5" width="4" height="15" rx="1"/><rect x="17" y="8" width="4" height="12" rx="1"/></svg>
+        <span>看板</span>
+      </div>
+      <div class="tab">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/></svg>
+        <span>录入</span>
+      </div>
+      <div class="tab">
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="3" width="16" height="18" rx="2"/><path d="M8 8h8M8 12h8M8 16h5"/></svg>
+        <span>台账</span>
+      </div>
+    </div>
+  </div>
+</div>
+<script src="chart-helpers.js"></script>
+<script>
+renderTrend(document.getElementById('trendA'), {
+  uid: 'trendGradA', width: 346, height: 164, maxY: 1800, ticks: [0, 500, 1000, 1500],
+  values: [920, 1140, 860, 1320, 980, 760, 1210, 1430, 1080, 920, 1380, 1560, 1120, 890, 1240, 1150, 1340, 980, 1420, 1290, 1170, 1184, 1286],
+  xLabels: [{ index: 0, text: '12-01' }, { index: 6, text: '12-07' }, { index: 12, text: '12-13' }, { index: 18, text: '12-19' }, { index: 22, text: '今日' }],
+  selectedIndex: 21
+});
+renderDonut(document.getElementById('donutA'), [
+  { percent: 52, color: '#21864c' }, { percent: 31, color: '#2563eb' }, { percent: 12, color: '#b85a10' }, { percent: 5, color: '#7c3aed' }
+], { size: 112, stroke: 15 });
+</script>
+</body>
+</html>
