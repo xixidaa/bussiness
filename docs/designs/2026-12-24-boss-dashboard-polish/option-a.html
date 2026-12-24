@@ -1,0 +1,466 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>老板看板 · 展示优化设计稿</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  :root {
+    --brand-top: #175a33;
+    --brand-bottom: #207042;
+    --brand-deep: #1b6238;
+    --bg: #f4f6f5;
+    --card: #ffffff;
+    --tile: #f3f7f4;
+    --text: #15261b;
+    --muted: #5f6d63;
+    --muted-light: #859188;
+    --border: #d5e0d8;
+    --border-soft: #e7efea;
+    --divider: #ecf1ed;
+  }
+  html, body {
+    width: 390px;
+    height: 844px;
+    overflow: hidden;
+    background: var(--bg);
+    font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Microsoft YaHei", "Helvetica Neue", Arial, sans-serif;
+    color: var(--text);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+  }
+  .phone {
+    width: 390px;
+    height: 844px;
+    background: var(--bg);
+    position: relative;
+  }
+
+  /* 1. 绿色头部：完整收束在时间选择器下方，圆角收边，不延伸到任何卡片后方 */
+  .hero {
+    background: linear-gradient(180deg, var(--brand-top) 0%, var(--brand-bottom) 100%);
+    border-bottom-left-radius: 24px;
+    border-bottom-right-radius: 24px;
+    padding-bottom: 20px;
+  }
+  .statusbar {
+    height: 44px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 6px 26px 0 28px;
+    color: #ffffff;
+    font-size: 15px;
+    font-weight: 600;
+    letter-spacing: .2px;
+  }
+  .sb-icons {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .navbar {
+    height: 56px;
+    padding: 4px 16px 0 16px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .nav-title {
+    color: #ffffff;
+    font-size: 21px;
+    font-weight: 700;
+    line-height: 1.2;
+    letter-spacing: .4px;
+  }
+  .nav-sub {
+    margin-top: 5px;
+    color: rgba(255, 255, 255, .78);
+    font-size: 11.5px;
+    line-height: 1.2;
+    letter-spacing: .2px;
+  }
+  /* 微信胶囊 */
+  .capsule {
+    width: 87px;
+    height: 32px;
+    border-radius: 16px;
+    border: 1px solid rgba(255, 255, 255, .38);
+    background: rgba(255, 255, 255, .1);
+    display: flex;
+    align-items: center;
+    overflow: hidden;
+    flex-shrink: 0;
+  }
+  .cap-half {
+    flex: 1;
+    height: 100%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .cap-half:first-child {
+    border-right: 1px solid rgba(255, 255, 255, .28);
+  }
+  .dots {
+    display: flex;
+    align-items: center;
+    gap: 3px;
+  }
+  .dots i {
+    display: block;
+    width: 3.5px;
+    height: 3.5px;
+    border-radius: 50%;
+    background: #ffffff;
+  }
+
+  /* 3. 通栏全宽时间选择器 */
+  .seg-track {
+    margin: 14px 16px 0 16px;
+    height: 40px;
+    background: rgba(255, 255, 255, .15);
+    border: 1px solid rgba(255, 255, 255, .1);
+    border-radius: 11px;
+    padding: 3px;
+    display: flex;
+    align-items: stretch;
+  }
+  .seg-item {
+    flex: 1 1 0;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 13.5px;
+    font-weight: 500;
+    color: rgba(255, 255, 255, .9);
+    border-radius: 8px;
+    white-space: nowrap;
+  }
+  .seg-item.on {
+    background: #ffffff;
+    color: var(--brand-deep);
+    font-weight: 700;
+    box-shadow: 0 1px 3px rgba(0, 0, 0, .14);
+  }
+
+  /* 主体区域 */
+  .body {
+    padding-top: 14px;
+  }
+
+  /* 4 + 1 + 2. 中间 KPI 模块：统一带边框容器，完整落在浅灰底上 */
+  .kpi-module {
+    margin: 0 16px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: 0 2px 8px rgba(23, 74, 43, .035);
+    overflow: hidden;
+  }
+  .kpi-hero {
+    padding: 17px 18px 15px 18px;
+  }
+  .kpi-amount-label {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--muted);
+    line-height: 1.2;
+  }
+  .kpi-amount-label::before {
+    content: "";
+    display: block;
+    width: 3px;
+    height: 12px;
+    border-radius: 2px;
+    background: #217042;
+  }
+  .kpi-amount {
+    margin-top: 8px;
+    font-size: 38px;
+    font-weight: 700;
+    line-height: 1.15;
+    letter-spacing: -.6px;
+    color: var(--text);
+  }
+  .kpi-divider {
+    height: 1px;
+    background: var(--divider);
+    margin: 0 16px;
+  }
+  .kpi-grid {
+    padding: 14px 16px 16px 16px;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 10px;
+  }
+  .kpi-tile {
+    height: 80px;
+    background: var(--tile);
+    border: 1px solid var(--border-soft);
+    border-radius: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+  }
+  .tile-label {
+    font-size: 12.5px;
+    font-weight: 400;
+    color: #647268;
+    line-height: 1.2;
+    text-align: center;
+  }
+  .tile-value {
+    margin-top: 7px;
+    display: inline-flex;
+    align-items: baseline;
+    justify-content: center;
+    gap: 4px;
+    line-height: 1;
+  }
+  .tile-num {
+    font-size: 22px;
+    font-weight: 700;
+    color: var(--text);
+    letter-spacing: -.3px;
+  }
+  .tile-unit {
+    font-size: 12px;
+    font-weight: 400;
+    color: #647268;
+  }
+
+  /* 下方门店模块：同样带边框卡片，风格统一 */
+  .store-module {
+    margin: 14px 16px 0 16px;
+    background: var(--card);
+    border: 1px solid var(--border);
+    border-radius: 16px;
+    box-shadow: 0 2px 8px rgba(23, 74, 43, .03);
+    overflow: hidden;
+  }
+  .store-head {
+    padding: 14px 16px 12px 16px;
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+  }
+  .store-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: var(--text);
+    letter-spacing: .2px;
+  }
+  .store-sub {
+    font-size: 12px;
+    color: var(--muted-light);
+  }
+  .store-divider {
+    height: 1px;
+    background: var(--divider);
+    margin: 0 16px;
+  }
+  .store-list {
+    padding: 0 16px;
+  }
+  .store-row {
+    display: flex;
+    align-items: center;
+    gap: 11px;
+    padding: 12px 0;
+  }
+  .store-row + .store-row {
+    border-top: 1px solid #f0f4f1;
+  }
+  .rank {
+    width: 22px;
+    height: 22px;
+    border-radius: 50%;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+    flex-shrink: 0;
+  }
+  .rank-1 { background: #1f6b40; color: #ffffff; }
+  .rank-2 { background: #e1f0e6; color: #1f6b40; }
+  .rank-3 { background: #edf5f0; color: #4f8a67; }
+  .store-info {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .store-name {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #1d2f23;
+    line-height: 1.2;
+  }
+  .bar-track {
+    margin-top: 8px;
+    height: 5px;
+    width: 100%;
+    background: #edf3ef;
+    border-radius: 3px;
+    overflow: hidden;
+  }
+  .bar-fill {
+    height: 100%;
+    border-radius: 3px;
+  }
+  .store-right {
+    text-align: right;
+    flex-shrink: 0;
+    min-width: 76px;
+  }
+  .store-amt {
+    font-size: 15px;
+    font-weight: 700;
+    color: var(--text);
+    line-height: 1.2;
+    letter-spacing: -.2px;
+  }
+  .store-cnt {
+    margin-top: 5px;
+    font-size: 11px;
+    color: var(--muted-light);
+    line-height: 1.2;
+  }
+</style>
+</head>
+<body>
+<div class="phone">
+  <header class="hero">
+    <div class="statusbar">
+      <span>09:09</span>
+      <div class="sb-icons">
+        <!-- 信号 -->
+        <svg width="17" height="11" viewBox="0 0 17 11" fill="none">
+          <rect x="0" y="7" width="3" height="4" rx="0.8" fill="#fff"/>
+          <rect x="4.5" y="5" width="3" height="6" rx="0.8" fill="#fff"/>
+          <rect x="9" y="2.5" width="3" height="8.5" rx="0.8" fill="#fff"/>
+          <rect x="13.5" y="0" width="3" height="11" rx="0.8" fill="#fff"/>
+        </svg>
+        <!-- WiFi -->
+        <svg width="16" height="11" viewBox="0 0 16 12" fill="none">
+          <path d="M8 2.2C10.4 2.2 12.6 3.1 14.2 4.6L15.4 3.3C13.4 1.4 10.8 0.3 8 0.3C5.2 0.3 2.6 1.4 0.6 3.3L1.8 4.6C3.4 3.1 5.6 2.2 8 2.2Z" fill="#fff"/>
+          <path d="M8 5.6C9.4 5.6 10.7 6.1 11.7 7L12.9 5.7C11.5 4.4 9.8 3.7 8 3.7C6.2 3.7 4.5 4.4 3.1 5.7L4.3 7C5.3 6.1 6.6 5.6 8 5.6Z" fill="#fff"/>
+          <path d="M8 9.1C8.7 9.1 9.4 9.4 9.9 9.9L8 11.8L6.1 9.9C6.6 9.4 7.3 9.1 8 9.1Z" fill="#fff"/>
+        </svg>
+        <!-- 电池 -->
+        <svg width="25" height="12" viewBox="0 0 25 12" fill="none">
+          <rect x="0.5" y="0.5" width="21" height="11" rx="3" stroke="#fff" stroke-opacity=".55"/>
+          <rect x="2.2" y="2.2" width="15" height="7.6" rx="1.6" fill="#fff"/>
+          <path d="M23 4V8C23.8 7.6 24.4 6.9 24.4 6C24.4 5.1 23.8 4.4 23 4Z" fill="#fff" fill-opacity=".55"/>
+        </svg>
+      </div>
+    </div>
+
+    <div class="navbar">
+      <div>
+        <div class="nav-title">老板看板</div>
+        <div class="nav-sub">数据更新至 09:08</div>
+      </div>
+      <div class="capsule">
+        <div class="cap-half">
+          <div class="dots"><i></i><i></i><i></i></div>
+        </div>
+        <div class="cap-half">
+          <svg width="14" height="14" viewBox="0 0 14 14" fill="none">
+            <circle cx="7" cy="7" r="5.6" stroke="#fff" stroke-width="1.4"/>
+            <circle cx="7" cy="7" r="1.8" fill="#fff"/>
+          </svg>
+        </div>
+      </div>
+    </div>
+
+    <nav class="seg-track">
+      <div class="seg-item on">今日</div>
+      <div class="seg-item">昨日</div>
+      <div class="seg-item">本月</div>
+      <div class="seg-item">今年</div>
+      <div class="seg-item">自定义</div>
+    </nav>
+  </header>
+
+  <main class="body">
+    <!-- 中间 KPI 统一带边框模块 -->
+    <section class="kpi-module">
+      <div class="kpi-hero">
+        <div class="kpi-amount-label">累计收款（元）</div>
+        <div class="kpi-amount">6,080.00</div>
+      </div>
+      <div class="kpi-divider"></div>
+      <div class="kpi-grid">
+        <div class="kpi-tile">
+          <div class="tile-label">收款笔数</div>
+          <div class="tile-value"><span class="tile-num">31</span><span class="tile-unit">笔</span></div>
+        </div>
+        <div class="kpi-tile">
+          <div class="tile-label">收款商户</div>
+          <div class="tile-value"><span class="tile-num">3</span><span class="tile-unit">个</span></div>
+        </div>
+        <div class="kpi-tile">
+          <div class="tile-label">退款笔数</div>
+          <div class="tile-value"><span class="tile-num">0</span><span class="tile-unit">笔</span></div>
+        </div>
+        <div class="kpi-tile">
+          <div class="tile-label">退款金额</div>
+          <div class="tile-value"><span class="tile-num">0.00</span><span class="tile-unit">元</span></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- 各店收款情况模块（同为带边框卡片，便于对比中间模块加边框后的整体感） -->
+    <section class="store-module">
+      <div class="store-head">
+        <div class="store-title">各店收款情况</div>
+        <div class="store-sub">按净收款从高到低</div>
+      </div>
+      <div class="store-divider"></div>
+      <div class="store-list">
+        <div class="store-row">
+          <div class="rank rank-1">1</div>
+          <div class="store-info">
+            <div class="store-name">幸福路店</div>
+            <div class="bar-track"><div class="bar-fill" style="width:100%;background:#1f6b40;"></div></div>
+          </div>
+          <div class="store-right">
+            <div class="store-amt">3,260.00</div>
+            <div class="store-cnt">16 笔</div>
+          </div>
+        </div>
+        <div class="store-row">
+          <div class="rank rank-2">2</div>
+          <div class="store-info">
+            <div class="store-name">中山路店</div>
+            <div class="bar-track"><div class="bar-fill" style="width:58.9%;background:#52976d;"></div></div>
+          </div>
+          <div class="store-right">
+            <div class="store-amt">1,920.00</div>
+            <div class="store-cnt">10 笔</div>
+          </div>
+        </div>
+        <div class="store-row">
+          <div class="rank rank-3">3</div>
+          <div class="store-info">
+            <div class="store-name">大学城店</div>
+            <div class="bar-track"><div class="bar-fill" style="width:27.6%;background:#8dc0a2;"></div></div>
+          </div>
+          <div class="store-right">
+            <div class="store-amt">900.00</div>
+            <div class="store-cnt">5 笔</div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+</body>
+</html>

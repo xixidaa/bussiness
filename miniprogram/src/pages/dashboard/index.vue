@@ -1,5 +1,5 @@
 <script setup>
-import { computed, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue';
 import { onHide, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import { dashboardChange, dashboardChannelRows } from '../../../../client/src/utils/dashboard.js';
 import DashboardChannelMix from '../../components/DashboardChannelMix.vue';
@@ -441,10 +441,21 @@ function changeMetric(value) {
   resetYoyForContext();
 }
 
-function showProfitTrend() {
+async function showProfitTrend() {
   if (isYearComparison.value) return;
   changeMetric('profit');
-  if (uni.pageScrollTo) uni.pageScrollTo({ selector: '#trend-section', duration: 300 });
+  await nextTick();
+  if (!uni.createSelectorQuery) return;
+  const info = uni.getWindowInfo ? uni.getWindowInfo() : uni.getSystemInfoSync();
+  uni.createSelectorQuery()
+    .select('#trend-section').boundingClientRect()
+    .selectViewport().scrollOffset()
+    .exec(([rect, viewport]) => {
+      if (!rect || !viewport || !uni.pageScrollTo) return;
+      const offset = Math.max(0, (info.windowHeight - rect.height) / 2);
+      const scrollTop = Math.max(0, Math.round(viewport.scrollTop + rect.top - offset));
+      uni.pageScrollTo({ scrollTop, duration: 300 });
+    });
 }
 
 function openQuickReceipt() {
@@ -732,8 +743,8 @@ onPullDownRefresh(async () => {
       </view>
     </view>
 
-    <!-- 沉浸 Hero -->
-    <view class="hero" :class="{ 'hero--with-kpis': summary }">
+    <!-- 沉浸 Hero（融于页面全局渐变，不单独铺色块） -->
+    <view class="hero">
       <view v-if="sessionUser" class="hero-top">
         <text class="store-name" @tap="onHeadingTap">{{ sessionUser.storeName || sessionUser.name }}</text>
         <view class="hero-actions">
@@ -780,6 +791,9 @@ onPullDownRefresh(async () => {
           role="tab" @tap="changeRange(tab.value)">{{ tab.payload }}</view>
       </view>
 
+      <!-- 年度对比：大号标题是当前视图的标题，先于年份选择展示 -->
+      <view v-if="isYearComparison" class="hero-amount hero-amount--year">年度收款对比</view>
+
       <!-- 周期筛选集中在 Hero，与上方时间胶囊组成完整筛选区 -->
       <view v-if="!isYearComparison" class="hero-period">
         <template v-if="filters.range === 'current'">
@@ -809,18 +823,14 @@ onPullDownRefresh(async () => {
           <text v-if="heroChange && heroChange.value != null" class="hero-prev">{{ heroChange.prevLabel }} {{ formatMoney(heroChange.value) }}</text>
         </view>
       </template>
-      <template v-else-if="isYearComparison">
-        <!-- 年度对比只保留大号标题，具体年份由上方年份胶囊表达 -->
-        <view class="hero-amount">年度收款对比</view>
-      </template>
-      <template v-else>
+      <template v-else-if="!isYearComparison">
         <view class="hero-label">{{ heroTitle }}</view>
         <view class="hero-amount hero-amount--mode">{{ loading ? '加载中…' : '暂无收款数据' }}</view>
       </template>
     </view>
 
     <view class="dash-body">
-      <!-- 所选周期的指标小卡：上浮叠在 Hero 下沿；仅本月进行中显示本月预估，其余维度为三列 -->
+      <!-- 所选周期的指标小卡：统一带边框容器并居中对齐；仅本月进行中显示本月预估，其余维度为三列 -->
       <view v-if="summary" class="kpi-grid" :class="{ 'kpi-grid--3': !monthProjection }">
         <view class="kpi">
           <text class="kpi-label">收款笔数</text>
@@ -953,16 +963,15 @@ onPullDownRefresh(async () => {
 </template>
 
 <style scoped lang="scss">
-.dashboard-page { min-height: 100vh; background: var(--app-bg); padding-bottom: calc(32rpx + env(safe-area-inset-bottom)); font-size: 32rpx; }
+.dashboard-page { min-height: 100vh; background: var(--app-dash-page-bg, var(--app-bg)); padding-bottom: calc(32rpx + env(safe-area-inset-bottom)); font-size: 32rpx; }
 .sec-title { color: var(--app-text); font-size: 34rpx; font-weight: 700; }
 
-/* Hero：固定深色渐变，文字固定浅色；顺序为 今昨实时 → 维度筛选 → 所选周期概览 */
+/* Hero：融于页面全局绿白渐变，文字固定浅色；顺序为 今昨实时 → 维度筛选 → 所选周期概览 */
 .hero {
-  padding: 20rpx 24rpx 24rpx;
-  background: linear-gradient(180deg, var(--app-hero-top) 0%, var(--app-hero-bottom) 100%);
+  padding: 20rpx 24rpx 28rpx;
+  background: transparent;
   color: #fff;
 }
-.hero--with-kpis { padding-bottom: 110rpx; }
 .hero-top { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; min-height: 56rpx; }
 .store-name { flex: 1; min-width: 0; color: #fff; font-size: 36rpx; font-weight: 700; overflow-wrap: anywhere; }
 .hero-actions { display: flex; align-items: center; gap: 12rpx; flex-shrink: 0; }
@@ -973,11 +982,11 @@ onPullDownRefresh(async () => {
 .hero-tabs { display: flex; gap: 12rpx; margin-top: 28rpx; }
 .hero-tab { flex: 1; min-width: 0; text-align: center; padding: 14rpx 0; border-radius: 16rpx; font-size: 28rpx; color: #d2e8e3; background: rgba(255,255,255,.11); }
 .hero-tab--on { background: #fff; color: #0f625a; font-weight: 700; box-shadow: 0 4rpx 12rpx rgba(0,0,0,.12); }
-.hero-period { display: flex; align-items: center; justify-content: center; gap: 20rpx; margin-top: 20rpx; }
-.hp-btn { display: flex; align-items: center; justify-content: center; width: 56rpx; height: 56rpx; border-radius: 16rpx; background: rgba(255,255,255,.14); color: #fff; font-size: 34rpx; }
+.hero-period { box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; width: 100%; min-height: 74rpx; margin-top: 20rpx; padding: 8rpx; border-radius: 20rpx; background: rgba(255,255,255,.11); border: 1rpx solid rgba(255,255,255,.17); }
+.hp-btn { box-sizing: border-box; flex-shrink: 0; display: flex; align-items: center; justify-content: center; width: 56rpx; height: 56rpx; border-radius: 14rpx; background: rgba(255,255,255,.14); color: #fff; font-size: 34rpx; line-height: 1; }
 .hp-btn--dis { opacity: .4; }
-.hp-label { padding: 8rpx 16rpx; color: #fff; font-size: 30rpx; font-weight: 700; }
-.hp-range { min-width: 0; max-width: 100%; padding: 12rpx 24rpx; border-radius: 999rpx; background: rgba(255,255,255,.14); color: #fff; font-size: 26rpx; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hp-label { flex: 1; min-width: 0; padding: 0 8rpx; color: #fff; font-size: 30rpx; font-weight: 700; text-align: center; white-space: nowrap; }
+.hp-range { flex: 1; min-width: 0; padding: 0 12rpx; color: #fff; font-size: 26rpx; text-align: center; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .hero-years { margin-top: 20rpx; }
 .hp-year-scroll { width: 100%; white-space: nowrap; }
 .hp-year-chips { display: inline-flex; gap: 12rpx; }
@@ -985,6 +994,7 @@ onPullDownRefresh(async () => {
 .hp-year-chip--on { background: #fff; color: #0f625a; font-weight: 700; }
 .hero-label { margin-top: 28rpx; color: #cfe6e1; font-size: 28rpx; }
 .hero-amount { margin-top: 8rpx; color: #fff; font-size: 72rpx; line-height: 1.2; font-weight: 700; letter-spacing: 1rpx; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.hero-amount--year { margin-top: 24rpx; }
 .hero-amount--mode { font-size: 52rpx; }
 .hero-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 14rpx; margin-top: 18rpx; }
 .hero-badge { padding: 4rpx 12rpx; border-radius: 10rpx; font-size: 25rpx; font-weight: 600; }
@@ -993,7 +1003,8 @@ onPullDownRefresh(async () => {
 .hero-badge--neutral { background: #eef2f4; color: #526473; }
 .hero-prev, .hero-sub { color: #d2e8e3; font-size: 25rpx; }
 
-.dash-body { padding: 24rpx 24rpx 0; }
+/* Hero 自带 28rpx 底部留白，与筛选条到标题的 28rpx 间距一致，下方不再叠加顶部内边距 */
+.dash-body { padding: 0 24rpx; }
 /* 今昨实时卡：方案 A 深色半透明玻璃感，融入 Hero 渐变，不依赖 backdrop-filter，兼容安卓与暗色 */
 .overlay-card { position: relative; z-index: 2; margin-top: 24rpx; padding: 30rpx 26rpx 22rpx; background: linear-gradient(135deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.08) 100%); border: 1rpx solid rgba(255,255,255,.22); border-radius: 32rpx; box-shadow: inset 0 1rpx 0 rgba(255,255,255,.16), 0 16rpx 40rpx rgba(6,26,32,.12); }
 .dual-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 22rpx; }
@@ -1019,13 +1030,13 @@ onPullDownRefresh(async () => {
 .foot-link { color: #7de8d2; font-size: 28rpx; font-weight: 600; }
 .link-btn { color: var(--app-brand); font-size: 28rpx; font-weight: 600; }
 
-/* KPI 上浮叠在 Hero 下沿 */
-.kpi-grid { position: relative; z-index: 2; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12rpx; margin-top: -104rpx; margin-bottom: 20rpx; }
+/* KPI 容器：与下方 .panel 一致的边框卡片，完整落在全局渐变浅底上，不再负边距叠压 Hero */
+.kpi-grid { box-sizing: border-box; display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16rpx; margin-bottom: 20rpx; padding: 24rpx; background: var(--app-card); border: 1rpx solid var(--app-border); border-radius: 24rpx; }
 .kpi-grid--3 { grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.kpi { display: flex; flex-direction: column; gap: 10rpx; padding: 20rpx 10rpx; background: var(--app-card); border: 1rpx solid var(--app-border); border-radius: 24rpx; min-width: 0; }
+.kpi { box-sizing: border-box; min-height: 124rpx; display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; gap: 10rpx; padding: 16rpx 6rpx; background: var(--app-profit-bg); border: 1rpx solid var(--app-border-soft); border-radius: 20rpx; min-width: 0; }
 .kpi--tap:active { opacity: .8; }
-.kpi-label { color: var(--app-text-muted); font-size: 24rpx; line-height: 1.3; }
-.kpi-value { color: var(--app-text); font-size: 30rpx; line-height: 1.3; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.kpi-label { color: var(--app-text-muted); font-size: 24rpx; line-height: 1.3; text-align: center; white-space: nowrap; }
+.kpi-value { color: var(--app-text); font-size: 30rpx; line-height: 1.3; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
 .kpi-value--brand { color: var(--app-brand-strong); }
 
 .trend-panel { padding: 24rpx; }

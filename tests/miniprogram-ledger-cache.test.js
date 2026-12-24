@@ -237,6 +237,25 @@ test('逐笔明细从底部卡片打开，不在台账卡片下方展开', async
   assert.doesNotMatch(page, /<ledger-receipt-items v-if="row\.hasItems/);
 });
 
+test('台账日列表与日历单日明细的所有行均可左滑，行内不再重复编辑入口', () => {
+  const dayListStart = page.indexOf('<!-- 日记录：按天列表视图 -->');
+  const calendarStart = page.indexOf('<!-- 日记录：日历热力视图 -->');
+  const monthStart = page.indexOf('<!-- 月记录列表');
+  assert.ok(dayListStart > 0 && calendarStart > dayListStart && monthStart > calendarStart);
+  for (const [label, section] of [
+    ['按天列表', page.slice(dayListStart, calendarStart)],
+    ['日历单日明细', page.slice(calendarStart, monthStart)]
+  ]) {
+    assert.doesNotMatch(section, />编辑 ›</, `${label}行内不再显示编辑入口`);
+    assert.doesNotMatch(section, /:disabled="!!row\.hasItems/, `${label}不因逐笔明细禁用左滑`);
+    assert.match(section, /:disabled="row\.derivedFrom === 'day'"/);
+    assert.match(section, /<template v-if="row\.derivedFrom !== 'day'" #right>[\s\S]*?<template v-if="row\.hasItems">[\s\S]*?openDetail\(row\)">明细<\/view>[\s\S]*?<template v-else>[\s\S]*?edit\(row\)[\s\S]*?removeReceipt\(row\)/);
+    assert.match(section, /v-if="row\.hasItems" class="ch-link"[^>]*@tap\.stop="openDetail\(row\)">明细 ›<\/text>/);
+  }
+  assert.equal(page.match(/class="record-action detail"/g)?.length, 2, '普通行左滑编辑删除，逐笔行左滑打开明细');
+  assert.equal(page.match(/class="ch-link"[^>]*edit\(row\)/g), null, '列表项不再渲染编辑链接');
+});
+
 test('渠道筛选默认全选，取消勾选纯前端生效且至少保留一个', async (t) => {
   const toasts = [];
   const originalUni = globalThis.uni;

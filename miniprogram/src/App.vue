@@ -98,6 +98,7 @@ page,
   --app-hero-text: #d6eee8;
   --app-hero-text-2: #d7eee9;
   --app-hero-border: rgba(255, 255, 255, .28);
+  --app-dash-page-bg: linear-gradient(180deg, #10243a 0rpx, #123e46 212rpx, #15574f 460rpx, #15574f 840rpx, #2b786b 895rpx, #72b5a4 955rpx, #c4e6db 1025rpx, #e8f5ef 1110rpx, #f6faf8 1260rpx, #ffffff 1380rpx);
   --app-mask: rgba(16, 36, 58, .18);
   --app-overlay-bg: rgba(255, 253, 248, .94);
   --app-overlay-border: rgba(220, 229, 226, .8);
@@ -265,6 +266,7 @@ page,
     --app-hero-text: #cfe6e1;
     --app-hero-text-2: #cfe6e1;
     --app-hero-border: rgba(255, 255, 255, .2);
+    --app-dash-page-bg: linear-gradient(180deg, #0c1720 0rpx, #0e2b30 212rpx, #0f3d38 460rpx, #0f3d38 840rpx, #154b44 895rpx, #1c5249 955rpx, #183e38 1025rpx, #122c29 1110rpx, #0f1e22 1260rpx, #0d1418 1380rpx);
     --app-mask: rgba(0, 0, 0, .55);
     --app-overlay-bg: rgba(23, 33, 39, .96);
     --app-overlay-border: rgba(43, 59, 67, .9);

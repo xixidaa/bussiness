@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { computed, reactive, ref, shallowRef, watch } from '../miniprogram/node_modules/vue/index.mjs';
+import { computed, nextTick, reactive, ref, shallowRef, watch } from '../miniprogram/node_modules/vue/index.mjs';
 import { createTrendBatcher, dailyAmountChange, estimateMonthTotal, loadDailyOverview, loadDailyProfit as loadTwoDayProfit, loadDashboard } from '../miniprogram/src/services/dashboard.js';
 import { dueReports, loadReport } from '../miniprogram/src/services/reports.js';
 import { profitAnnualComparison, profitPeriods, profitRate, totalProfit } from '../miniprogram/src/services/receipt-profit.js';
@@ -23,7 +23,7 @@ function createPage({ currentUser = { id: 'admin' }, overrides = {} } = {}) {
   const pendingDashboards = [];
   const state = { token: 'token-admin', mutation: 0 };
   const dependencies = {
-    computed, reactive, ref, shallowRef,
+    computed, nextTick, reactive, ref, shallowRef,
     // 毛利趋势/概览的独立 watch 在本测试中不触发额外接口，避免干扰速览毛利计数。
     watch: () => {},
     profitAnnualComparison, profitPeriods, profitRate, totalProfit, dashboardChange, dashboardChannelRows,
@@ -48,7 +48,7 @@ function createPage({ currentUser = { id: 'admin' }, overrides = {} } = {}) {
     ...overrides
   };
   const execute = new Function(...Object.keys(dependencies), `${script}
-return { load, changeRange, dashboard, dailyOverview, dailyProfits, dailyRows, loading, toggleYoy, showYoy, changeMetric, metric, yoyPoints, logout, leaving };`);
+return { load, changeRange, dashboard, dailyOverview, dailyProfits, dailyRows, loading, toggleYoy, showYoy, changeMetric, metric, yoyPoints, logout, leaving, showProfitTrend };`);
   return { ...execute(...Object.values(dependencies)), state, sessionUser, pendingSession, pendingDaily, pendingDashboards };
 }
 
@@ -319,16 +319,107 @@ test('首页顺序为今昨实时、维度筛选、周期概览；本月预估�
   const tabsIdx = page.indexOf('class="hero-tabs"');
   const periodIdx = page.indexOf('class="hero-period"');
   const amountIdx = page.indexOf('class="hero-amount"');
+  const yearTitleIdx = page.indexOf('class="hero-amount hero-amount--year"');
+  const yearChipsIdx = page.indexOf('class="hero-years"');
   assert.ok(todayIdx > 0 && todayIdx < tabsIdx, '今日卡位于筛选上方');
   assert.ok(tabsIdx < periodIdx, '时间胶囊后紧跟周期筛选');
   assert.ok(periodIdx < amountIdx, '周期筛选完成后才是大金额展示区');
+  assert.ok(tabsIdx < yearTitleIdx && yearTitleIdx < yearChipsIdx, '年度对比标题位于年份选择上方');
   assert.doesNotMatch(page, /period-bar|year-bar/, '趋势卡内不再重复月份/年份筛选');
   assert.equal(page.match(/class="kpi-grid"/g)?.length, 1, '每个周期只渲染一组指标卡');
-  assert.match(page, /'hero--with-kpis': summary/, '仅在有指标卡时预留上浮空间');
+  assert.doesNotMatch(page, /hero--with-kpis/, 'KPI 不再上浮叠压头部，不再预留叠层留白');
   assert.match(page, /v-if="summary" class="kpi-grid" :class="\{ 'kpi-grid--3': !monthProjection \}"/);
   assert.match(page, /v-if="monthProjection" id="projection-anchor"/);
-  const yearBranch = page.match(/<template v-else-if="isYearComparison">([\s\S]*?)<\/template>/);
-  assert.ok(yearBranch && /<view class="hero-amount">年度收款对比<\/view>/.test(yearBranch[1]));
-  assert.ok(!/hero-label|hero-sub/.test(yearBranch[1]), '年度对比不再渲染重复小字与说明行');
+  assert.match(page, /<view v-if="isYearComparison" class="hero-amount hero-amount--year">年度收款对比<\/view>/);
+  assert.equal(page.match(/>年度收款对比<\/view>/g)?.length, 1, '年度对比只渲染一个大号标题');
   assert.doesNotMatch(page, /下方查看趋势与渠道对比/);
+});
+
+test('首页 Hero 概览上下留白一致，下方内容区不再叠加顶部内边距', () => {
+  const style = page.match(/<style[^>]*>([\s\S]*?)<\/style>/)[1];
+  const rule = (selector) => {
+    const escaped = selector.replace(/[.*]/g, '\\$&');
+    const match = style.match(new RegExp(escaped + '\\s*\\{([^}]*)\\}'));
+    assert.ok(match, `未找到样式规则 ${selector}`);
+    return match[1];
+  };
+  const heroBottom = Number(rule('.hero').match(/padding:\s*20rpx 24rpx (\d+)rpx/)[1]);
+  const filterToTitle = Number(rule('.hero-label').match(/margin-top:\s*(\d+)rpx/)[1]);
+  assert.equal(filterToTitle, heroBottom, '筛选条到标题与概览到底部的留白一致');
+  assert.match(rule('.dash-body'), /padding:\s*0\s+24rpx/, '内容区不额外叠加顶部内边距');
+});
+
+test('查看毛利趋势切换为毛利指标并把趋势卡滚动到视口居中位置', async () => {
+  const scrolls = [];
+  const selectors = [];
+  const createUni = (rect, viewport, windowHeight) => ({
+    showToast() {},
+    getWindowInfo: () => ({ windowHeight }),
+    pageScrollTo: (options) => scrolls.push(options),
+    createSelectorQuery() {
+      const query = {
+        select(selector) { selectors.push(selector); return query; },
+        boundingClientRect() { return query; },
+        selectViewport() { return query; },
+        scrollOffset() { return query; },
+        exec(callback) { callback([rect, viewport]); }
+      };
+      return query;
+    }
+  });
+
+  const pageInstance = createPage({ overrides: { uni: createUni({ top: 140, height: 400 }, { scrollTop: 300 }, 800) } });
+  await pageInstance.showProfitTrend();
+  assert.equal(pageInstance.metric.value, 'profit');
+  assert.deepEqual(selectors, ['#trend-section']);
+  assert.equal(scrolls.length, 1);
+  assert.equal(scrolls[0].scrollTop, 240, '趋势卡中心对齐视口中心（300 + 140 - (800 - 400) / 2）');
+  assert.equal(scrolls[0].duration, 300);
+  assert.equal(scrolls[0].selector, undefined, '不再把趋势卡贴顶定位');
+
+  const tallPage = createPage({ overrides: { uni: createUni({ top: 10, height: 600 }, { scrollTop: 0 }, 1200) } });
+  await tallPage.showProfitTrend();
+  assert.equal(scrolls[1].scrollTop, 0, '目标居中偏移为负时滚动位置不小于 0');
+});
+
+test('首页采用全局渐变背景、全宽周期选择器与带边框居中 KPI 容器（无负边距叠压）', async () => {
+  const app = await readFile(new URL('../miniprogram/src/App.vue', import.meta.url), 'utf8');
+  const gradientTokens = app.match(/--app-dash-page-bg:\s*([^;]+);/g) || [];
+  assert.equal(gradientTokens.length, 2, '明暗两套主题均定义看板全局渐变变量');
+  assert.ok(gradientTokens[0].includes('#10243a') && gradientTokens[0].includes('#15574f') && gradientTokens[0].includes('#ffffff'));
+  assert.ok(gradientTokens[1].includes('#0c1720') && gradientTokens[1].includes('#0f3d38') && gradientTokens[1].includes('#0d1418'));
+
+  const style = page.match(/<style[^>]*>([\s\S]*?)<\/style>/)[1];
+  const rule = (selector) => {
+    const escaped = selector.replace(/[.*]/g, '\\$&');
+    const match = style.match(new RegExp(escaped + '\\s*\\{([^}]*)\\}'));
+    assert.ok(match, `未找到样式规则 ${selector}`);
+    return match[1];
+  };
+
+  assert.match(rule('.dashboard-page'), /background:\s*var\(--app-dash-page-bg/);
+  assert.match(rule('.hero'), /background:\s*transparent/);
+  assert.doesNotMatch(rule('.hero'), /linear-gradient/);
+
+  const period = rule('.hero-period');
+  assert.match(period, /box-sizing:\s*border-box/);
+  assert.match(period, /width:\s*100%/);
+  assert.match(period, /rgba\(255,255,255,\.11\)/);
+  assert.match(rule('.hp-label'), /text-align:\s*center/);
+  assert.match(rule('.hp-range'), /text-align:\s*center/);
+
+  const grid = rule('.kpi-grid');
+  assert.doesNotMatch(grid, /margin-top:\s*-/);
+  assert.match(grid, /background:\s*var\(--app-card\)/);
+  assert.match(grid, /border:\s*1rpx solid var\(--app-border\)/);
+  assert.match(grid, /border-radius:\s*24rpx/);
+  assert.match(grid, /padding:\s*24rpx/);
+
+  const kpi = rule('.kpi');
+  assert.match(kpi, /align-items:\s*center/);
+  assert.match(kpi, /justify-content:\s*center/);
+  assert.match(kpi, /background:\s*var\(--app-profit-bg\)/);
+  assert.match(rule('.kpi-label'), /text-align:\s*center/);
+  assert.match(rule('.kpi-label'), /font-size:\s*24rpx/);
+  assert.match(rule('.kpi-value'), /text-align:\s*center/);
 });

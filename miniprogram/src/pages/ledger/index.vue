@@ -663,7 +663,7 @@ onPullDownRefresh(async () => {
           </view>
         </view>
         <view v-if="isDayExpanded(group.period)" class="channel-list">
-          <wd-swipe-action v-for="row in group.rows" :key="row.id" class="ch-swipe" :disabled="!!row.hasItems || row.derivedFrom === 'day'"
+          <wd-swipe-action v-for="row in group.rows" :key="row.id" class="ch-swipe" :disabled="row.derivedFrom === 'day'"
             :model-value="openedId === row.id ? 'right' : 'close'" @update:model-value="changeSwipe(row.id, $event)">
             <view class="ch-row">
               <view class="ch-left">
@@ -677,13 +677,17 @@ onPullDownRefresh(async () => {
               <view class="ch-right">
                 <text class="ch-amount" :class="{ 'amount-long': recordAmount(row) >= 100000 }">{{ formatMoney(recordAmount(row)) }}</text>
                 <text v-if="row.hasItems" class="ch-link" role="button" @tap.stop="openDetail(row)">明细 ›</text>
-                <text v-else-if="row.derivedFrom !== 'day'" class="ch-link" role="button" @tap.stop="edit(row)">编辑 ›</text>
               </view>
             </view>
-            <template v-if="!row.hasItems && row.derivedFrom !== 'day'" #right>
+            <template v-if="row.derivedFrom !== 'day'" #right>
               <view class="record-actions">
-                <view class="record-action edit" role="button" hover-class="pressed" @tap.stop="edit(row)">编辑</view>
-                <view class="record-action delete" role="button" hover-class="pressed" @tap.stop="removeReceipt(row)">删除</view>
+                <template v-if="row.hasItems">
+                  <view class="record-action detail" role="button" hover-class="pressed" @tap.stop="openDetail(row)">明细</view>
+                </template>
+                <template v-else>
+                  <view class="record-action edit" role="button" hover-class="pressed" @tap.stop="edit(row)">编辑</view>
+                  <view class="record-action delete" role="button" hover-class="pressed" @tap.stop="removeReceipt(row)">删除</view>
+                </template>
               </view>
             </template>
           </wd-swipe-action>
@@ -737,7 +741,7 @@ onPullDownRefresh(async () => {
       <template v-if="selectedDate">
         <view v-if="selectedDayGroup" class="sel-card">
           <view class="sel-day-total">当天合计 <text>{{ formatMoney(selectedDayGroup.amount) }}</text></view>
-          <wd-swipe-action v-for="row in selectedDayGroup.rows" :key="row.id" class="ch-swipe" :disabled="!!row.hasItems || row.derivedFrom === 'day'"
+          <wd-swipe-action v-for="row in selectedDayGroup.rows" :key="row.id" class="ch-swipe" :disabled="row.derivedFrom === 'day'"
             :model-value="openedId === row.id ? 'right' : 'close'" @update:model-value="changeSwipe(row.id, $event)">
             <view class="ch-row">
               <view class="ch-left">
@@ -751,13 +755,17 @@ onPullDownRefresh(async () => {
               <view class="ch-right">
                 <text class="ch-amount" :class="{ 'amount-long': recordAmount(row) >= 100000 }">{{ formatMoney(recordAmount(row)) }}</text>
                 <text v-if="row.hasItems" class="ch-link" role="button" @tap.stop="openDetail(row)">明细 ›</text>
-                <text v-else-if="row.derivedFrom !== 'day'" class="ch-link" role="button" @tap.stop="edit(row)">编辑 ›</text>
               </view>
             </view>
-            <template v-if="!row.hasItems && row.derivedFrom !== 'day'" #right>
+            <template v-if="row.derivedFrom !== 'day'" #right>
               <view class="record-actions">
-                <view class="record-action edit" role="button" hover-class="pressed" @tap.stop="edit(row)">编辑</view>
-                <view class="record-action delete" role="button" hover-class="pressed" @tap.stop="removeReceipt(row)">删除</view>
+                <template v-if="row.hasItems">
+                  <view class="record-action detail" role="button" hover-class="pressed" @tap.stop="openDetail(row)">明细</view>
+                </template>
+                <template v-else>
+                  <view class="record-action edit" role="button" hover-class="pressed" @tap.stop="edit(row)">编辑</view>
+                  <view class="record-action delete" role="button" hover-class="pressed" @tap.stop="removeReceipt(row)">删除</view>
+                </template>
               </view>
             </template>
           </wd-swipe-action>
@@ -1055,6 +1063,6 @@ onPullDownRefresh(async () => {
   .record-summary .amount { flex-shrink: 0; max-width: 62%; font-size: 42rpx; line-height: 1.2; font-variant-numeric: tabular-nums; text-align: right; overflow-wrap: anywhere; &.amount-long { font-size: 36rpx; } &.amount-extra-long { font-size: 30rpx; } }
   .remark { margin-top: 12rpx; font-size: 26rpx; overflow-wrap: anywhere; }
   .record-actions { display: flex; align-items: stretch; height: 100%; }
-  .record-action { display: flex; align-items: center; justify-content: center; width: 136rpx; font-size: 28rpx; color: var(--app-white); font-weight: 600; &.edit { background: var(--app-brand-btn); } &.delete { background: var(--app-delete); } &.pressed { opacity: .8; } }
+  .record-action { display: flex; align-items: center; justify-content: center; width: 136rpx; font-size: 28rpx; color: var(--app-white); font-weight: 600; &.edit, &.detail { background: var(--app-brand-btn); } &.delete { background: var(--app-delete); } &.pressed { opacity: .8; } }
 }
 </style>
