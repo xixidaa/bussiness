@@ -6,7 +6,7 @@ import { createReceiptApi, createUserApi } from '../shared/receipt-api.js';
 
 const source = (await readFile(new URL('../miniprogram/src/services/merchant.js', import.meta.url), 'utf8'))
   .replace(/^import .+;\s*$/gm, '')
-  .replace('import.meta.env.VITE_RECEIPT_API_ORIGIN', "'https://test.local'")
+  .replace('import.meta.env?.VITE_RECEIPT_API_ORIGIN || globalThis.__RECEIPT_API_ORIGIN__', "'https://test.local'")
   .replace(/^export /gm, '');
 
 function createMerchant(responses, onDelay = () => {}) {

@@ -1,0 +1,110 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+
+const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
+const page = read('../miniprogram/src/pages/business-analysis/index.vue');
+const dashboard = read('../miniprogram/src/pages/dashboard/index.vue');
+const pages = JSON.parse(read('../miniprogram/src/pages.json'));
+const composable = read('../miniprogram/src/services/business-analysis/use-business-analysis.js');
+const loader = read('../miniprogram/src/services/business-analysis/load.js');
+const simulation = read('../miniprogram/src/components/business-analysis/SimulationSection.vue');
+const costEditor = read('../miniprogram/src/components/business-analysis/CostEditorSheet.vue');
+const settingsSheet = read('../miniprogram/src/components/business-analysis/AnalysisSettingsSheet.vue');
+const overview = read('../miniprogram/src/components/business-analysis/OverviewSection.vue');
+const readme = read('../README.md');
+
+test('注册独立经营分析路由，不新增底部导航或经营分析 Tab', () => {
+  const route = pages.pages.find((item) => item.path === 'pages/business-analysis/index');
+  assert.ok(route);
+  assert.equal(route.style.navigationBarTitleText, '经营分析');
+  assert.equal(route.style.enablePullDownRefresh, true);
+  assert.equal(pages.tabBar.list.some((item) => item.pagePath.includes('business-analysis')), false);
+  assert.equal(pages.tabBar.list.length, 3);
+});
+
+test('看板顶部「经营报表」「经营分析」同级按钮，经营分析不是时间筛选 Tab', () => {
+  assert.match(dashboard, /openReportMenu[^>]*>经营报表</);
+  assert.match(dashboard, /openBusinessAnalysis[^>]*>经营分析</);
+  assert.match(dashboard, /uni\.navigateTo\(\{ url: '\/pages\/business-analysis\/index' \}\)/);
+  assert.doesNotMatch(dashboard, /周 \/ 月 \/ 年报表/);
+  const heroTabs = dashboard.match(/const heroTabs = \[([\s\S]*?)\];/)?.[1] || '';
+  assert.doesNotMatch(heroTabs, /经营分析/);
+  assert.match(dashboard, /profit-analysis-link[\s\S]*经营分析 ›/);
+});
+
+test('经营分析页按顺序展示四个内容分区且没有页内 Tab 切换', () => {
+  const order = ['section-overview', 'section-returns', 'section-costs', 'section-simulation'];
+  const positions = order.map((id) => page.indexOf(`id="${id}"`));
+  assert.ok(positions.every((position) => position >= 0));
+  assert.deepEqual([...positions].sort((a, b) => a - b), positions);
+  assert.match(page, /visible\.returns/);
+  assert.match(page, /visible\.costs/);
+  assert.match(page, /visible\.simulation/);
+  assert.match(page, /createIntersectionObserver/);
+  assert.doesNotMatch(page, /role="tab"|v-for="tab in|activeTab/);
+  assert.doesNotMatch(page, /<overview-section[^>]*v-if="activeTab/);
+});
+
+test('页面传递四个分区需要的只读数据与保存回调', () => {
+  assert.match(page, /:save-cost="saveCost"/);
+  assert.match(page, /:save-settings="saveSettings"/);
+  assert.match(page, /:set-owner-cost="setOwnerCost"/);
+  assert.match(page, /:set-margin-bps="setMarginBps"/);
+  assert.match(page, /:data="overview"/);
+  assert.match(page, /:view="costsView"/);
+  assert.match(page, /:view="simulationView"/);
+});
+
+test('切月/切用户竞态使用请求版本和会话保护，配置保存后刷新', () => {
+  assert.match(composable, /version !== sequence\.value/);
+  assert.match(composable, /version !== monthSequence/);
+  assert.match(composable, /sessionUser\.value\?\.id !== session\.data\.id/);
+  assert.match(composable, /token !== getSessionToken\(\)/);
+  assert.match(composable, /async function saveCost/);
+  assert.match(composable, /await reloadConfigs\(\)/);
+  assert.match(loader, /createTrendBatcher/);
+  assert.match(loader, /receiptItemsApi\.read/);
+  assert.match(loader, /businessAnalysisApi\.costs/);
+  assert.match(loader, /businessAnalysisApi\.settings/);
+});
+
+test('模拟分区不导入写接口，不修改正式配置或订单毛利', () => {
+  assert.doesNotMatch(simulation, /businessAnalysisApi|saveCost|saveSettings|receiptApi\.create|receiptItemsApi\.write/);
+  assert.match(simulation, /仅模拟，不写入/);
+  assert.match(simulation, /目标收益/);
+  assert.match(simulation, /盈亏平衡/);
+});
+
+test('成本编辑区分预算/实际支出，取消不写，保存前提示历史影响范围', () => {
+  assert.match(costEditor, /saveBudget/);
+  assert.match(costEditor, /clearBudget/);
+  assert.match(costEditor, /saveActual/);
+  assert.match(costEditor, /deleteActual/);
+  assert.match(costEditor, /确认影响范围/);
+  assert.match(costEditor, /继续保存/);
+  assert.match(costEditor, /取消/);
+  assert.match(costEditor, /同一类别当月有实际支出时/);
+});
+
+test('分析口径可配置缺失收入比例、兜底毛利率、营业天数和机会成本', () => {
+  assert.match(settingsSheet, /未记录收入比例/);
+  assert.match(settingsSheet, /兜底参考毛利率/);
+  assert.match(settingsSheet, /计划营业天数/);
+  assert.match(settingsSheet, /老板人工计入机会成本/);
+  assert.match(settingsSheet, /采用 10%/);
+  assert.match(settingsSheet, /留空表示继承上一级/);
+});
+
+test('弹层使用 wot-ui popup 的 modelValue 可见性契约', () => {
+  assert.match(overview, /<wd-popup v-model="caliberVisible"/);
+  assert.match(costEditor, /<wd-popup :model-value="visible"/);
+  assert.match(settingsSheet, /<wd-popup :model-value="visible"/);
+  assert.match(costEditor, /@update:model-value="\$emit\('update:visible', \$event\)"/);
+});
+
+test('README 版本号已递增并说明四个纵向分区不是 Tab', () => {
+  assert.match(readme, /当前版本号 \*\*`1\.6\.3`\*\*/);
+  assert.match(readme, /四个内容分区（不是四个 Tab）/);
+  assert.match(readme, /经营报表」「经营分析/);
+});

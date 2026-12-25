@@ -4,7 +4,8 @@ import { appendLog } from './debug-log.js';
 import { networkState, startNetworkMonitor } from './network.js';
 
 const SESSION_KEY = 'merchant-receipt-session';
-const origin = import.meta.env.VITE_RECEIPT_API_ORIGIN;
+// 小程序构建由 Vite 注入接口域名；Node 集成测试通过全局变量提供隔离地址。
+const origin = import.meta.env?.VITE_RECEIPT_API_ORIGIN || globalThis.__RECEIPT_API_ORIGIN__;
 export const sessionUser = shallowRef(null);
 let sessionCheck;
 let requestSequence = 0;
@@ -143,6 +144,12 @@ export const receiptItemsApi = {
 export const dailyProfitApi = {
   read: (period) => send('GET', '/daily-profits', { period }),
   write: (payload) => send('POST', '/daily-profits', payload)
+};
+export const businessAnalysisApi = {
+  costs: () => send('GET', '/analysis/costs'),
+  saveCost: (payload) => send('POST', '/analysis/costs', payload),
+  settings: () => send('GET', '/analysis/settings'),
+  saveSettings: (payload) => send('POST', '/analysis/settings', payload)
 };
 const userApi = createUserApi(send);
 

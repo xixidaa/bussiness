@@ -336,6 +336,10 @@ function openReport(type) {
   uni.navigateTo({ url: `/pages/reports/index?type=${type}` });
 }
 
+function openBusinessAnalysis() {
+  uni.navigateTo({ url: '/pages/business-analysis/index' });
+}
+
 async function openReportMenu() {
   try {
     const { tapIndex } = await uni.showActionSheet({ itemList: ['上周概览', '上月概览', '上年概览'] });
@@ -748,7 +752,8 @@ onPullDownRefresh(async () => {
       <view v-if="sessionUser" class="hero-top">
         <text class="store-name" @tap="onHeadingTap">{{ sessionUser.storeName || sessionUser.name }}</text>
         <view class="hero-actions">
-          <view class="hero-pill" role="button" hover-class="pill-pressed" @tap="openReportMenu">周 / 月 / 年报表</view>
+          <view class="hero-pill" role="button" hover-class="pill-pressed" @tap="openReportMenu">经营报表</view>
+          <view class="hero-pill" role="button" hover-class="pill-pressed" @tap="openBusinessAnalysis">经营分析</view>
           <view class="hero-pill hero-pill--ghost" :class="{ 'hero-pill--disabled': leaving }" role="button" hover-class="pill-pressed" @tap="logout">注销</view>
         </view>
       </view>
@@ -953,6 +958,9 @@ onPullDownRefresh(async () => {
           </view>
         </template>
         <view v-else class="muted profit-loading">正在加载毛利…</view>
+        <view class="profit-analysis-link">
+          <text role="button" @tap="openBusinessAnalysis">经营分析 ›</text>
+        </view>
       </view>
 
       <view class="quick-receipt-spacing" />
@@ -974,7 +982,7 @@ onPullDownRefresh(async () => {
 }
 .hero-top { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; min-height: 56rpx; }
 .store-name { flex: 1; min-width: 0; color: #fff; font-size: 36rpx; font-weight: 700; overflow-wrap: anywhere; }
-.hero-actions { display: flex; align-items: center; gap: 12rpx; flex-shrink: 0; }
+.hero-actions { display: flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 10rpx; flex-shrink: 1; max-width: 74%; }
 .hero-pill { padding: 10rpx 16rpx; border-radius: 28rpx; background: rgba(255,255,255,.14); border: 1rpx solid rgba(255,255,255,.24); color: #fff; font-size: 25rpx; font-weight: 600; white-space: nowrap; }
 .hero-pill--ghost { background: rgba(255,255,255,.1); }
 .hero-pill--disabled { opacity: .5; }
@@ -1081,6 +1089,7 @@ onPullDownRefresh(async () => {
 .profit-v { color: var(--app-brand-strong); font-size: 40rpx; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .profit-s { color: var(--app-text-muted); font-size: 24rpx; line-height: 1.35; }
 .profit-s.receipt-hint { color: var(--receipt-hint-color); font-weight: 600; }
+.profit-analysis-link { margin-top: 18rpx; padding-top: 16rpx; border-top: 1rpx solid var(--app-border-light); color: var(--app-link); font-size: 26rpx; font-weight: 600; text-align: right; }
 .quick-receipt-spacing { height: 150rpx; }
 
 /* 预估说明浮层 */

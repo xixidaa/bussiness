@@ -1,0 +1,466 @@
+import { computed, reactive, ref, shallowRef, watch } from 'vue';
+import {
+  businessAnalysisApi, getSessionToken, requireUser, sessionUser
+} from '../merchant.js';
+import { todayPeriod } from '../period.js';
+import { buildInsights, compareProfit, compareValue, decomposeRevenue, comparisonLabel } from './comparison.js';
+import { resolveMonthCost, resolveYearCost } from './costs.js';
+import { loadAnalysisBase, loadDailyMonth, reloadAnalysisConfigs } from './load.js';
+import { roundDiv } from './money.js';
+import { naturalDays, shiftMonth, shiftYear } from './settings.js';
+import {
+  buildDailyTrend, buildMonthAnalysis, buildMonthPartial, buildYearAnalysis, buildYearPartial,
+  getAvailableYears
+} from './summary.js';
+import { breakEven, simulateMargin, targetProfit, MARGIN_PRESETS } from './simulation.js';
+
+const pad = (value) => String(value).padStart(2, '0');
+const currentYearOf = (today) => Number(today.slice(0, 4));
+const monthOf = (today) => today.slice(0, 7);
+
+function sameDateLastYear(today) {
+  const year = Number(today.slice(0, 4)) - 1;
+  const month = today.slice(5, 7);
+  const day = Math.min(Number(today.slice(8)), naturalDays(`${year}-${month}`));
+  return `${year}-${month}-${pad(day)}`;
+}
+
+function sameDayInMonth(day, month) {
+  return `${month}-${pad(Math.min(Number(day), naturalDays(month)))}`;
+}
+
+function averageTicket(summary) {
+  return summary && summary.N > 0 ? roundDiv(summary.R, summary.N) : null;
+}
+
+function createRequestId(prefix) {
+  return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}-${Math.random().toString(36).slice(2, 8)}`;
+}
+
+function readErrorMessage(result, fallback) {
+  return result?.error || fallback;
+}
+
+export function useBusinessAnalysis() {
+  const today = ref(todayPeriod());
+  const facts = shallowRef(null);
+  const loading = ref(false);
+  const error = ref('');
+  const monthLoading = ref(false);
+  const monthError = ref('');
+  const configError = ref('');
+  const sequence = { value: 0 };
+  let monthSequence = 0;
+
+  const filters = reactive({
+    overview: { month: today.value.slice(0, 7), mode: 'cumulative' },
+    returns: { years: [], currentMode: 'cumulative', pair: null },
+    costs: { periodType: 'month', month: today.value.slice(0, 7), year: today.value.slice(0, 4) },
+    simulation: {
+      periodType: 'month', month: today.value.slice(0, 7), year: today.value.slice(0, 4),
+      marginBps: null, targetProfitCents: 0, ticketMode: 'recorded', manualTicketCents: null
+    }
+  });
+
+  function setDefaultReturnYears() {
+    if (!facts.value) return;
+    const years = getAvailableYears(facts.value);
+    const kept = filters.returns.years.filter((year) => years.includes(year));
+    if (kept.length) {
+      filters.returns.years = kept.sort();
+    } else {
+      filters.returns.years = years.slice(-4);
+    }
+    if (filters.returns.pair && !filters.returns.pair.every((year) => filters.returns.years.includes(year))) {
+      filters.returns.pair = null;
+    }
+  }
+
+  async function load() {
+    const version = ++sequence.value;
+    monthSequence += 1;
+    monthLoading.value = false;
+    const newToday = todayPeriod();
+    const oldMonth = today.value.slice(0, 7);
+    today.value = newToday;
+    if (filters.overview.month === oldMonth) filters.overview.month = newToday.slice(0, 7);
+    loading.value = true;
+    error.value = '';
+    monthError.value = '';
+    configError.value = '';
+    try {
+      const session = await requireUser();
+      if (version !== sequence.value) return;
+      if (!session.data) {
+        if (session.status !== 401) error.value = session.error || '登录状态校验失败';
+        return;
+      }
+      const token = getSessionToken();
+      const result = await loadAnalysisBase({ today: newToday, overviewMonth: filters.overview.month });
+      if (version !== sequence.value || sessionUser.value?.id !== session.data.id || token !== getSessionToken()) return;
+      if (result.error) {
+        error.value = readErrorMessage(result, '经营分析数据加载失败，请重试');
+        return;
+      }
+      facts.value = result.data;
+      setDefaultReturnYears();
+      if (!facts.value.daily[filters.overview.month]) await ensureOverviewMonth(filters.overview.month);
+    } catch (failure) {
+      console.error('加载经营分析失败', failure);
+      if (version === sequence.value) error.value = '经营分析数据加载失败，请重试';
+    } finally {
+      if (version === sequence.value) loading.value = false;
+    }
+  }
+
+  async function ensureOverviewMonth(month) {
+    if (!facts.value || facts.value.daily[month]) {
+      monthError.value = '';
+      monthLoading.value = false;
+      return;
+    }
+    const version = ++monthSequence;
+    monthLoading.value = true;
+    monthError.value = '';
+    try {
+      const result = await loadDailyMonth(month);
+      if (version !== monthSequence) return;
+      if (result.error) {
+        monthError.value = result.error || '该月日明细加载失败，请重试';
+        return;
+      }
+      facts.value = { ...facts.value, daily: { ...facts.value.daily, [month]: result.data } };
+    } catch (failure) {
+      console.error('加载月份日明细失败', failure);
+      if (version === monthSequence) monthError.value = '该月日明细加载失败，请重试';
+    } finally {
+      if (version === monthSequence) monthLoading.value = false;
+    }
+  }
+
+  watch(() => filters.overview.month, (month) => {
+    ensureOverviewMonth(month);
+  });
+
+  async function reloadConfigs() {
+    const result = await reloadAnalysisConfigs();
+    if (result.error) {
+      configError.value = result.error;
+      return result;
+    }
+    if (facts.value) {
+      facts.value = { ...facts.value, ...result.data };
+    }
+    configError.value = '';
+    return result;
+  }
+
+  async function saveCost(payload) {
+    const result = await businessAnalysisApi.saveCost({ ...payload, requestId: createRequestId('cost') });
+    if (!result.error) await reloadConfigs();
+    return result;
+  }
+
+  async function saveSettings(payload) {
+    const result = await businessAnalysisApi.saveSettings({ ...payload, requestId: createRequestId('settings') });
+    if (!result.error) await reloadConfigs();
+    return result;
+  }
+
+  async function setOwnerCost(month, includeOwnerCost) {
+    if (!facts.value) return { error: '数据尚未加载' };
+    const existing = facts.value.settings.find((row) => row.scope === 'month' && row.periodKey === month);
+    return saveSettings({
+      action: 'save',
+      scope: 'month',
+      periodKey: month,
+      missingRevenueRatioBps: existing ? existing.missingRevenueRatioBps : null,
+      fallbackMarginBps: existing ? existing.fallbackMarginBps : null,
+      businessDays: existing ? existing.businessDays : null,
+      includeOwnerCost,
+      expectedVersion: existing?.version || 0
+    });
+  }
+
+  const availableYears = computed(() => getAvailableYears(facts.value));
+  const currentYear = computed(() => currentYearOf(today.value));
+  const currentMonth = computed(() => monthOf(today.value));
+
+  function toggleYear(year) {
+    const selected = filters.returns.years;
+    if (selected.includes(year)) {
+      if (selected.length === 1) return;
+      filters.returns.years = selected.filter((item) => item !== year).sort();
+    } else {
+      filters.returns.years = [...selected, year].sort();
+    }
+    filters.returns.pair = null;
+  }
+
+  const selectedYears = computed(() => filters.returns.years
+    .filter((year) => availableYears.value.includes(year)).sort());
+
+  const returnsRows = computed(() => {
+    if (!facts.value) return [];
+    return selectedYears.value.map((year) => {
+      const isCurrent = Number(year) === currentYear.value;
+      const mode = isCurrent ? filters.returns.currentMode : 'full';
+      const summary = buildYearAnalysis({ facts: facts.value, year, today: today.value, mode });
+      const baseline = isCurrent && mode === 'cumulative'
+        ? buildYearPartial({
+          facts: facts.value, year: shiftYear(year, -1), cutoffDate: sameDateLastYear(today.value), today: today.value
+        })
+        : buildYearAnalysis({ facts: facts.value, year: shiftYear(year, -1), today: today.value, mode: 'full' });
+      return {
+        year, isCurrent, mode, summary, baseline,
+        comparison: compareProfit(summary.P, baseline.P),
+        isForecast: mode === 'forecast'
+      };
+    });
+  });
+
+  const returnsChart = computed(() => {
+    const rows = returnsRows.value;
+    return {
+      labels: rows.map(({ year }) => year),
+      revenue: rows.map(({ summary }) => summary.S == null ? null : summary.S / 100),
+      profit: rows.map(({ summary }) => summary.P == null ? null : summary.P / 100),
+      rate: rows.map(({ summary }) => summary.profitRate == null ? null : summary.profitRate * 100),
+      forecast: rows.map(({ isForecast }) => isForecast)
+    };
+  });
+
+  const pairOptions = computed(() => {
+    const years = selectedYears.value;
+    const pairs = [];
+    for (let index = 0; index < years.length - 1; index += 1) {
+      if (Number(years[index + 1]) === Number(years[index]) + 1) pairs.push([years[index], years[index + 1]]);
+    }
+    return pairs;
+  });
+
+  const activePair = computed(() => {
+    const stored = filters.returns.pair;
+    if (stored && pairOptions.value.some(([a, b]) => a === stored[0] && b === stored[1])) return stored;
+    return pairOptions.value.at(-1) || null;
+  });
+
+  function selectPair(a, b) {
+    filters.returns.pair = [a, b];
+  }
+
+  const decomposition = computed(() => {
+    const pair = activePair.value;
+    if (!pair) return { available: false, reason: '需要至少两个相邻且有数据的年度' };
+    const [baselineYear, currentYearValue] = pair;
+    const includesCurrent = Number(currentYearValue) === currentYear.value;
+    if (includesCurrent && filters.returns.currentMode === 'forecast') {
+      return { available: false, reason: '预测年度不做量价拆解' };
+    }
+    let baseline;
+    let current;
+    if (includesCurrent && filters.returns.currentMode === 'cumulative') {
+      baseline = buildYearPartial({
+        facts: facts.value, year: baselineYear, cutoffDate: sameDateLastYear(today.value), today: today.value
+      });
+      current = buildYearAnalysis({ facts: facts.value, year: currentYearValue, today: today.value, mode: 'cumulative' });
+    } else {
+      baseline = buildYearAnalysis({ facts: facts.value, year: baselineYear, today: today.value, mode: 'full' });
+      current = buildYearAnalysis({ facts: facts.value, year: currentYearValue, today: today.value, mode: 'full' });
+    }
+    if (current.dailyIncomplete || baseline.dailyIncomplete) {
+      return { available: false, reason: '仅有月汇总，无法按相同日期间截取', baseline, current };
+    }
+    const result = decomposeRevenue({ baseline, current });
+    return { ...result, baseline, current, pair };
+  });
+
+  const overview = computed(() => {
+    if (!facts.value) return null;
+    const month = filters.overview.month;
+    if (!facts.value.daily[month]) return null;
+    const isCurrent = month === currentMonth.value;
+    const mode = isCurrent ? filters.overview.mode : 'full';
+    const summary = buildMonthAnalysis({ facts: facts.value, month, today: today.value, mode });
+    if (!summary) return null;
+    const previousMonth = shiftMonth(month, -1);
+    const baseline = isCurrent && mode === 'cumulative'
+      ? buildMonthPartial({
+        facts: facts.value, month: previousMonth, cutoffDate: sameDayInMonth(today.value.slice(8), previousMonth),
+        today: today.value
+      })
+      : buildMonthAnalysis({ facts: facts.value, month: previousMonth, today: today.value, mode: 'full' });
+    const currentDays = mode === 'cumulative' ? Number(today.value.slice(8)) : naturalDays(month);
+    const baselineDays = baseline.cutoffDate ? Number(baseline.cutoffDate.slice(8)) : naturalDays(previousMonth);
+    const currentTicket = averageTicket(summary);
+    const baselineTicket = averageTicket(baseline);
+    const dailyCurrent = summary.S == null ? null : roundDiv(summary.S, currentDays);
+    const dailyBaseline = baseline.S == null ? null : roundDiv(baseline.S, baselineDays);
+    const decompositionValue = summary.isForecast ? null : decomposeRevenue({ current: summary, baseline });
+    const comparison = {
+      label: comparisonLabel(mode, isCurrent),
+      profit: compareProfit(summary.P, baseline.P),
+      people: compareValue(summary.N, baseline.N),
+      ticket: compareValue(currentTicket, baselineTicket),
+      daily: compareValue(dailyCurrent, dailyBaseline),
+      grossMarginDelta: summary.grossMarginRate == null || baseline.grossMarginRate == null
+        ? null : (summary.grossMarginRate - baseline.grossMarginRate) * 100,
+      baseline,
+      decomposition: decompositionValue
+    };
+    const trend = buildDailyTrend({ facts: facts.value, month, today: today.value, summary });
+    const channelRows = summary.byChannel.map((row) => ({ ...row }));
+    if (summary.U > 0) {
+      channelRows.push({
+        key: 'unrecorded', label: '未记录收入（估算）', color: '#9aa9a5', cents: summary.U,
+        share: summary.S > 0 ? summary.U / summary.S : null, estimated: true
+      });
+    }
+    const insights = buildInsights({
+      summary,
+      comparison: decompositionValue?.available ? {
+        peopleDelta: summary.N - baseline.N,
+        ticketDelta: currentTicket == null || baselineTicket == null ? null : currentTicket - baselineTicket,
+        countEffect: decompositionValue.countEffect,
+        ticketEffect: decompositionValue.ticketEffect
+      } : null
+    });
+    return {
+      month, isCurrent, mode, summary, baseline, comparison, trend, channelRows, insights,
+      canReturnCurrent: !isCurrent || (isCurrent && mode !== 'cumulative' && filters.overview.mode !== 'cumulative'),
+      earliestMonth: `${facts.value.earliestYear || currentYear.value}-01`
+    };
+  });
+
+  function changeOverviewMonth(month) {
+    if (!month || month > currentMonth.value) return;
+    filters.overview.month = month;
+  }
+
+  function returnCurrentMonth() {
+    filters.overview.month = currentMonth.value;
+    filters.overview.mode = 'cumulative';
+  }
+
+  const costsView = computed(() => {
+    if (!facts.value) return null;
+    const periodType = filters.costs.periodType;
+    if (periodType === 'year') {
+      const year = filters.costs.year;
+      const isCurrent = Number(year) === currentYear.value;
+      const cost = resolveYearCost({
+        year, budgets: facts.value.budgets, actuals: facts.value.actuals, configs: facts.value.settings, mode: 'full'
+      });
+      const summary = buildYearAnalysis({
+        facts: facts.value, year, today: today.value, mode: isCurrent ? 'forecast' : 'full'
+      });
+      const revenue = summary?.S ?? null;
+      return {
+        periodType, year, month: null, isCurrent, cost, summary,
+        totalCostCents: cost.totalCostCents, revenueCents: revenue,
+        costRatio: revenue > 0 ? cost.totalCostCents / revenue : null,
+        costComplete: cost.costComplete,
+        basisLabel: isCurrent ? '全年预计成本' : '年度总成本',
+        revenueLabel: isCurrent ? '全年预计营业额' : '年度营业额',
+        rows: cost.rows,
+        breakdown: cost.rows.filter((row) => row.included && row.amountCents > 0),
+        months: cost.months.map((item) => ({ ...item, month: item.month, totalCostCents: item.totalCostCents })),
+        includeOwnerCost: cost.rows.find((row) => row.category === 'ownerSalary')?.included || false
+      };
+    }
+    const month = filters.costs.month;
+    const isCurrent = month === currentMonth.value;
+    const cost = resolveMonthCost({
+      month, budgets: facts.value.budgets, actuals: facts.value.actuals, configs: facts.value.settings, mode: 'full'
+    });
+    const summary = buildMonthAnalysis({ facts: facts.value, month, today: today.value, mode: isCurrent ? 'forecast' : 'full' });
+    const revenue = summary?.S ?? null;
+    return {
+      periodType, month, year: month.slice(0, 4), isCurrent, cost, summary,
+      totalCostCents: cost.totalCostCents, revenueCents: revenue,
+      costRatio: revenue > 0 ? cost.totalCostCents / revenue : null,
+      costComplete: cost.costComplete,
+      basisLabel: isCurrent ? '全月预计成本' : '当月总成本',
+      revenueLabel: isCurrent ? '全月预计营业额' : '当月营业额',
+      rows: cost.rows,
+      breakdown: cost.rows.filter((row) => row.included && row.amountCents > 0),
+      months: [],
+      includeOwnerCost: cost.includeOwnerCost
+    };
+  });
+
+  const simulationView = computed(() => {
+    if (!facts.value) return null;
+    const periodType = filters.simulation.periodType;
+    let marginBase;
+    if (periodType === 'year') {
+      const year = filters.simulation.year;
+      const isCurrent = Number(year) === currentYear.value;
+      marginBase = buildYearAnalysis({ facts: facts.value, year, today: today.value, mode: isCurrent ? 'forecast' : 'full' });
+    } else {
+      const month = filters.simulation.month;
+      const isCurrent = month === currentMonth.value;
+      marginBase = buildMonthAnalysis({ facts: facts.value, month, today: today.value, mode: isCurrent ? 'forecast' : 'full' });
+    }
+    const month = filters.simulation.month;
+    const monthIsCurrent = month === currentMonth.value;
+    const monthSummary = buildMonthAnalysis({ facts: facts.value, month, today: today.value, mode: monthIsCurrent ? 'forecast' : 'full' });
+    const defaultMarginBps = marginBase?.referenceMarginBps ?? null;
+    const effectiveMarginBps = filters.simulation.marginBps ?? defaultMarginBps ?? 0;
+    const monthlyAverage = periodType === 'year';
+    const scenarios = [...new Set([...MARGIN_PRESETS, effectiveMarginBps])]
+      .sort((a, b) => a - b)
+      .map((marginBps) => ({
+        marginBps,
+        preset: MARGIN_PRESETS.includes(marginBps),
+        ...simulateMargin({ S: marginBase?.S, C: marginBase?.C || 0, marginBps, monthlyAverage })
+      }));
+    const recordedTicket = averageTicket(monthSummary);
+    const averageTicketCents = filters.simulation.ticketMode === 'manual'
+      ? filters.simulation.manualTicketCents
+      : recordedTicket;
+    const targetResult = targetProfit({
+      C: monthSummary?.C || 0,
+      targetProfitCents: filters.simulation.targetProfitCents || 0,
+      marginBps: effectiveMarginBps,
+      businessDays: monthSummary?.businessDays || naturalDays(month),
+      averageTicketCents,
+      currentS: monthSummary?.S
+    });
+    const breakEvenResult = breakEven({
+      C: monthSummary?.C || 0,
+      marginBps: effectiveMarginBps,
+      businessDays: monthSummary?.businessDays || naturalDays(month),
+      averageTicketCents,
+      currentS: monthSummary?.S
+    });
+    return {
+      periodType, monthlyAverage, marginBase, monthSummary,
+      defaultMarginBps, effectiveMarginBps, scenarios,
+      recordedTicket, averageTicketCents, targetResult, breakEvenResult,
+      monthIsCurrent
+    };
+  });
+
+  function setMarginBps(value) {
+    filters.simulation.marginBps = value == null ? null : Math.max(0, Math.min(10000, Math.round(value)));
+  }
+
+  function setPeriod(part, key, value) {
+    filters[part][key] = value;
+  }
+
+  function invalidate() {
+    sequence.value += 1;
+    monthSequence += 1;
+  }
+
+  return {
+    today, facts, loading, error, monthLoading, monthError, configError,
+    filters, availableYears, currentYear, currentMonth, selectedYears, returnsRows, returnsChart,
+    pairOptions, activePair, decomposition, overview, costsView, simulationView,
+    load, ensureOverviewMonth, saveCost, saveSettings, setOwnerCost, reloadConfigs,
+    toggleYear, selectPair, changeOverviewMonth, returnCurrentMonth, setMarginBps, setPeriod,
+    invalidate
+  };
+}
