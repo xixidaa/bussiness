@@ -238,6 +238,13 @@ npm run start
 - 导入先核对重复、冲突及金额/人数差额；冲突未经明确确认不会写入，核对快照过期需重新核对。存储保证和部署限制见 [导入核对说明](docs/import-reconciliation.md)。
 - 登录页不公开管理员默认凭据，数据库初始化不会覆盖已有账号密码，也不允许默认密码绕过已有密码校验。
 
+## 经营分析配置
+
+- 经营分析页使用现有 `/api/receipts/trends` 和 `/api/receipt-items` 读取已记录收入、笔数和毛利覆盖事实，汇总由小程序纯计算层派生，不在后端重复计算。
+- 新增 `GET/POST /api/analysis/costs` 与 `GET/POST /api/analysis/settings`，用于保存全局/年度/月度成本预算、实际支出和分析口径。接口要求现有 Bearer 会话，按账号隔离，金额以整数分传输。
+- 预算支持 `global`、`year`、`month` 作用域；同类别同月份存在实际支出时由实际支出替代预算。写请求带 `requestId` 幂等重试与 `expectedVersion` 乐观并发校验。
+- D1 表由 `ensureDatabase` 自动创建；也可在执行前备份生产 D1，再执行可重复运行的 [经营分析配置 SQL](scripts/add-business-analysis-d1.sql)。历史台账无需回填。
+
 ## 自动验证
 
 npm test 运行录入会话、统计口径、导入核对和 D1 接口本地 SQLite 事务测试；npm run build 运行生产构建。

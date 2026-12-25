@@ -8,6 +8,7 @@ import {
   normalizeStoreName
 } from '../../shared/user-account.js';
 import { ensureSessions, findSessionUser, issueSession, revokeSession } from './sessions.js';
+import { ensureAnalysisTables } from './analysis.js';
 
 const DEFAULT_PASSWORD = 'admin123';
 const DEFAULT_PASSWORD_SALT = 'merchant-ledger-default-admin';
@@ -521,6 +522,7 @@ export async function ensureDatabase(db, initialPassword) {
     }
     if (!marks.has('idx_receipt_items_parent') || !marks.has('idx_receipt_items_page')) await ensureReceiptItems(db);
     if (!marks.has('daily_profits')) await db.prepare(DAILY_PROFITS_SQL).run();
+    await ensureAnalysisTables(db);
     initializedDatabases.add(db);
     return;
   }
@@ -539,6 +541,7 @@ export async function ensureDatabase(db, initialPassword) {
   ).run();
   await ensureReceiptItems(db);
   await db.prepare(DAILY_PROFITS_SQL).run();
+  await ensureAnalysisTables(db);
   initializedDatabases.add(db);
 }
 
