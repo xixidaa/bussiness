@@ -465,3 +465,10 @@ D1_EXEC_ERROR: Error in line 1: CREATE TABLE IF NOT EXISTS receipts (: incomplet
 2. 先部署包含 `/api/analysis/costs`、`/api/analysis/settings` 的 main。`ensureDatabase` 会自动创建 `analysis_cost_budgets`、`analysis_cost_actuals`、`analysis_settings`、`analysis_request_results`；也可手工执行可重复运行的 [经营分析配置 SQL](scripts/add-business-analysis-d1.sql)。
 3. 后端就绪后，再上传包含经营分析页面的小程序体验版。先验证预算保存、实际支出替代、分析口径保存和并发冲突，再检查经营概览、收益对比、成本费用、模拟测算四个分区是否刷新。
 4. 经营分析只读取现有趋势和逐笔毛利接口；若体验版显示毛利待配置，先确认 `/api/receipt-items` 已由 main 部署并可返回 `days`。
+
+### 经营分析 1.6.9
+
+先部署 main 的 Pages Functions，再更新小程序。首次初始化会检查并补充 D1 的 analysis_cost_actuals.allocation 列。已有支出继续按原付款日期计算，需跨月分摊的旧记录可在费用明细中编辑。
+
+- 固定费用通过 saveAllocatedActual 保存起止月份和结清状态。同类且起止月份相同的付款合并分摊。旧客户端只识别付款日期，查看分摊后的统计请使用新版。
+- POST /api/analysis/backfill 仅接收当前账号、指定月份和渠道的整批补录。确认后保留原月记录，改用日汇总。原数据已变化或已有日记录时返回 409，需刷新后重新核对。

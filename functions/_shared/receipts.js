@@ -1465,3 +1465,49 @@ export async function handleDailyProfitWrite(db, request) {
     { period, profitCents, updatedAt }, clear ? '已清除全店毛利' : '已保存全店毛利',
     [statement, db.prepare('UPDATE receipt_revision SET revision = revision + 1 WHERE id = 1')]);
 }
+
+// 经营分析的补录草稿不写入正式台账。确认后一次提交，原月记录留作核对。
+export async function handleMonthBackfill(db, request) {
+  const { userId, response } = await requireCurrentUser(db, request);
+  if (response) return response;
+  const body = await request.json().catch(() => null);
+  const month = normalizePeriod('month', body?.month);
+  const channel = normalizeChannel(body?.channel);
+  if (!month || !channel || !Array.isArray(body.days) || !body.days.length || body.days.length > 31
+      || !body.requestId || body.confirmed !== true) return fail(400, '请确认补录的月份、渠道和日明细');
+  const submission = await prepareRequest(db, userId, body, 'backfill');
+  if (submission.response) return submission.response;
+  const revision = await receiptRevision(db);
+  const original = await readReceipts(db, { userId, channel, prefix: month });
+  const source = original.find((row) => row.granularity === 'month');
+  if (!source || original.some((row) => row.granularity === 'day')
+      || Math.round(source.amount * 100) !== body.originalCents || source.people !== body.originalPeople) {
+    return fail(409, '原月汇总已变化或已有日明细，请刷新后核对');
+  }
+  const dates = new Set();
+  const rows = [];
+  const now = new Date().toISOString();
+  const today = new Date(Date.now() + 8 * 3600000).toISOString().slice(0, 10);
+  let cents = 0;
+  let people = 0;
+  for (const day of body.days) {
+    if (!Number.isSafeInteger(day?.amountCents) || day.amountCents <= 0 || day.amountCents > 99999999999
+        || !Number.isSafeInteger(day.people) || day.people < 0) return fail(400, '日金额或笔数无效');
+    const { value, errors } = validateEntryPayload({
+      granularity: 'day', channel, period: day.period, amount: day.amountCents / 100, people: day.people
+    });
+    if (errors.length || !value.period.startsWith(month + '-') || value.period > today || dates.has(value.period)) {
+      return fail(400, '日明细日期无效或重复');
+    }
+    dates.add(value.period);
+    cents += day.amountCents;
+    people += day.people;
+    if (!Number.isSafeInteger(people)) return fail(400, '合计笔数超出范围');
+    rows.push({ ...value, id: crypto.randomUUID(), userId, createdAt: now, updatedAt: now });
+  }
+  if ((cents !== body.originalCents || people !== body.originalPeople) && body.acceptDifference !== true) {
+    return fail(409, '金额或笔数不一致，请再次确认');
+  }
+  return saveReceiptChanges(db, userId, original, [...original, ...rows], revision, submission,
+    { month, channel, cents, people }, '已切换为日明细汇总');
+}

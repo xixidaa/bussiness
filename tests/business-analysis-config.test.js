@@ -268,3 +268,42 @@ test('路由包装器读取成本配置并返回统一格式', async (t) => {
   assert.equal(saveResponse.status, 200);
   assert.equal((await saveResponse.json()).data.amountCents, 100000);
 });
+
+test('实际支出支持跨年、部分付款、旧版编辑保留分摊和非法周期校验', async (t) => {
+  const db = await setup(t);
+  const allocation = { start: '2023-12', end: '2024-11', status: 'partial' };
+  const data = { action: 'saveActual', occurredOn: '2023-11-30', amountCents: 70000, category: 'rent',
+    expectedVersion: 0, requestId: 'period-allocation-001' };
+  const saved = await invoke(handleAnalysisCostsWrite, db, { ...data, action: 'saveAllocatedActual', allocation });
+  assert.equal(saved.code, 0);
+  assert.equal((await invoke(handleAnalysisCostsWrite, db, {
+    ...data, requestId: 'period-allocation-002', id: saved.data.id, expectedVersion: 1, amountCents: 80000
+  })).code, 0);
+  const list = await invoke(handleAnalysisCostsRead, db);
+  assert.deepEqual(list.data.actuals[0].allocation, allocation);
+  assert.equal((await invoke(handleAnalysisCostsWrite, db, {
+    ...data, requestId: 'period-allocation-003', allocation: { ...allocation, end: '2022-01' }
+  })).code, 400);
+});
+
+test('历史补录按渠道原子切换、保留原月汇总、校验差额并幂等重试', async (t) => {
+  const db = await setup(t);
+  const { handleCreate, handleMonthBackfill, handleSummary } = await import('../functions/_shared/receipts.js');
+  const channel = 'wechat';
+  const month = '2023-10';
+  const entry = { granularity: 'month', channel, period: month, amount: 100, people: 5 };
+  assert.equal((await invoke(handleCreate, db, entry)).code, 0);
+  const data = { month, channel, originalCents: 10000, originalPeople: 5, requestId: 'backfill-month-00001',
+    confirmed: true, days: [{period: '2023-10-01', amountCents: 9500, people: 4}] };
+  assert.equal((await invoke(handleMonthBackfill, db, data)).code, 409);
+  assert.equal((await invoke(handleMonthBackfill, db, { ...data, days: [...data.days, ...data.days] })).code, 400);
+  assert.equal(db.sqlite.prepare("SELECT count(*) n FROM receipts WHERE granularity='day'").get().n, 0);
+  const body = { ...data, acceptDifference: true };
+  const result = await invoke(handleMonthBackfill, db, body);
+  assert.equal(result.code, 0);
+  assert.deepEqual(await invoke(handleMonthBackfill, db, body), result);
+  assert.equal((await invoke(handleMonthBackfill, db, { ...body, requestId: 'backfill-month-00002' })).code, 409);
+  assert.equal(db.sqlite.prepare("SELECT amount FROM receipts WHERE granularity='month'").get().amount, 100);
+  const summary = await handleSummary(db, request(undefined, db.adminToken, '/api/receipts/summary?dimension=month&period=2023-10'));
+  assert.equal((await summary.json()).data.summary.total.amount, 95);
+});

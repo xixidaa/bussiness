@@ -145,6 +145,7 @@ export async function ensureAnalysisTables(db) {
       userId TEXT NOT NULL,
       category TEXT NOT NULL,
       occurredOn TEXT NOT NULL,
+      allocation TEXT,
       amountCents INTEGER NOT NULL CHECK (amountCents >= 0),
       note TEXT NOT NULL DEFAULT '',
       version INTEGER NOT NULL DEFAULT 1,
@@ -173,6 +174,14 @@ export async function ensureAnalysisTables(db) {
       PRIMARY KEY (userId, requestId)
     )`)
   ]);
+  const columns = await db.prepare('PRAGMA table_info(analysis_cost_actuals)').run();
+  if (!columns.results.some(({ name }) => name === 'allocation')) {
+    try {
+      await db.prepare('ALTER TABLE analysis_cost_actuals ADD COLUMN allocation TEXT').run();
+    } catch (error) {
+      if (!/duplicate column name/i.test(error.message)) throw error;
+    }
+  }
 }
 
 export async function handleAnalysisCostsRead(db, request) {
@@ -183,10 +192,11 @@ export async function handleAnalysisCostsRead(db, request) {
       'SELECT category, scope, periodKey, amountCents, note, version, updatedAt FROM analysis_cost_budgets WHERE userId = ? ORDER BY scope, periodKey, category'
     ).bind(auth.userId).run(),
     db.prepare(
-      'SELECT id, category, occurredOn, amountCents, note, version, createdAt, updatedAt FROM analysis_cost_actuals WHERE userId = ? ORDER BY occurredOn DESC, id'
+      'SELECT id, category, occurredOn, allocation, amountCents, note, version, createdAt, updatedAt FROM analysis_cost_actuals WHERE userId = ? ORDER BY occurredOn DESC, id'
     ).bind(auth.userId).run()
   ]);
-  return json({ budgets: budgets.results || [], actuals: actuals.results || [] });
+  return json({ budgets: budgets.results || [], actuals: (actuals.results || []).map(({ allocation, ...row }) =>
+    allocation ? { ...row, allocation: JSON.parse(allocation) } : row) });
 }
 
 function validateBudget(body) {
@@ -252,7 +262,18 @@ function validateActual(body, editing) {
   if (expectedVersion === null) return '版本号不正确';
   if (editing && (typeof body.id !== 'string' || !body.id || expectedVersion === 0)) return '实际支出标识或版本号不正确';
   if (!editing && expectedVersion !== 0) return '新增实际支出的版本号必须为 0';
-  return { id: body.id, category: body.category, occurredOn, amountCents, note, expectedVersion };
+  const allocation = body.allocation;
+  if (allocation != null) {
+    const { start, end, status } = allocation;
+    if (typeof start !== 'string' || typeof end !== 'string' || !validYearMonth(start)
+        || !validYearMonth(end) || end < start || !['partial', 'settled'].includes(status)) {
+      return '请核对分摊起止月份和结清状态';
+    }
+    if (status === 'partial' && !amountCents) return '部分付款金额必须大于零';
+  }
+  return { id: body.id, category: body.category, occurredOn, amountCents, note, expectedVersion,
+    allocation: allocation ? { start: allocation.start, end: allocation.end, status: allocation.status } : null };
+
 }
 
 async function saveActual(db, userId, body, request) {
@@ -260,22 +281,23 @@ async function saveActual(db, userId, body, request) {
   const value = validateActual(body, editing);
   if (typeof value === 'string') return fail(400, value);
   const now = new Date().toISOString();
+  const allocation = value.allocation ? JSON.stringify(value.allocation) : null;
   if (editing) {
     const mutation = db.prepare(`UPDATE analysis_cost_actuals
-      SET category = ?, occurredOn = ?, amountCents = ?, note = ?, version = version + 1, updatedAt = ?
+      SET category = ?, occurredOn = ?, allocation = CASE WHEN ? THEN ? ELSE allocation END, amountCents = ?, note = ?, version = version + 1, updatedAt = ?
       WHERE id = ? AND userId = ? AND version = ?`)
-      .bind(value.category, value.occurredOn, value.amountCents, value.note, now, value.id, userId, value.expectedVersion);
+      .bind(value.category, value.occurredOn, Object.hasOwn(body, 'allocation') ? 1 : 0, allocation, value.amountCents, value.note, now, value.id, userId, value.expectedVersion);
     return commit(db, userId, request, mutation, {
       id: value.id, ...value, version: value.expectedVersion + 1, updatedAt: now
     }, '实际支出已保存');
   }
   const id = crypto.randomUUID();
   const mutation = db.prepare(`INSERT INTO analysis_cost_actuals
-    (id, userId, category, occurredOn, amountCents, note, version, createdAt, updatedAt)
-    VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?)`)
-    .bind(id, userId, value.category, value.occurredOn, value.amountCents, value.note, now, now);
+    (id, userId, category, occurredOn, allocation, amountCents, note, version, createdAt, updatedAt)
+    VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?)`)
+    .bind(id, userId, value.category, value.occurredOn, allocation, value.amountCents, value.note, now, now);
   return commit(db, userId, request, mutation, {
-    id, category: value.category, occurredOn: value.occurredOn, amountCents: value.amountCents,
+    id, category: value.category, occurredOn: value.occurredOn, allocation: value.allocation, amountCents: value.amountCents,
     note: value.note, version: 1, createdAt: now, updatedAt: now
   }, '实际支出已保存');
 }
@@ -295,7 +317,9 @@ export async function handleAnalysisCostsWrite(db, request) {
   if (auth.response) return auth.response;
   const body = await request.json().catch(() => null);
   if (!body || typeof body.action !== 'string') return fail(400, '无效的成本配置操作');
-  const actions = { saveBudget, clearBudget, saveActual, deleteActual };
+  // 新客户端使用独立操作名，防止旧版接口静默忽略分摊参数。
+  const actions = { saveBudget, clearBudget, saveActual, saveAllocatedActual: saveActual, deleteActual };
+  if (body.action === 'saveAllocatedActual' && !body.allocation) return fail(400, '缺少分摊信息');
   if (!Object.hasOwn(actions, body.action)) return fail(400, '无效的成本配置操作');
   const prepared = await prepareWrite(db, auth.userId, body, `cost-${body.action}`);
   if (prepared.response) return prepared.response;

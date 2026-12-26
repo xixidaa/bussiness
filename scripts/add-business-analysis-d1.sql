@@ -15,6 +15,7 @@ CREATE TABLE IF NOT EXISTS analysis_cost_actuals (
   userId TEXT NOT NULL,
   category TEXT NOT NULL,
   occurredOn TEXT NOT NULL,
+  allocation TEXT,
   amountCents INTEGER NOT NULL CHECK (amountCents >= 0),
   note TEXT NOT NULL DEFAULT '',
   version INTEGER NOT NULL DEFAULT 1,
