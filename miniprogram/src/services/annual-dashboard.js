@@ -1,6 +1,7 @@
 import {
   dashboardChange, shiftDashboardPeriod, sumDashboardRows
 } from '../../../client/src/utils/dashboard.js';
+import { profitAnnualComparison, totalProfit } from './receipt-profit.js';
 import { dateWindow, monthPeriod, periodStatus } from './dashboard-month.js';
 
 const yearColors = [
@@ -84,7 +85,7 @@ export async function loadAnnualDashboard(selection, trendRequest) {
   const currentAnnualPair = annualPair.map((year, index) =>
     yearSummary(year, annualWindows.length ? monthsFor(annualWindows[index]) : []));
 
-  return { data: { years, byYear, cutoff, currentYear, annualCutoff, currentAnnualPair, previousEnd: annualWindows[1]?.end } };
+  return { data: { years, byYear, cutoff, today: selection.today, currentYear, annualCutoff, currentAnnualPair, previousEnd: annualWindows[1]?.end } };
 }
 
 function comparePeriod(current, previous, key, metric) {
@@ -119,17 +120,25 @@ function annualComparison(data, year, key, metric) {
   };
 }
 
-export function annualTrend(data, { metric, channel, yearView }) {
+function profitPoint(period, total) {
+  const hasData = total.hasData && Number.isFinite(total.profitCents);
+  return { period, hasData, value: hasData ? total.profitCents / 100 : null, yoy: total.percent ?? null };
+}
+
+export function annualTrend(data, { metric, channel, yearView, profitDays = [] }) {
   const { years, byYear } = data;
   const key = channel === 'all' ? 'total' : channel;
   if (yearView === 'annual') {
-    const points = years.map((year) => ({
-      ...annualComparison(data, year, key, metric), color: yearColor(year)
-    }));
+    const points = years.map((year) => {
+      const point = metric === 'profit'
+        ? profitPoint(year, profitAnnualComparison(profitDays, year, data.today))
+        : annualComparison(data, year, key, metric);
+      return { ...point, color: yearColor(year) };
+    });
     return {
       title: '各年汇总对比',
       labels: years,
-      series: [{ key: 'annual', color: '#0f766e', points }],
+      series: [{ key: 'annual', label: { profit: '毛利', amount: '收款金额', people: '收款笔数' }[metric], color: '#0f766e', points }],
       bars: true
     };
   }
@@ -141,13 +150,18 @@ export function annualTrend(data, { metric, channel, yearView }) {
       key: year,
       label: `${year} 年`,
       color: yearColor(year),
-      points: months.map((row, index) => comparePeriod(row, previous[index], key, metric))
+      points: months.map((row, index) => {
+        if (metric !== 'profit') return comparePeriod(row, previous[index], key, metric);
+        // 各年月按同一月日截取，历史年份单独对比时取完整月份。
+        const end = index === months.length - 1 ? year + '-' + data.cutoff : row.period + '-31';
+        return profitPoint(row.period, totalProfit(profitDays, row.period + '-01', end));
+      })
     };
   });
 
   const count = series[0].points.length;
   const hasComparison = (index) => series.some(({ points }) => points[index].yoy !== null);
-  const hasRecords = (index) => series.some(({ points }) => points[index].status === 'present');
+  const hasRecords = (index) => series.some(({ points }) => points[index].hasData);
   const indexes = Array.from({ length: count }, (_, index) => count - 1 - index);
   const preferredIndex = indexes.find(hasComparison) ?? indexes.find(hasRecords) ?? (count - 1);
   return {

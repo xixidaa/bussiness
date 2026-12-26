@@ -129,13 +129,7 @@ const targetTicketText = computed(() => {
 
 <template>
   <view class="analysis-section simulation-section">
-    <view class="section-head">
-      <view>
-        <text class="section-kicker">经营分析</text>
-        <text class="section-title">模拟测算</text>
-      </view>
-      <text class="section-badge">仅模拟，不写入</text>
-    </view>
+    <view class="simulation-banner">仅模拟测算，不写入正式配置或订单毛利</view>
 
     <view v-if="loading && !view" class="state-panel"><wd-loading size="16" /><text>正在加载测算基准…</text></view>
     <view v-else-if="error" class="state-panel state-panel--error">
@@ -161,6 +155,7 @@ const targetTicketText = computed(() => {
         <receipt-period-picker ref="marginPickerRef" :model-value="marginPickerValue" :today="today"
           :precision="marginPrecision" :earliest="'2020-01-01'" :title="marginTitle" :trigger="false"
           @update:model-value="setMarginPeriod" />
+        <view v-if="view.marginBase.U > 0" class="inline-warn">测算营业额含未记录收入估算 {{ formatMoneyCents(view.marginBase.U) }}</view>
         <view class="margin-area">
           <margin-slider-input :model-value="view.effectiveMarginBps" @update:model-value="setMarginBps" />
           <text class="margin-default-note">{{ defaultMarginNote }}</text>
@@ -277,11 +272,8 @@ const targetTicketText = computed(() => {
 </template>
 
 <style scoped lang="scss">
-.analysis-section { padding: 0 24rpx 28rpx; }
-.section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16rpx; padding: 24rpx 2rpx 18rpx; }
-.section-kicker { display: block; color: var(--app-text-muted); font-size: 24rpx; letter-spacing: 1rpx; }
-.section-title { display: block; margin-top: 4rpx; color: var(--app-text); font-size: 42rpx; font-weight: 800; }
-.section-badge { flex-shrink: 0; padding: 8rpx 18rpx; border-radius: 999rpx; background: var(--app-brand-bg); color: var(--app-brand-strong); font-size: 24rpx; font-weight: 700; }
+.analysis-section { padding: 16rpx 24rpx 28rpx; }
+.simulation-banner { margin-bottom: 16rpx; padding: 16rpx 20rpx; border-radius: 14rpx; background: var(--app-brand-bg); color: var(--app-brand-strong); font-size: 25rpx; font-weight: 600; line-height: 1.45; }
 .state-panel { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 14rpx; margin-top: 20rpx; padding: 44rpx 24rpx; border-radius: 22rpx; background: var(--app-card); color: var(--app-text-muted); font-size: 28rpx; }
 .state-panel--error { color: var(--app-danger); }
 .retry-link { color: var(--app-link); font-weight: 700; }

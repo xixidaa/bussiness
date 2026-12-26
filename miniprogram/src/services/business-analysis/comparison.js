@@ -32,7 +32,9 @@ export function decomposeRevenue({ current, baseline }) {
   if (current.dailyIncomplete || baseline.dailyIncomplete) {
     return { available: false, reason: '仅有月汇总，无法按相同日期间截取' };
   }
+  // 笔数与客单价只解释已记录收款，未记录收入估算的变化单列。
   const delta = current.R - baseline.R;
+  const estimateEffect = (current.U ?? 0) - (baseline.U ?? 0);
   const countEffect = roundDiv((current.N - baseline.N) * baseline.R, baseline.N);
   const ticketEffect = delta - countEffect;
   const baselineTicket = roundDiv(baseline.R, baseline.N);
@@ -42,6 +44,9 @@ export function decomposeRevenue({ current, baseline }) {
     baselineR: baseline.R,
     currentR: current.R,
     delta,
+    hasEstimates: current.U > 0 || baseline.U > 0,
+    estimateEffect,
+    revenueDelta: delta + estimateEffect,
     baselineN: baseline.N,
     currentN: current.N,
     baselineTicket,

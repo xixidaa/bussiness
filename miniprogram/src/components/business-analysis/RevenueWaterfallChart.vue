@@ -7,6 +7,7 @@ const props = defineProps({
   baselineCents: { type: Number, default: null },
   countEffectCents: { type: Number, default: null },
   ticketEffectCents: { type: Number, default: null },
+  estimateEffectCents: { type: Number, default: null },
   currentCents: { type: Number, default: null }
 });
 const instance = getCurrentInstance().proxy;
@@ -29,12 +30,15 @@ function draw() {
   const ticket = props.ticketEffectCents;
   const current = props.currentCents;
   if (![baseline, count, ticket, current].every(Number.isFinite)) return;
-  const bars = [
-    { label: '上期', start: 0, end: baseline, kind: 'total', text: formatCompactMoney(baseline) },
-    { label: '笔数影响', start: baseline, end: baseline + count, kind: 'delta', text: formatSignedMoneyCents(count) },
-    { label: '客单价影响', start: baseline + count, end: current, kind: 'delta', text: formatSignedMoneyCents(ticket) },
-    { label: '本期', start: 0, end: current, kind: 'total', text: formatCompactMoney(current) }
-  ];
+  const bars = [{ label: '上期', start: 0, end: baseline, kind: 'total', text: formatCompactMoney(baseline) }];
+  function addEffect(label, change) {
+    const start = bars[bars.length - 1].end;
+    bars.push({ label, start, end: start + change, kind: 'delta', text: formatSignedMoneyCents(change) });
+  }
+  addEffect('笔数影响', count);
+  addEffect('客单价影响', ticket);
+  if (Number.isFinite(props.estimateEffectCents)) addEffect('估算变化', props.estimateEffectCents);
+  bars.push({ label: '本期', start: 0, end: current, kind: 'total', text: formatCompactMoney(current) });
   const values = bars.flatMap((bar) => [bar.start, bar.end]);
   const minValue = Math.min(0, ...values);
   const maxValue = Math.max(0, ...values);
@@ -76,17 +80,20 @@ function draw() {
     const barHeight = Math.max(2, Math.abs(y(bar.end) - y(bar.start)));
     ctx.fillRect(xCenter(index) - barWidth / 2, top, barWidth, barHeight);
     ctx.fillStyle = palette.axis;
-    ctx.fillText(bar.label, xCenter(index), bottom + 16);
+    ctx.fillText(bar.label, xCenter(index), bottom + 16, group - 2);
     ctx.fillStyle = bar.kind === 'delta' ? color : palette.axis;
     ctx.font = '9px sans-serif';
-    ctx.fillText(bar.text, xCenter(index), Math.max(10, top - 10));
+    const change = bar.end - bar.start;
+    const text = bar.kind === 'delta' && ctx.measureText(bar.text).width > group - 2
+      ? (change > 0 ? '+' : '') + formatCompactMoney(change) : bar.text;
+    ctx.fillText(text, xCenter(index), Math.max(10, top - 10), group - 2);
     ctx.font = '10px sans-serif';
     if (index < bars.length - 1) {
       ctx.strokeStyle = palette.guide;
       ctx.setLineDash([3, 3]);
       ctx.beginPath();
       ctx.moveTo(xCenter(index) + barWidth / 2, y(bar.end));
-      ctx.lineTo(xCenter(index + 1) - barWidth / 2, y(bars[index + 1].start));
+      ctx.lineTo(xCenter(index + 1) - barWidth / 2, y(bar.end));
       ctx.stroke();
       ctx.setLineDash([]);
     }
@@ -119,7 +126,7 @@ onBeforeUnmount(() => {
   frame = null;
   uni.offWindowResize(measure);
 });
-watch(() => [props.baselineCents, props.countEffectCents, props.ticketEffectCents, props.currentCents, systemTheme.value], draw);
+watch(() => [props.baselineCents, props.countEffectCents, props.ticketEffectCents, props.estimateEffectCents, props.currentCents, systemTheme.value], draw);
 </script>
 
 <template>

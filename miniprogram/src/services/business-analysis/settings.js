@@ -27,6 +27,9 @@ export function dateInMonth(month, day) {
   return `${month}-${pad(Math.min(naturalDays(month), Math.max(1, Number(day) || 1)))}`;
 }
 
+// 新账号或旧接口尚未返回此字段时的默认值。显式 null 表示不限制月份。
+export const DEFAULT_REVENUE_STOP_MONTH = '2027-01';
+
 export function resolveSettings(configs = [], month) {
   const global = configs.find((row) => row.scope === 'global') || {};
   const monthRow = configs.find((row) => row.scope === 'month' && row.periodKey === month);
@@ -35,13 +38,15 @@ export function resolveSettings(configs = [], month) {
     if (global[field] !== null && global[field] !== undefined) return global[field];
     return fallback;
   };
-  const ratioConfigured = Boolean(
-    (monthRow && monthRow.missingRevenueRatioBps !== null && monthRow.missingRevenueRatioBps !== undefined)
-    || (global.missingRevenueRatioBps !== null && global.missingRevenueRatioBps !== undefined)
-  );
+  const { missingRevenueStopMonth = DEFAULT_REVENUE_STOP_MONTH } = global;
+  // 按收款所属月份判断，停止后保留原配置但不再套用任何比例。
+  const revenueEstimationStopped = Boolean(missingRevenueStopMonth && month >= missingRevenueStopMonth);
+  const ratio = pick('missingRevenueRatioBps');
   return {
-    missingRevenueRatioBps: pick('missingRevenueRatioBps', 0),
-    ratioConfigured,
+    missingRevenueStopMonth,
+    revenueEstimationStopped,
+    missingRevenueRatioBps: revenueEstimationStopped ? 0 : (ratio ?? 0),
+    ratioConfigured: ratio != null,
     fallbackMarginBps: pick('fallbackMarginBps', null),
     businessDays: pick('businessDays', null),
     includeOwnerCost: Boolean(pick('includeOwnerCost', false)),

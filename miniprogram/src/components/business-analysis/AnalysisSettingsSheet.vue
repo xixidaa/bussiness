@@ -3,18 +3,19 @@ import { computed, reactive, watch } from 'vue';
 import {
   formatPercentBps, parsePercentInput
 } from '../../services/business-analysis/money.js';
-import { naturalDays, resolveSettings } from '../../services/business-analysis/settings.js';
+import { DEFAULT_REVENUE_STOP_MONTH, naturalDays, resolveSettings } from '../../services/business-analysis/settings.js';
 
 const props = defineProps({
   visible: Boolean,
   month: { type: String, required: true },
+  initialScope: { type: String, default: 'month' },
   settings: { type: Array, default: () => [] },
   saveSettings: { type: Function, required: true }
 });
 const emit = defineEmits(['update:visible']);
 const state = reactive({
   scope: 'month', ratioText: '', fallbackText: '', daysText: '', includeOwnerCost: false,
-  error: '', saving: false
+  stopMonth: DEFAULT_REVENUE_STOP_MONTH, error: '', saving: false
 });
 const scopeOptions = [
   { value: 'month', label: '本月覆盖' },
@@ -30,6 +31,7 @@ function percentText(bps) {
 function loadScope(scope) {
   const row = props.settings.find((item) =>
     item.scope === scope && (scope === 'global' ? item.periodKey === '*' : item.periodKey === props.month));
+  state.stopMonth = effective.value.missingRevenueStopMonth;
   state.ratioText = percentText(row?.missingRevenueRatioBps);
   state.fallbackText = percentText(row?.fallbackMarginBps);
   state.daysText = row?.businessDays == null ? '' : String(row.businessDays);
@@ -41,17 +43,45 @@ function loadScope(scope) {
   state.error = '';
 }
 
-watch(() => [props.visible, props.month], ([visible]) => {
-  if (!visible) return;
-  state.scope = 'month';
+watch(() => [props.visible, props.month, props.initialScope], ([visible, month, scope]) => {
+  if (!visible || !month) return;
+  state.scope = scope;
   state.saving = false;
-  loadScope('month');
-});
+  loadScope(scope);
+}, { immediate: true });
 
 function setScope(scope) {
   if (scope === state.scope || state.saving) return;
   state.scope = scope;
   loadScope(scope);
+}
+
+function selectStopMonth(event) {
+  const month = event.detail.value.slice(0, 7);
+  if (month) state.stopMonth = month;
+}
+function stopDescription(month) {
+  return month ? `从 ${month} 起不再估算未记录收入，月度比例也停用。` : '估算不限期，各月按有效比例计算。';
+}
+function sourceOf(field) {
+  if (effective.value.monthConfig?.[field] != null) return '本月';
+  if (effective.value.globalConfig?.[field] != null) return '全局';
+  return '默认';
+}
+function confirmSettings(change) {
+  const configs = props.settings.filter(item => item !== existing.value);
+  if (change) configs.push(change);
+  const after = resolveSettings(configs, props.month);
+  const content = [
+    state.scope === 'global' ? '全局设置会影响历史月份的测算。' : '只调整 ' + props.month,
+    stopDescription(after.missingRevenueStopMonth),
+    props.month + ' 生效值',
+    '未记录收入 ' + formatPercentBps(after.missingRevenueRatioBps),
+    '兜底毛利率 ' + (after.fallbackMarginBps == null ? '未配置' : formatPercentBps(after.fallbackMarginBps)),
+    '营业 ' + after.plannedDays + ' 天 · ' + (after.includeOwnerCost ? '计入' : '不计') + '老板人工'
+  ].join('\n');
+  return new Promise(resolve => uni.showModal({ title: '保存后影响', content,
+    success: result => resolve(result.confirm), fail: () => resolve(false) }));
 }
 
 async function save() {
@@ -87,8 +117,9 @@ async function save() {
   }
   state.saving = true;
   try {
-    const result = await props.saveSettings({
-      action: 'save',
+    const payload = {
+      action: state.scope === 'global' ? 'saveWithRevenueStop' : 'save',
+      ...(state.scope === 'global' ? { missingRevenueStopMonth: state.stopMonth } : {}),
       scope: state.scope,
       periodKey: state.scope === 'global' ? '*' : props.month,
       missingRevenueRatioBps: ratio,
@@ -96,7 +127,9 @@ async function save() {
       businessDays: days,
       includeOwnerCost: state.includeOwnerCost,
       expectedVersion: existing.value?.version || 0
-    });
+    };
+    if (!await confirmSettings(payload)) return;
+    const result = await props.saveSettings(payload);
     if (result?.error) {
       state.error = result.error;
       return;
@@ -115,6 +148,7 @@ async function clearOverride() {
   state.saving = true;
   state.error = '';
   try {
+    if (!await confirmSettings(null)) return;
     const result = await props.saveSettings({
       action: 'clear', scope: 'month', periodKey: props.month, expectedVersion: existing.value.version
     });
@@ -137,7 +171,7 @@ async function clearOverride() {
     @update:model-value="$emit('update:visible', $event)">
     <view class="analysis-settings-sheet">
       <view class="settings-head">
-        <text class="settings-title">分析口径设置</text>
+        <text class="settings-title">分析口径设置 · {{ month }}</text>
         <text class="settings-close" role="button" @tap="$emit('update:visible', false)">关闭</text>
       </view>
       <view class="settings-scope-row">
@@ -145,23 +179,38 @@ async function clearOverride() {
           :class="{ 'settings-scope-chip--on': state.scope === option.value }" role="button"
           @tap="setScope(option.value)">{{ option.label }}</view>
       </view>
-      <text class="settings-tip">月份覆盖优先于全局默认。留空表示继承上一级；填写 0 表示明确为 0。</text>
+      <text class="settings-tip">月份覆盖优先于全局默认。留空表示继承上一级，填写 0 表示明确为 0。</text>
       <text v-if="state.scope === 'month' && existing" class="settings-clear" role="button" @tap="clearOverride">恢复继承全局设置</text>
       <view class="settings-field">
         <view class="settings-label-row">
           <text class="settings-label">未记录收入比例</text>
-          <text class="settings-inherit">当前生效 {{ formatPercentBps(effective.missingRevenueRatioBps) }}</text>
+          <text v-if="effective.revenueEstimationStopped" class="settings-inherit">{{ month }} 已停用 · 0%</text>
+          <text v-else class="settings-inherit">{{ sourceOf('missingRevenueRatioBps') }} · 生效 {{ formatPercentBps(effective.missingRevenueRatioBps) }}</text>
         </view>
-        <view class="settings-input-row">
-          <input v-model="state.ratioText" class="settings-input" type="digit" placeholder="未设置，按 0%" />
+        <view v-if="state.scope === 'global' || !effective.revenueEstimationStopped" class="settings-input-row">
+          <input v-model="state.ratioText" class="settings-input" type="digit"
+            :placeholder="state.scope === 'global' ? '未设置，按 0%' : '留空继承全局比例'" />
           <text class="settings-unit">%</text>
           <text class="settings-suggest" role="button" @tap="state.ratioText = '10.00'">采用 10%</text>
         </view>
+        <view v-if="state.scope === 'global'" class="stop-rule">
+          <text class="settings-label">停止估算月份（含当月）</text>
+          <view class="settings-input-row">
+            <picker mode="date" fields="month" class="stop-picker" start="2020-01" end="2099-12"
+              :value="state.stopMonth || DEFAULT_REVENUE_STOP_MONTH" @change="selectStopMonth">
+              <view class="settings-scope-chip" :class="{ 'settings-scope-chip--on': state.stopMonth }">{{ state.stopMonth || '选择月份' }} ▾</view>
+            </picker>
+            <view class="settings-scope-chip" :class="{ 'settings-scope-chip--on': !state.stopMonth }"
+              role="button" @tap="state.stopMonth = null">不限期</view>
+          </view>
+          <text class="settings-tip">{{ stopDescription(state.stopMonth) }}按收款月份判断，补录历史收款仍按当时的比例计算。</text>
+        </view>
+        <text v-else class="settings-tip" role="button" @tap="setScope('global')">{{ stopDescription(state.stopMonth) }}<text class="settings-clear">调整全局设置 ›</text></text>
       </view>
       <view class="settings-field">
         <view class="settings-label-row">
           <text class="settings-label">兜底参考毛利率</text>
-          <text class="settings-inherit">当前生效 {{ effective.fallbackMarginBps == null ? '待配置' : formatPercentBps(effective.fallbackMarginBps) }}</text>
+          <text class="settings-inherit">{{ sourceOf('fallbackMarginBps') }} · 生效 {{ effective.fallbackMarginBps == null ? '待配置' : formatPercentBps(effective.fallbackMarginBps) }}</text>
         </view>
         <view class="settings-input-row">
           <input v-model="state.fallbackText" class="settings-input" type="digit" placeholder="留空表示待配置" />
@@ -171,7 +220,7 @@ async function clearOverride() {
       <view class="settings-field">
         <view class="settings-label-row">
           <text class="settings-label">计划营业天数</text>
-          <text class="settings-inherit">当前生效 {{ effective.plannedDays }} 天（默认自然日）</text>
+          <text class="settings-inherit">{{ sourceOf('businessDays') }} · 生效 {{ effective.plannedDays }} 天（默认自然日）</text>
         </view>
         <view class="settings-input-row">
           <input v-model="state.daysText" class="settings-input" type="number" :placeholder="`自然日 ${naturalDays(month)} 天`" />
@@ -214,6 +263,8 @@ async function clearOverride() {
 .settings-input { box-sizing: border-box; flex: 1; min-width: 0; min-height: 74rpx; padding: 0 16rpx; border: 1rpx solid var(--app-border-input); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text); font-size: 29rpx; }
 .settings-unit { color: var(--app-text-muted); font-size: 26rpx; }
 .settings-suggest { flex-shrink: 0; padding: 12rpx 14rpx; border-radius: 10rpx; background: var(--app-brand-bg); color: var(--app-brand-strong); font-size: 23rpx; font-weight: 600; }
+.stop-rule { margin-top: 20rpx; padding: 20rpx; border-radius: 16rpx; background: var(--app-surface); }
+.stop-picker { flex: 1.5; min-width: 0; }
 .settings-owner-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin-top: 22rpx; padding-top: 20rpx; border-top: 1rpx solid var(--app-border-light); }
 .settings-owner-switch { flex-shrink: 0; padding: 10rpx 16rpx; border-radius: 999rpx; background: var(--app-surface-2); color: var(--app-text-muted); font-size: 24rpx; font-weight: 700; }
 .settings-owner-switch--on { background: var(--app-brand-bg); color: var(--app-brand-strong); }

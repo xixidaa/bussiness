@@ -35,8 +35,37 @@ export function budgetForMonth(category, month, budgets = []) {
   return null;
 }
 
-function actualsInMonth(actuals, month) {
-  return actuals.filter((row) => String(row.occurredOn).startsWith(month));
+function monthIndex(month) {
+  const [year, m] = month.split('-').map(Number);
+  return year * 12 + m;
+}
+
+export function coversMonth(row, month) {
+  return row.allocation
+    ? row.allocation.start <= month && month <= row.allocation.end
+    : row.occurredOn.slice(0, 7) === month;
+}
+
+// 同类同一周期的付款先合计再分摊，保证分笔支付与一次支付的尾差一致。
+export function fixedShare(rows, month) {
+  const groups = new Map();
+  for (const row of rows) {
+    const { start, end, status } = row.allocation;
+    const key = start + '/' + end;
+    const group = groups.get(key) || { start, end, paid: 0, settled: false };
+    group.paid += row.amountCents;
+    group.settled ||= status === 'settled';
+    groups.set(key, group);
+  }
+  let cents = 0;
+  let partial = false;
+  for (const group of groups.values()) {
+    const length = monthIndex(group.end) - monthIndex(group.start) + 1;
+    const index = monthIndex(month) - monthIndex(group.start);
+    cents += Math.floor(group.paid / length) + (index < group.paid % length ? 1 : 0);
+    partial ||= !group.settled;
+  }
+  return { cents, partial };
 }
 
 export function resolveMonthCost({
@@ -58,33 +87,26 @@ export function resolveMonthCost({
     else if (cutoff >= end) elapsedDays = days;
     else elapsedDays = Number(cutoff.slice(8));
   }
-  const monthActuals = actualsInMonth(actuals, month);
+  const monthActuals = actuals.filter((row) => coversMonth(row, month));
   const rows = COST_CATEGORIES.map((category) => {
     const actualRows = monthActuals.filter((row) => row.category === category.key);
-    const includedActuals = mode === 'cumulative' && asOf
-      ? actualRows.filter((row) => row.occurredOn <= asOf)
-      : actualRows;
-    let amountCents = 0;
-    let source = 'missing';
-    let complete = false;
-    let fullAmountCents = 0;
-    let actualCount = actualRows.length;
-    if (actualRows.length) {
-      amountCents = includedActuals.reduce((sum, row) => sum + Number(row.amountCents), 0);
-      fullAmountCents = actualRows.reduce((sum, row) => sum + Number(row.amountCents), 0);
-      source = 'actual';
-      complete = true;
-    } else {
-      const budget = budgetForMonth(category.key, month, budgets);
-      if (budget) {
-        fullAmountCents = budget.amountCents;
-        amountCents = mode === 'cumulative'
-          ? roundDiv(budget.amountCents * elapsedDays, days)
-          : budget.amountCents;
-        source = budget.source;
-        complete = true;
-      }
-    }
+    const fixed = actualRows.filter((row) => row.allocation);
+    const oneOff = actualRows.filter((row) => !row.allocation);
+    const budget = budgetForMonth(category.key, month, budgets);
+    const { cents, partial } = fixedShare(fixed, month);
+    const cumulative = mode === 'cumulative';
+    const paid = oneOff.filter((row) => !cumulative || !asOf || row.occurredOn <= asOf);
+    const sum = (items) => items.reduce((total, item) => total + item.amountCents, 0);
+    const fallback = budget?.amountCents ?? 0;
+    const base = fixed.length ? (partial ? Math.max(fallback, cents) : cents) : 0;
+    const fullAmountCents = actualRows.length ? base + sum(oneOff) : fallback;
+    const usesBudget = !fixed.length && !paid.length;
+    const amountCents = cumulative
+      ? roundDiv((usesBudget ? fallback : base) * elapsedDays, days) + sum(paid)
+      : fullAmountCents;
+    const source = usesBudget ? (budget?.source || 'missing') : partial ? 'partial' : 'actual';
+    const complete = Boolean(budget) || (!usesBudget && !partial);
+    const actualCount = actualRows.length;
     const included = category.cash || settings.includeOwnerCost;
     return {
       category: category.key,

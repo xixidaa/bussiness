@@ -1,9 +1,10 @@
 <script setup>
 import { computed, reactive, ref, watch } from 'vue';
 import {
-  formatMoneyCents, parseMoneyInput
+  formatMoneyCents, formatSignedMoneyCents, parseMoneyInput
 } from '../../services/business-analysis/money.js';
-import { COST_LABELS } from '../../services/business-analysis/costs.js';
+import { shiftMonth } from '../../services/business-analysis/settings.js';
+import { COST_LABELS, coversMonth, resolveMonthCost } from '../../services/business-analysis/costs.js';
 
 const props = defineProps({
   visible: Boolean,
@@ -21,6 +22,7 @@ const props = defineProps({
 const emit = defineEmits(['update:visible', 'saved']);
 
 const state = reactive({
+  start: '', end: '', status: 'settled', fixed: false,
   mode: 'month', amountText: '', note: '', occurredOn: '', editingId: '',
   error: '', saving: false
 });
@@ -37,7 +39,7 @@ const periodKeyFor = (mode) => mode === 'month' ? props.month : mode === 'year' 
 const existingBudget = computed(() => state.mode === 'actual' ? null : props.budgets.find((row) =>
   row.category === props.category && row.scope === state.mode && row.periodKey === periodKeyFor(state.mode)) || null);
 const monthActuals = computed(() => props.actuals.filter((row) =>
-  row.category === props.category && String(row.occurredOn).startsWith(props.month)));
+  row.category === props.category && (coversMonth(row, props.month) || row.occurredOn.startsWith(props.month))));
 const editingActual = computed(() => state.editingId ? props.actuals.find((row) => row.id === state.editingId) : null);
 const categoryLabel = computed(() => COST_LABELS[props.category] || '费用');
 const title = computed(() => `${categoryLabel.value}配置`);
@@ -65,7 +67,7 @@ function reset() {
 
 watch(() => [props.visible, props.category, props.periodType], ([visible]) => {
   if (visible) reset();
-});
+}, { immediate: true });
 
 function setMode(mode) {
   if (state.saving || mode === state.mode) return;
@@ -73,7 +75,13 @@ function setMode(mode) {
   state.error = '';
   state.editingId = '';
   if (mode === 'actual') {
-    state.occurredOn = props.today;
+    state.amountText = '';
+    state.note = '';
+    state.occurredOn = props.month === props.currentMonth ? props.today : '';
+    state.fixed = props.category === 'rent';
+    state.start = props.month;
+    state.end = props.month;
+    state.status = 'settled';
   } else {
     loadBudget(mode);
   }
@@ -85,6 +93,10 @@ function editActual(row) {
   state.amountText = moneyText(row.amountCents);
   state.note = row.note || '';
   state.occurredOn = row.occurredOn;
+  state.fixed = Boolean(row.allocation);
+  state.start = row.allocation?.start || props.month;
+  state.end = row.allocation?.end || state.start;
+  state.status = row.allocation?.status || 'settled';
   state.error = '';
 }
 
@@ -92,7 +104,77 @@ function onDate(event) {
   state.occurredOn = event?.detail?.value || state.occurredOn;
 }
 
+const cycles = [{ size: 0, label: '单次' }, { size: 1, label: '当月' }, { size: 3, label: '季度' },
+  { size: 6, label: '半年' }, { size: 12, label: '全年' }];
+function setCycle(size) {
+  state.fixed = size > 0;
+  if (size) state.end = shiftMonth(state.start, size - 1);
+}
+function setStart(event) {
+  state.start = event.detail.value;
+  if (state.end < state.start) state.end = state.start;
+}
+const allocation = computed(() => state.fixed ? { start: state.start, end: state.end, status: state.status } : null);
+const sourceLabels = { year: '年度分摊', global: '全局默认', month: '月度预算', actual: '实际支出', partial: '部分付款', missing: '未配置' };
+const preview = computed(() => {
+  const amountCents = parseMoneyInput(state.amountText);
+  const category = props.category;
+  const scope = state.mode;
+  const periodKey = periodKeyFor(scope);
+  const actual = isActualMode.value;
+  const month = actual ? (state.fixed ? state.start : state.occurredOn.slice(0, 7)) || props.month : props.month;
+  function resolve(budgets, actuals, period = month) {
+    return resolveMonthCost({ budgets, actuals, month: period }).rows.find(row => row.category === category);
+  }
+  const before = resolve(props.budgets, props.actuals);
+  if (!before) return '';
+  const title = month + ' · ' + sourceLabels[before.source] + ' ' + formatMoneyCents(before.amountCents);
+  let budgets = props.budgets;
+  let actuals = props.actuals;
+  if (actual) {
+    if (amountCents == null || !state.occurredOn || (state.fixed && state.start > state.end)) return title;
+    actuals = actuals.filter(row => row.id !== state.editingId).concat({
+      category, amountCents, occurredOn: state.occurredOn, allocation: allocation.value
+    });
+  } else {
+    budgets = budgets.filter(row => row !== existingBudget.value);
+    if (amountCents != null) budgets.push({ category, scope, periodKey, amountCents });
+    else if (state.amountText.trim()) return title;
+  }
+  const after = resolve(budgets, actuals);
+  const lines = [title + ' → ' + sourceLabels[after.source] + ' ' + formatMoneyCents(after.amountCents)];
+  if (actual) {
+    const periods = new Set();
+    function include(row) {
+      const start = row.allocation?.start || row.occurredOn.slice(0, 7);
+      const end = row.allocation?.end || start;
+      for (let m = start; m <= end; m = shiftMonth(m, 1)) periods.add(m);
+    }
+    if (editingActual.value) include(editingActual.value);
+    include(actuals.at(-1));
+    const totals = {};
+    for (const period of periods) {
+      const year = period.slice(0, 4);
+      const delta = resolve(budgets, actuals, period).amountCents - resolve(props.budgets, props.actuals, period).amountCents;
+      totals[year] = (totals[year] || 0) + delta;
+    }
+    for (const [year, delta] of Object.entries(totals)) {
+      lines.push(year + ' 年成本 ' + formatSignedMoneyCents(delta)
+        + (category === 'ownerSalary' ? '（按是否计入生效）' : '，收益 ' + formatSignedMoneyCents(-delta)));
+    }
+  }
+  return lines.join('\n');
+});
+
 function impactMessage() {
+  if (isActualMode.value && state.fixed) {
+    const previous = editingActual.value?.allocation;
+    const old = previous ? '原周期 ' + previous.start + ' 至 ' + previous.end + '。' : '';
+    return old + '将重算 ' + state.start + ' 至 ' + state.end + ' 的成本、收益和同期对比。';
+  }
+  if (isActualMode.value && editingActual.value?.allocation) {
+    return '将撤销原周期分摊，改按实际付款日期计入成本。';
+  }
   if (state.mode === 'global') return '将影响所有未设置年度/月度覆盖的月份（包括历史月份）。';
   if (state.mode === 'year') {
     const year = Number(props.year);
@@ -107,7 +189,7 @@ function impactMessage() {
 }
 
 function confirmImpact() {
-  const message = impactMessage();
+  const message = [preview.value, impactMessage()].filter(Boolean).join('\n');
   if (!message) return Promise.resolve(true);
   return new Promise((resolve) => {
     uni.showModal({
@@ -130,6 +212,10 @@ async function save() {
       state.error = '请输入非负金额，最多两位小数';
       return;
     }
+    if (state.fixed && (state.end < state.start || (state.status === 'partial' && amountCents === 0))) {
+      state.error = '请核对起止月份，部分付款金额需大于零';
+      return;
+    }
     if (!state.occurredOn) {
       state.error = '请选择实际发生日期';
       return;
@@ -138,7 +224,7 @@ async function save() {
     state.saving = true;
     try {
       const result = await props.saveCost({
-        action: 'saveActual',
+        action: state.fixed ? 'saveAllocatedActual' : 'saveActual', allocation: allocation.value,
         ...(state.editingId ? { id: state.editingId, expectedVersion: editingActual.value?.version || 0 } : { expectedVersion: 0 }),
         category: props.category,
         occurredOn: state.occurredOn,
@@ -226,7 +312,7 @@ async function deleteActual(row) {
   const confirmed = await new Promise((resolve) => {
     uni.showModal({
       title: '删除实际支出？',
-      content: `${row.occurredOn} ${formatMoneyCents(row.amountCents)} 将从当月成本中移除。`,
+      content: `${row.occurredOn} ${formatMoneyCents(row.amountCents)} 删除后将重算相关月份的经营收益。`,
       confirmText: '删除',
       cancelText: '取消',
       success: ({ confirm }) => resolve(Boolean(confirm)),
@@ -270,6 +356,7 @@ async function deleteActual(row) {
           :class="{ 'cost-scope-chip--on': state.mode === option.value }" role="button"
           @tap="setMode(option.value)">{{ option.label }}</view>
       </view>
+      <text v-if="!isActualMode" class="cost-field-hint">结清金额优先，其次为月预算、年度分摊、全局默认。留空恢复继承，0 表示明确无费用。</text>
       <view v-if="state.mode !== 'actual' && existingBudget" class="cost-current">
         当前配置：{{ formatMoneyCents(existingBudget.amountCents) }}（{{ existingBudget.scope === 'month' ? '月度覆盖' : existingBudget.scope === 'year' ? '年度覆盖' : '全局默认' }}）
       </view>
@@ -281,11 +368,29 @@ async function deleteActual(row) {
       <view v-if="state.mode === 'actual'" class="cost-field">
         <text class="cost-field-label">实际发生日期</text>
         <picker mode="date" :value="state.occurredOn" :end="today" @change="onDate">
-          <view class="cost-date">{{ state.occurredOn }} ▾</view>
+          <view class="cost-date">{{ state.occurredOn || '选择实际付款日' }} ▾</view>
         </picker>
         <text class="cost-field-label cost-field-label--gap">金额（元）</text>
         <input v-model="state.amountText" class="cost-input" type="digit" placeholder="请输入实际支出金额" />
-        <text class="cost-field-hint">同一类别当月有实际支出时，该月只按实际支出计入，不再叠加预算。</text>
+        <view class="cost-scope-row">
+          <text v-for="cycle in cycles" :key="cycle.size" class="cost-scope-chip"
+            :class="{ 'cost-scope-chip--on': cycle.size ? state.fixed && shiftMonth(state.start, cycle.size - 1) === state.end : !state.fixed }"
+            @tap="setCycle(cycle.size)">{{ cycle.label }}</text>
+        </view>
+        <template v-if="state.fixed">
+          <text class="cost-field-label cost-field-label--gap">费用归属期 · 可自定义</text>
+          <view class="cost-scope-row">
+            <picker mode="date" fields="month" start="2020-01" :value="state.start" @change="setStart"><view class="cost-date">{{ state.start }} ▾</view></picker>
+            <text>至</text>
+            <picker mode="date" fields="month" :start="state.start" :value="state.end" @change="state.end = $event.detail.value"><view class="cost-date">{{ state.end }} ▾</view></picker>
+          </view>
+          <view class="cost-scope-row">
+            <text v-for="status in ['partial', 'settled']" :key="status" class="cost-scope-chip"
+              :class="{ 'cost-scope-chip--on': state.status === status }" @tap="state.status = status">{{ status === 'partial' ? '部分付款' : '已结清' }}</text>
+          </view>
+          <text class="cost-field-hint">同类同周期付款合并计算。未结清时按已付分摊额和预算中较高者估算，最后一笔选已结清。免租可填 0 并结清。</text>
+        </template>
+        <text v-else class="cost-field-hint">同一类别当月有实际支出时，单次支出按发生日计入，替代预算。</text>
       </view>
       <view class="cost-field">
         <text class="cost-field-label">备注（选填）</text>
@@ -299,12 +404,14 @@ async function deleteActual(row) {
           <view class="cost-actual-main">
             <text class="cost-actual-date">{{ row.occurredOn }}</text>
             <text class="cost-actual-amount">{{ formatMoneyCents(row.amountCents) }}</text>
+            <text v-if="row.allocation" class="cost-actual-note">{{ row.allocation.start }} 至 {{ row.allocation.end }} · {{ row.allocation.status === 'partial' ? '部分付款' : '已结清' }}</text>
             <text v-if="row.note" class="cost-actual-note">{{ row.note }}</text>
           </view>
           <text class="cost-actual-delete" role="button" @tap.stop="deleteActual(row)">删除</text>
         </view>
       </view>
 
+      <view class="cost-current">{{ preview }}</view>
       <text v-if="state.error" class="cost-error">{{ state.error }}</text>
       <view class="cost-actions">
         <view class="cost-btn cost-btn--ghost" role="button" @tap="$emit('update:visible', false)">取消</view>
@@ -324,7 +431,7 @@ async function deleteActual(row) {
 .cost-scope-row { display: flex; flex-wrap: wrap; gap: 10rpx; margin-top: 20rpx; }
 .cost-scope-chip { padding: 12rpx 20rpx; border: 1rpx solid var(--app-border); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text-2); font-size: 26rpx; }
 .cost-scope-chip--on { border-color: var(--app-brand-border-3); background: var(--app-brand-bg); color: var(--app-brand-strong); font-weight: 700; }
-.cost-current { margin-top: 16rpx; padding: 14rpx 18rpx; border-radius: 12rpx; background: var(--app-surface); color: var(--app-text-muted); font-size: 25rpx; line-height: 1.45; }
+.cost-current { white-space:pre-line; margin-top: 16rpx; padding: 14rpx 18rpx; border-radius: 12rpx; background: var(--app-surface); color: var(--app-text-muted); font-size: 25rpx; line-height: 1.45; }
 .cost-field { margin-top: 20rpx; }
 .cost-field-label { display: block; margin-bottom: 8rpx; color: var(--app-label); font-size: 26rpx; font-weight: 600; }
 .cost-field-label--gap { margin-top: 18rpx; }

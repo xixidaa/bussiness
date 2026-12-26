@@ -9,6 +9,7 @@ import {
 import { shiftMonth, shiftYear } from '../../services/business-analysis/settings.js';
 
 const props = defineProps({
+  initialCategory: String,
   view: { type: Object, default: null },
   filters: { type: Object, required: true },
   today: { type: String, required: true },
@@ -25,8 +26,8 @@ const props = defineProps({
 });
 const emit = defineEmits(['retry']);
 const pickerRef = ref(null);
-const editorVisible = ref(false);
-const editorCategory = ref('rent');
+const editorVisible = ref(Boolean(props.initialCategory));
+const editorCategory = ref(props.initialCategory || 'rent');
 const ownerSaving = ref(false);
 
 const periodOptions = [
@@ -34,7 +35,7 @@ const periodOptions = [
   { value: 'year', label: '按年' }
 ];
 const sourceLabels = {
-  global: '全局默认', year: '年度分摊', month: '月度覆盖', actual: '实际支出', mixed: '按月汇总', missing: '未配置'
+  partial: '部分付款 · 估算', global: '全局默认', year: '年度分摊', month: '月度覆盖', actual: '实际支出', mixed: '按月汇总', missing: '未配置'
 };
 const periodType = computed(() => props.view?.periodType || 'month');
 const pickerValue = computed(() => periodType.value === 'year' ? (props.view?.year || props.filters.year) : (props.view?.month || props.filters.month));
@@ -117,14 +118,6 @@ function rowNote(row) {
 
 <template>
   <view class="analysis-section costs-section">
-    <view class="section-head">
-      <view>
-        <text class="section-kicker">经营分析</text>
-        <text class="section-title">成本费用</text>
-      </view>
-      <text class="section-badge">{{ periodType === 'year' ? '年度成本' : '月度成本' }}</text>
-    </view>
-
     <view class="period-mode-row">
       <view v-for="option in periodOptions" :key="option.value" class="mode-chip"
         :class="{ 'mode-chip--on': periodType === option.value }" role="button"
@@ -155,6 +148,7 @@ function rowNote(row) {
           <text>{{ view.revenueLabel }} {{ formatMoneyCents(view.revenueCents) }}</text>
           <text>占营业额 {{ ratioText }}</text>
         </view>
+        <view v-if="view.summary.U > 0" class="cost-warning">营业额含未记录收入估算 {{ formatMoneyCents(view.summary.U) }}</view>
         <view v-if="!view.costComplete" class="cost-warning">缺少部分费用配置，收益仅为部分成本测算；已知成本仍按当前口径计入。</view>
       </view>
 
@@ -235,7 +229,7 @@ function rowNote(row) {
       </view>
     </template>
 
-    <cost-editor-sheet v-model:visible="editorVisible" :category="editorCategory" :month="view?.month || filters.month"
+    <cost-editor-sheet v-model:visible="editorVisible" :category="editorCategory" :month="view?.month || (view?.year === String(currentYear) ? currentMonth : filters.year + '-01')"
       :year="view?.year || filters.year" :period-type="view?.periodType || 'month'" :budgets="budgets"
       :actuals="actuals" :today="today" :current-month="currentMonth" :current-year="currentYear"
       :save-cost="saveCost" />
@@ -243,11 +237,7 @@ function rowNote(row) {
 </template>
 
 <style scoped lang="scss">
-.analysis-section { padding: 0 24rpx 28rpx; }
-.section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16rpx; padding: 24rpx 2rpx 18rpx; }
-.section-kicker { display: block; color: var(--app-text-muted); font-size: 24rpx; letter-spacing: 1rpx; }
-.section-title { display: block; margin-top: 4rpx; color: var(--app-text); font-size: 42rpx; font-weight: 800; }
-.section-badge { flex-shrink: 0; padding: 8rpx 18rpx; border-radius: 999rpx; background: var(--app-brand-bg); color: var(--app-brand-strong); font-size: 24rpx; font-weight: 700; }
+.analysis-section { padding: 16rpx 24rpx 28rpx; }
 .period-mode-row { display: flex; gap: 10rpx; margin-bottom: 14rpx; }
 .mode-chip { flex: 1; padding: 14rpx 0; border-radius: 14rpx; background: var(--app-surface-2); color: var(--app-text-2); text-align: center; font-size: 27rpx; font-weight: 600; }
 .mode-chip--on { background: var(--app-brand-bg); color: var(--app-brand-strong); box-shadow: inset 0 0 0 1rpx var(--app-brand-border); }
@@ -293,8 +283,8 @@ function rowNote(row) {
 .category-name { display: flex; align-items: center; gap: 10rpx; color: var(--app-text); font-size: 28rpx; font-weight: 600; }
 .category-dot { width: 14rpx; height: 14rpx; border-radius: 50%; }
 .category-note { display: block; margin-top: 6rpx; color: var(--app-text-muted); font-size: 23rpx; line-height: 1.4; }
-.category-side { display: flex; align-items: center; gap: 10rpx; flex-shrink: 0; }
-.category-amount { color: var(--app-text); font-size: 27rpx; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+.category-side { display: flex; flex-wrap:wrap; max-width: 60%; justify-content:flex-end; align-items:center; gap:10rpx; }
+.category-amount { white-space:nowrap; max-width:100%; overflow-x:auto; color: var(--app-text); font-size: 27rpx; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
 .category-amount--muted { color: var(--app-text-muted); font-weight: 400; }
 .category-share { color: var(--app-text-muted); font-size: 22rpx; font-variant-numeric: tabular-nums; }
 .category-edit { color: var(--app-link); font-size: 23rpx; font-weight: 600; }

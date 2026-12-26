@@ -5,6 +5,7 @@ import ReceiptPeriodPicker from '../ReceiptPeriodPicker.vue';
 import AnalysisSettingsSheet from './AnalysisSettingsSheet.vue';
 import { formatMoneyCents, formatPercentBps, formatPercentValue, formatSignedMoneyCents, roundDiv } from '../../services/business-analysis/money.js';
 import { rateChangeText, valueChangeText } from '../../services/business-analysis/comparison.js';
+import { metricDetails, revenueLabel } from '../../services/business-analysis/metric-details.js';
 import { COST_LABELS } from '../../services/business-analysis/costs.js';
 import { naturalDays, shiftMonth } from '../../services/business-analysis/settings.js';
 
@@ -18,10 +19,11 @@ const props = defineProps({
   filters: { type: Object, required: true },
   currentMonth: { type: String, required: true },
   earliestMonth: { type: String, default: '2020-01' },
+  missingChannels: { type: Array, default: () => [] },
   settings: { type: Array, default: () => [] },
   saveSettings: { type: Function, required: true }
 });
-const emit = defineEmits(['update-month', 'update-mode', 'retry', 'retry-month']);
+const emit = defineEmits(['backfill', 'costs', 'update-month', 'update-mode', 'retry', 'retry-month']);
 const pickerRef = ref(null);
 const selectedIndex = ref(-1);
 const caliberVisible = ref(false);
@@ -32,6 +34,8 @@ const modeOptions = [
   { value: 'forecast', label: '全月预测' }
 ];
 const summary = computed(() => props.data?.summary || null);
+const fullCost = computed(() => summary.value?.cost.rows.reduce((sum, row) =>
+  sum + (row.included ? row.fullAmountCents : 0), 0));
 const comparison = computed(() => props.data?.comparison || null);
 const isHistorical = computed(() => Boolean(props.data && !props.data.isCurrent));
 const canPrev = computed(() => Boolean(props.data) && props.data.month > props.earliestMonth);
@@ -57,10 +61,7 @@ function returnCurrent() {
 function setMode(mode) {
   if (props.data?.isCurrent) emit('update-mode', mode);
 }
-function openCaliber() {
-  caliberVisible.value = true;
-}
-
+const focusMetric = ref('');
 const threeMetrics = computed(() => {
   if (!summary.value) return [];
   const s = summary.value;
@@ -69,8 +70,8 @@ const threeMetrics = computed(() => {
     : reference.type === 'recorded' ? '已录入加权毛利率' : '兜底毛利率';
   return [
     {
-      key: 'revenue', label: '营业额估算', value: formatMoneyCents(s.S),
-      note: s.U > 0 ? `含未记录收入 ${formatMoneyCents(s.U)}` : '按已记录收入'
+      key: 'revenue', label: revenueLabel(s), value: formatMoneyCents(s.S),
+      note: s.U > 0 ? `含未记录收入估算 ${formatMoneyCents(s.U)}` : s.isForecast ? '按预计收款计算' : '按已记录收款计算'
     },
     {
       key: 'profit', label: '商品毛利估算', value: s.G == null ? '待配置' : formatMoneyCents(s.G),
@@ -126,47 +127,39 @@ const trendDetail = computed(() => {
   const day = selectedDay.value;
   if (!day) return '';
   if (!day.hasData) return `${day.label}暂无日明细`;
-  return `${day.label}：已记录 ${formatMoneyCents(day.R)}，营业额估算 ${formatMoneyCents(day.S)}，商品毛利 ${formatMoneyCents(day.G)}`;
+  return `${day.label}：已记录 ${formatMoneyCents(day.R)}，${revenueLabel(day)} ${formatMoneyCents(day.S)}，商品毛利 ${formatMoneyCents(day.G)}`;
 });
 watch(() => [props.data?.month, props.data?.mode], () => { selectedIndex.value = -1; });
 
-const caliberRows = computed(() => {
+const detail = computed(() => {
   const s = summary.value;
-  if (!s) return [];
-  return [
-    ['已记录收入 R', formatMoneyCents(s.R)],
-    ['未记录收入比例 r', s.ratioConfigured ? formatPercentBps(s.rBps) : '未设置（按 0%）'],
-    ['未记录收入估算 U', formatMoneyCents(s.U)],
-    ['营业额估算 S = R ÷ (1 − r)', formatMoneyCents(s.S)],
-    ['已录入毛利 / 已覆盖销售额', `${formatMoneyCents(s.enteredProfitCents)} / ${formatMoneyCents(s.coveredAmountCents)}`],
-    ['覆盖笔数 / 覆盖销售额', `${s.coverage.coveredCount}/${s.coverage.totalCount} 笔（${formatPercentValue(s.coverage.count, 0)}） · 销售额覆盖 ${formatPercentValue(s.coverage.sales, 1)}`],
-    ['参考毛利率', s.referenceMarginBps == null ? '待配置' : `${formatPercentBps(s.referenceMarginBps)}${s.referenceMargin?.type === 'recorded' ? '（已录入加权）' : '（兜底配置）'}`],
-    ['成本完整性', s.costComplete ? '已完整配置' : `未完整配置（缺少 ${(s.cost.missingCategories || []).map((key) => COST_LABELS[key] || key).join('、') || '部分费用'}）`],
-    ['商品毛利 G', formatMoneyCents(s.G)],
-    ['经营收益 P = G − C', formatMoneyCents(s.P)]
-  ];
+  if (!s) return null;
+  const key = focusMetric.value;
+  const metric = key === 'net'
+    ? { label: s.isForecast ? '预计经营收益' : '经营收益（估算）', value: s.P == null ? '待配置' : formatMoneyCents(s.P) }
+    : [...threeMetrics.value, ...coreMetrics.value].find((item) => item.key === key);
+  const { formula, rows } = metricDetails(key, s, daysInPeriod.value);
+  const period = s.isForecast ? s.month + ' 全月预测' : s.cutoffDate ? '截至 ' + s.cutoffDate : s.month + ' 整月';
+  return {
+    title: metric?.label || '计算口径',
+    value: metric?.value,
+    formula,
+    rows: [['统计期间', period], ...rows].map(([label, value]) => ({ label, value }))
+  };
 });
 
 function openMetric(key) {
-  openCaliber();
+  focusMetric.value = key;
+  caliberVisible.value = true;
 }
 function openSettings() {
+  caliberVisible.value = false;
   settingsVisible.value = true;
 }
 </script>
 
 <template>
   <view class="analysis-section overview-section">
-    <view class="section-head">
-      <view>
-        <text class="section-kicker">经营分析</text>
-        <text class="section-title">经营概览</text>
-      </view>
-      <text class="section-badge" :class="{ 'section-badge--warn': summary && !summary.costComplete }">
-        {{ isHistorical ? '完整月份' : data?.mode === 'forecast' ? '全月预测' : '累计测算' }}
-      </text>
-    </view>
-
     <view class="period-row">
       <view class="period-btn" :class="{ 'period-btn--disabled': !canPrev }" role="button" aria-label="上一个月" @tap="previousMonth">‹</view>
       <view class="period-label" role="button" @tap="openPicker">
@@ -196,9 +189,17 @@ function openSettings() {
       <view v-if="monthError" class="inline-error">
         <text>{{ monthError }}</text><text class="retry-link" role="button" @tap="$emit('retry-month')">重试</text>
       </view>
+      <view class="shortcut-row">
+        <view class="shortcut-button" role="button" @tap="openSettings">
+          <text>分析设置</text><text aria-hidden="true">›</text>
+        </view>
+        <view class="shortcut-button" role="button" @tap="$emit('costs', '')">
+          <text>费用配置</text><text aria-hidden="true">›</text>
+        </view>
+      </view>
       <view class="profit-card" :class="'profit-card--' + profitTone">
         <view class="profit-card-head">
-          <text class="profit-card-label">{{ summary.isForecast ? '预计经营收益' : '经营收益（估算）' }}</text>
+          <text class="profit-card-label" role="button" @tap="openMetric('net')">{{ summary.isForecast ? '预计经营收益' : '经营收益（估算）' }} ⓘ</text>
           <text v-if="summary.isForecast" class="estimate-badge">预测</text>
           <text v-else-if="summary.U > 0" class="estimate-badge">估算</text>
         </view>
@@ -213,22 +214,35 @@ function openSettings() {
           <text>统计截止 {{ summary.cutoffDate || '完整月份' }}</text>
           <text>{{ summary.costComplete ? '已覆盖已配置成本' : '仅按已配置成本测算，可能高估' }}</text>
         </view>
+        <view class="sample-detail" role="button" @tap="openMetric('profit')">
+          <text>已填毛利 {{ summary.coverage.coveredCount }}/{{ summary.coverage.totalCount }} 笔 · 销售额覆盖 {{ formatPercentValue(summary.coverage.sales, 1) }} ›</text>
+          <text v-if="summary.referenceMarginBps != null">参考毛利率 {{ formatPercentBps(summary.referenceMarginBps) }} · {{ summary.referenceMargin?.type === 'recorded' ? '已录入样本加权' : '采用兜底设置' }}</text>
+          <text v-if="summary.U > 0" class="sample-alert" @tap.stop="openMetric('revenue')">含未记录收入估算 {{ formatMoneyCents(summary.U) }}（{{ formatPercentBps(summary.rBps) }}），未计入收款 ›</text>
+          <text v-if="summary.referenceMarginBps != null && summary.coverage.sales != null && summary.coverage.sales < 1" class="sample-alert">未填毛利部分按参考毛利率估算</text>
+        </view>
+        <view v-if="data.isCurrent && !summary.isForecast" class="profit-meta" @tap="$emit('costs', '')">整月预计成本 {{ formatMoneyCents(fullCost) }} ›</view>
+        <view v-if="!summary.costComplete" class="profit-reasons">
+          <text v-for="key in summary.cost.missingCategories" :key="key" class="reason-chip" role="button" @tap="$emit('costs', key)">补充{{ COST_LABELS[key] }} ›</text>
+        </view>
+        <text v-if="summary.G == null" class="link-btn" role="button" @tap="openSettings">设置兜底毛利率 ›</text>
         <view v-if="summary.reasons.length" class="profit-reasons">
           <text v-for="reason in summary.reasons" :key="reason" class="reason-chip">{{ reason }}</text>
         </view>
       </view>
 
+      <view v-for="channel in missingChannels" :key="channel" class="inline-warn" role="button"
+        @tap="$emit('backfill', { month: filters.month, channel })">{{ channel }}仅有月汇总 · 补录日明细 ›</view>
       <view class="metric-three">
         <view v-for="metric in threeMetrics" :key="metric.key" class="metric-three-item" role="button" @tap="openMetric(metric.key)">
-          <text class="metric-label">{{ metric.label }}</text>
+          <text class="metric-label">{{ metric.label }} ⓘ</text>
           <text class="metric-value">{{ metric.value }}</text>
           <text class="metric-note">{{ metric.note }}</text>
         </view>
       </view>
 
       <view class="metric-four">
-        <view v-for="metric in coreMetrics" :key="metric.key" class="metric-four-item">
-          <text class="metric-label">{{ metric.label }}</text>
+        <view v-for="metric in coreMetrics" :key="metric.key" class="metric-four-item" role="button" @tap="openMetric(metric.key)">
+          <text class="metric-label">{{ metric.label }} ⓘ</text>
           <text class="metric-value metric-value--small">{{ metric.value }}</text>
           <text class="metric-change">{{ metric.change }}</text>
         </view>
@@ -240,7 +254,7 @@ function openSettings() {
             <text class="card-title">经营走势</text>
             <text class="card-sub">按日展示已记录收款与商品毛利估算</text>
           </view>
-          <text class="link-btn" role="button" @tap="openCaliber">计算口径 ›</text>
+          <text class="link-btn" role="button" @tap="openMetric('')">计算口径 ›</text>
         </view>
         <view class="trend-legend">
           <text><text class="legend-dot legend-revenue" />已记录收款</text>
@@ -260,16 +274,27 @@ function openSettings() {
         <view class="card-head">
           <view>
             <text class="card-title">渠道结构</text>
-            <text class="card-sub">按营业额估算计算占比</text>
+            <text class="card-sub">按{{ revenueLabel(summary) }}计算占比</text>
           </view>
         </view>
         <view v-for="row in data.channelRows" :key="row.key" class="channel-row">
-          <view class="channel-name"><text class="channel-dot" :style="{ backgroundColor: row.color }" />{{ row.label }}</view>
-          <view class="channel-bar"><view class="channel-bar-fill" :style="{ width: ((row.share || 0) * 100).toFixed(2) + '%', backgroundColor: row.color }" /></view>
-          <text class="channel-amount">{{ formatMoneyCents(row.cents) }}</text>
-          <text class="channel-share">{{ formatPercentValue(row.share, 1) }}</text>
+          <view class="channel-head">
+            <view class="channel-name">
+              <text class="channel-dot" :style="{ backgroundColor: row.color }" />
+              <text>{{ row.label }}</text>
+            </view>
+            <view class="channel-values">
+              <text class="channel-amount">{{ formatMoneyCents(row.cents) }}</text>
+              <text class="channel-share">{{ formatPercentValue(row.share, 1) }}</text>
+            </view>
+          </view>
+          <view class="channel-bar">
+            <view v-if="row.share > 0" class="channel-bar-fill" :style="{ width: (row.share * 100).toFixed(2) + '%', backgroundColor: row.color }" />
+          </view>
         </view>
-        <view v-if="summary.U === 0" class="channel-note">未记录收入估算为 0；如存在缺失收入，可在分析口径中设置比例。</view>
+        <view v-if="summary.revenueEstimationStopped" class="channel-note" role="button" @tap="openSettings">
+          已从 {{ summary.missingRevenueStopMonth }} 起停止估算未记录收入。查看设置 ›
+        </view>
       </view>
 
       <view class="panel insight-panel">
@@ -285,19 +310,21 @@ function openSettings() {
     </template>
 
     <wd-popup v-model="caliberVisible" position="bottom" root-portal round safe-area-inset-bottom :z-index="950">
-      <view class="caliber-sheet">
+      <view v-if="detail" class="caliber-sheet">
         <view class="sheet-head">
-          <text class="sheet-title">计算口径</text>
+          <text class="sheet-title">{{ detail.title }}</text>
           <view class="sheet-head-actions">
-            <text class="sheet-action" role="button" @tap="openSettings">编辑口径</text>
+            <text v-if="!focusMetric || focusMetric === 'profit' || focusMetric === 'revenue'" class="sheet-action" role="button" @tap="openSettings">编辑口径</text>
+            <text v-if="focusMetric === 'cost'" class="sheet-action" role="button" @tap="caliberVisible = false; $emit('costs', '')">费用配置</text>
             <text class="sheet-close" role="button" @tap="caliberVisible = false">关闭</text>
           </view>
         </view>
-        <view v-for="[label, value] in caliberRows" :key="label" class="caliber-row">
-          <text class="caliber-label">{{ label }}</text>
-          <text class="caliber-value">{{ value }}</text>
+        <text v-if="detail.value" class="detail-result">{{ detail.value }}</text>
+        <view class="detail-formula">{{ detail.formula }}</view>
+        <view v-for="row in detail.rows" :key="row.label" class="caliber-row">
+          <text class="caliber-label">{{ row.label }}</text>
+          <text class="caliber-value">{{ row.value }}</text>
         </view>
-        <text class="caliber-note">商品毛利 = 已录入毛利 + 未覆盖销售额 × 参考毛利率 + 未记录收入估算 × 参考毛利率；经营收益 = 商品毛利 − 经营成本。估算值不替代真实记账。</text>
       </view>
     </wd-popup>
     <analysis-settings-sheet v-model:visible="settingsVisible" :month="data?.month || filters.month" :settings="settings"
@@ -306,16 +333,7 @@ function openSettings() {
 </template>
 
 <style scoped lang="scss">
-.analysis-section { padding: 0 24rpx 28rpx; }
-.overview-section .section-kicker { color: rgba(255, 255, 255, .72); }
-.overview-section .section-title { color: #fff; }
-.overview-section .section-badge { background: rgba(255, 255, 255, .16); color: #fff; }
-.overview-section .section-badge--warn { background: var(--app-warn-bg); color: var(--app-warn-text); }
-.section-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16rpx; padding: 24rpx 2rpx 18rpx; }
-.section-kicker { display: block; color: var(--app-text-muted); font-size: 24rpx; letter-spacing: 1rpx; }
-.section-title { display: block; margin-top: 4rpx; color: var(--app-text); font-size: 42rpx; font-weight: 800; }
-.section-badge { flex-shrink: 0; padding: 8rpx 18rpx; border-radius: 999rpx; background: var(--app-brand-bg); color: var(--app-brand-strong); font-size: 24rpx; font-weight: 700; }
-.section-badge--warn { background: var(--app-warn-bg); color: var(--app-warn-text); }
+.analysis-section { padding: 16rpx 24rpx 28rpx; }
 .period-row { display: flex; align-items: center; gap: 12rpx; min-height: 72rpx; padding: 8rpx 12rpx; border: 1rpx solid var(--app-border); border-radius: 20rpx; background: var(--app-card); }
 .period-btn { display: flex; align-items: center; justify-content: center; flex: 0 0 56rpx; height: 56rpx; border-radius: 14rpx; background: var(--app-surface-2); color: var(--app-text); font-size: 34rpx; line-height: 1; }
 .period-btn--disabled { opacity: .35; }
@@ -366,13 +384,23 @@ function openSettings() {
 .trend-detail { margin-top: 10rpx; padding: 14rpx 18rpx; border-radius: 12rpx; background: var(--app-surface); color: var(--app-text); font-size: 25rpx; line-height: 1.5; }
 .trend-hint { margin-top: 10rpx; color: var(--app-text-muted); font-size: 24rpx; text-align: center; }
 .empty-inline { padding: 44rpx 0 24rpx; color: var(--app-text-muted); font-size: 27rpx; text-align: center; }
-.channel-row { display: grid; grid-template-columns: 118rpx minmax(0, 1fr) 150rpx 82rpx; align-items: center; gap: 10rpx; margin-top: 18rpx; font-size: 25rpx; }
-.channel-name { display: flex; align-items: center; gap: 8rpx; color: var(--app-text); white-space: nowrap; }
-.channel-dot { width: 12rpx; height: 12rpx; border-radius: 50%; }
-.channel-bar { height: 12rpx; border-radius: 999rpx; background: var(--app-surface-2); overflow: hidden; }
+.channel-row { margin-top: 22rpx; font-size: 26rpx; color: var(--app-text); }
+.channel-head { display: flex; flex-wrap: wrap; align-items: center; gap: 6rpx 16rpx; }
+.channel-name { display: flex; align-items: center; gap: 8rpx; min-width: 0; overflow-wrap: anywhere; }
+.channel-dot { flex: 0 0 12rpx; height: 12rpx; border-radius: 50%; }
+.channel-values {
+  display: flex;
+  align-items: baseline;
+  gap: 16rpx;
+  min-width: 0;
+  margin-left: auto;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+.channel-amount { min-width: 0; font-weight: 600; overflow-wrap: anywhere; }
+.channel-share { flex-shrink: 0; min-width: 6ch; color: var(--app-text-muted); white-space: nowrap; }
+.channel-bar { margin-top: 9rpx; height: 10rpx; border-radius: 999rpx; background: var(--app-surface-2); overflow: hidden; }
 .channel-bar-fill { height: 100%; min-width: 2rpx; border-radius: 999rpx; }
-.channel-amount { color: var(--app-text); text-align: right; font-variant-numeric: tabular-nums; font-weight: 600; }
-.channel-share { color: var(--app-text-muted); text-align: right; font-variant-numeric: tabular-nums; }
 .channel-note { margin-top: 18rpx; color: var(--app-text-muted); font-size: 23rpx; line-height: 1.45; }
 .insight-row { display: flex; align-items: flex-start; gap: 12rpx; margin-top: 16rpx; padding: 16rpx 18rpx; border-radius: 14rpx; background: var(--app-surface); }
 .insight-row--bad { background: var(--app-bad-bg); }
@@ -389,12 +417,23 @@ function openSettings() {
 .caliber-row { display: flex; justify-content: space-between; gap: 18rpx; padding: 15rpx 0; border-bottom: 1rpx solid var(--app-border-light); font-size: 26rpx; line-height: 1.45; }
 .caliber-label { flex: 0 0 45%; color: var(--app-text-muted); }
 .caliber-value { flex: 1; color: var(--app-text); text-align: right; font-weight: 600; overflow-wrap: anywhere; }
-.caliber-note { display: block; margin-top: 20rpx; color: var(--app-text-muted); font-size: 24rpx; line-height: 1.55; }
+.detail-result { display: block; font-size: 44rpx; font-weight: 800; color: var(--app-brand-strong); overflow-wrap: anywhere; }
+.detail-formula { margin: 16rpx 0; padding: 16rpx 20rpx; border-radius: 14rpx; background: var(--app-surface); color: var(--app-text); font-size: 26rpx; line-height: 1.55; }
 @media (max-width: 360px) {
   .metric-four { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .metric-three { grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8rpx; }
   .metric-three-item { padding: 16rpx 10rpx; }
   .metric-value { font-size: 30rpx; }
-  .channel-row { grid-template-columns: 100rpx minmax(0, 1fr) 126rpx 70rpx; gap: 8rpx; }
 }
+.shortcut-row { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12rpx; margin-top: 14rpx; }
+.shortcut-button { display: flex; align-items: center; justify-content: space-between; gap: 10rpx; min-height: 80rpx; padding: 0 20rpx; border: 1rpx solid var(--app-border); border-radius: 16rpx; background: var(--app-card); color: var(--app-brand-strong); font-size: 27rpx; font-weight: 700; }
+.shortcut-button:active { background: var(--app-brand-bg); }
+.sample-detail { display:flex; flex-direction:column; border-top:1rpx solid var(--app-border); margin-top:16rpx; padding-top:14rpx; gap:6rpx; font-size:24rpx; line-height:1.5; color:var(--app-text-2); }
+.sample-alert,.reason-chip { color:#8a5a00; background:#fff4d6; border-radius:10rpx; padding:6rpx 10rpx; }
+.overview-section .metric-three { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.metric-three-item:first-child { grid-column:1 / -1; }
+.overview-section .metric-four { grid-template-columns:repeat(2,minmax(0,1fr)); }
+.metric-value,.profit-value { white-space:nowrap; overflow-x:auto; }
+.trend-hint,.channel-note { color:var(--app-warn-text); }
+.caliber-sheet { max-height:78vh; overflow-y:auto; }
 </style>

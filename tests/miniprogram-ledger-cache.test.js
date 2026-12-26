@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { computed, nextTick, reactive, ref, shallowRef } from '../miniprogram/node_modules/vue/index.mjs';
 import {
   ALL_CHANNEL_VALUES, buildMonthCalendar, filterLedgerRows, groupChannelTotals, groupDayRecords, ledgerQuery,
-  parseLedgerFilters, quickRangeDates, requiredMonthScopes, shiftMonth, sumLedgerRows
+  parseLedgerFilters, quickRangeDates, requiredMonthScopes, shiftMonth, sumLedgerProfit, sumLedgerRows
 } from '../miniprogram/src/services/ledger.js';
 import { channelLabel, formatMoney } from '../miniprogram/src/services/period.js';
 
@@ -31,7 +31,7 @@ function createPage({ currentUser = { id: 'admin' }, overrides = {} } = {}) {
     useToast: () => ({ error() {}, success() {} }),
     useDialog: () => ({ confirm: () => Promise.reject(new Error('cancel')) }),
     filterLedgerRows, ledgerQuery, parseLedgerFilters,
-    ALL_CHANNEL_VALUES, buildMonthCalendar, groupChannelTotals, groupDayRecords, quickRangeDates, requiredMonthScopes, shiftMonth, sumLedgerRows,
+    ALL_CHANNEL_VALUES, buildMonthCalendar, groupChannelTotals, groupDayRecords, quickRangeDates, requiredMonthScopes, shiftMonth, sumLedgerProfit, sumLedgerRows,
     receiptApi: { list: (params) => {
       const request = deferred();
       state.list.push({ params, ...request });
@@ -60,7 +60,8 @@ function createPage({ currentUser = { id: 'admin' }, overrides = {} } = {}) {
       ledgerCache, openDetail, closeDetail, handleDetailVisibility, detailRow, detailReceiptId,
       viewMode, selectedChannels, quickRange, filterCount, filterSheetOpen, allSelected, dayGroups, visibleDayGroups,
       toggleChannel, selectAllChannels, applyQuickRange, openFilterSheet, applyAdvanced, resetFilterFields, clearAllFilters,
-      isDayExpanded, toggleDay, draft, applied, selectedDate, monthChannelTotals, restoreMonthView, selectCalendarDay, setViewMode, onNativePeriodChange
+      filterDatePicker, filterDateTitle, openFilterDate, setFilterDate, setDraftDateMode, closeFilterSheet, filterError,
+      isDayExpanded, toggleDay, draft, applied, selectedDate, filteredProfit, calendarProfit, calendarMonthTotal, monthChannelTotals, restoreMonthView, selectCalendarDay, setViewMode, onNativePeriodChange
     };`);
   return { ...execute(...Object.values(dependencies)), state, sessionUser };
 }
@@ -404,7 +405,7 @@ test('日历点日期后可通过恢复整月清除高亮并切回整月查询�
   assert.deepEqual(page.monthChannelTotals.value, []);
 });
 
-test('首页今日跳入台账展示整月列表、全选渠道并展开定位今日卡片', async (t) => {
+test('首页今日明细仅查询、汇总今天，重置旧筛选并展开定位今日卡片', async (t) => {
   const scrolled = [];
   const originalUni = globalThis.uni;
   globalThis.uni = {
@@ -415,21 +416,33 @@ test('首页今日跳入台账展示整月列表、全选渠道并展开定位�
   t.after(() => { globalThis.uni = originalUni; });
 
   const page = createPage();
+  page.toggleChannel('wechat');
+  page.setViewMode('calendar');
+  page.applied.value = { ...page.applied.value, remark: '旧备注', min: '100' };
   page.state.filter = { granularity: 'day', parentPeriod: '2026-12', expandDate: '2026-12-11' };
   page.state.show();
 
   assert.equal(page.granularity.value, 'day');
   assert.equal(page.viewMode.value, 'list');
-  assert.equal(page.quickRange.value, 'month');
-  assert.deepEqual(page.query.value, { granularity: 'day', parentPeriod: '2026-12' });
+  assert.equal(page.quickRange.value, 'today');
+  assert.deepEqual(page.query.value, { granularity: 'day', period: '2026-12-11' });
+  assert.deepEqual(page.applied.value, { dateMode: 'single', start: '2026-12-11', end: '2026-12-11', remark: '', min: '', max: '' });
   assert.equal(page.detailReceiptId.value, null);
   assert.equal(page.allSelected.value, true);
   assert.equal(page.isDayExpanded('2026-12-11'), true);
   assert.equal(page.isDayExpanded('2026-12-10'), false);
 
   const request = await started(page, 0);
-  request.resolve({ data: [row('today-w', '2026-12-11', 'wechat'), row('yday-a', '2026-12-10', 'alipay')] });
+  assert.deepEqual(request.params, { granularity: 'day', period: '2026-12-11' });
+  request.resolve({ data: [
+    { ...row('today-w', '2026-12-11', 'wechat'), itemProfitCents: 150 },
+    { ...row('yday-a', '2026-12-10', 'alipay'), itemProfitCents: 300 }
+  ] });
   await new Promise((resolve) => setTimeout(resolve, 100));
+  assert.deepEqual(page.visibleDayGroups.value.map(({ period }) => period), ['2026-12-11']);
+  assert.equal(page.filtered.value.amount, 10);
+  assert.equal(page.filtered.value.people, 1);
+  assert.equal(page.filteredProfit.value.profitCents, 150);
   assert.ok(scrolled.includes('#day-2026-12-11'), '数据渲染后滚动定位到今日卡片');
 });
 
@@ -443,4 +456,86 @@ test('抽屉样式为顶层选择器且不依赖 root-portal 外的 .ledger-c �
   assert.doesNotMatch(page, /hidden-picker/);
   assert.doesNotMatch(script, /hasOwnProperty/);
   assert.match(page, /<wd-popup :model-value="!!detailRow" v-if="detailRow" position="bottom"/);
+});
+
+test('筛选毛利覆盖全部结果，日历仅统计显示月份，并随渠道选择同步变化', () => {
+  const ledger = createPage();
+  ledger.sourceOwner.value = ledger.sessionUser.value.id;
+  ledger.parentPeriod.value = '2026-12';
+  ledger.applied.value = { ...ledger.applied.value, dateMode: 'range', start: '2026-11-30', end: '2026-12-02' };
+  ledger.sourceRows.value = [
+    { ...row('a', '2026-11-30'), itemProfitCents: 320 },
+    { ...row('b', '2026-12-01'), itemProfitCents: -50 },
+    { ...row('c', '2026-12-02', 'cash'), itemProfitCents: null },
+    { ...row('d', '2026-12-03'), itemProfitCents: 999 }
+  ];
+  ledger.limit.value = 1;
+  assert.equal(ledger.filteredProfit.value.profitCents, 270);
+  assert.equal(ledger.filteredProfit.value.profitPartial, true);
+  ledger.setViewMode('calendar');
+  assert.equal(ledger.calendarMonthTotal.value, 20);
+  assert.equal(ledger.calendarProfit.value.profitCents, -50);
+  assert.equal(ledger.calendarProfit.value.profitPartial, true);
+  assert.equal(ledger.monthChannelTotals.value[0].amount, 10);
+  ledger.toggleChannel('cash');
+  assert.equal(ledger.calendarProfit.value.profitPartial, false);
+  ledger.selectedChannels.value = ['cash'];
+  assert.equal(ledger.filteredProfit.value.profitCents, null);
+  assert.equal(ledger.calendarProfit.value.profitCents, null);
+});
+
+test('本月已有缓存且今日无收款时，反复从今日明细进入都不显示其他日期', async () => {
+  const ledger = createPage();
+  const month = ledger.load();
+  (await started(ledger, 0)).resolve({ data: [row('yesterday', '2026-12-10')] });
+  await month;
+  const todayFilter = { granularity: 'day', parentPeriod: '2026-12', expandDate: '2026-12-11' };
+  ledger.state.filter = todayFilter;
+  ledger.state.show();
+  assert.equal(ledger.filtered.value, null);
+  (await started(ledger, 1)).resolve({ data: [] });
+  await tick();
+  assert.equal(ledger.filtered.value.amount, 0);
+  assert.deepEqual(ledger.dayGroups.value, []);
+  ledger.applyQuickRange('month');
+  assert.equal(ledger.filtered.value.amount, 10);
+  ledger.state.filter = todayFilter;
+  ledger.state.show();
+  assert.equal(ledger.quickRange.value, 'today');
+  assert.equal(ledger.filtered.value.amount, 0);
+  assert.deepEqual(ledger.visibleDayGroups.value, []);
+  assert.equal(ledger.state.list.length, 2);
+});
+
+test('筛选日期选择器独立挂载在抽屉上方，指定日期及起止日期分别更新草稿', async () => {
+  const ledger = createPage();
+  const picker = await readFile(new URL('../miniprogram/src/components/ReceiptPeriodPicker.vue', import.meta.url), 'utf8');
+  assert.match(page, /<wd-popup :model-value="filterSheetOpen"[^>]*:z-index="filterSheetZIndex"[\s\S]*?<\/wd-popup>\s*<!--[\s\S]*?-->\s*<receipt-period-picker [^>]*:z-index="filterSheetZIndex \+ 1"/);
+  assert.match(picker, /<wd-datetime-picker [^>]*:z-index="zIndex" root-portal/);
+  const titles = [];
+  ledger.filterDatePicker.value = { open: () => titles.push(ledger.filterDateTitle.value) };
+  ledger.openFilterSheet();
+  await ledger.openFilterDate('start');
+  ledger.setFilterDate('2026-12-09');
+  assert.equal(ledger.draft.start, '2026-12-09');
+  assert.equal(ledger.applied.value.start, '');
+  ledger.closeFilterSheet();
+  ledger.openFilterSheet();
+  assert.equal(ledger.draft.start, '');
+  ledger.setDraftDateMode('range');
+  await ledger.openFilterDate('start');
+  ledger.setFilterDate('2026-12-08');
+  await ledger.openFilterDate('end');
+  ledger.setFilterDate('2026-12-07');
+  ledger.applyAdvanced();
+  assert.match(ledger.filterError.value, /开始日期/);
+  assert.equal(ledger.filterSheetOpen.value, true);
+  await ledger.openFilterDate('end');
+  ledger.setFilterDate('2026-12-10');
+  assert.equal(ledger.filterError.value, '');
+  ledger.applyAdvanced();
+  assert.equal(ledger.filterSheetOpen.value, false);
+  assert.equal(ledger.applied.value.start, '2026-12-08');
+  assert.equal(ledger.applied.value.end, '2026-12-10');
+  assert.deepEqual(titles, ['选择指定日期', '选择开始日期', '选择结束日期', '选择结束日期']);
 });

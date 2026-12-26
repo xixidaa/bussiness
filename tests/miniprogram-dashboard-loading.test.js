@@ -3,6 +3,8 @@ import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { computed, nextTick, reactive, ref, shallowRef, watch } from '../miniprogram/node_modules/vue/index.mjs';
 import { createTrendBatcher, dailyAmountChange, estimateMonthTotal, loadDailyOverview, loadDailyProfit as loadTwoDayProfit, loadDashboard } from '../miniprogram/src/services/dashboard.js';
+import { annualTrend } from '../miniprogram/src/services/annual-dashboard.js';
+import { formatMoney } from '../miniprogram/src/services/period.js';
 import { dueReports, loadReport } from '../miniprogram/src/services/reports.js';
 import { profitAnnualComparison, profitPeriods, profitRate, totalProfit } from '../miniprogram/src/services/receipt-profit.js';
 import { dashboardChange, dashboardChannelRows } from '../client/src/utils/dashboard.js';
@@ -28,7 +30,7 @@ function createPage({ currentUser = { id: 'admin' }, overrides = {} } = {}) {
     watch: () => {},
     profitAnnualComparison, profitPeriods, profitRate, totalProfit, dashboardChange, dashboardChannelRows,
     onShow(fn) { state.show = fn; }, onHide(fn) { state.hide = fn; }, onPullDownRefresh() {},
-    dueReports, loadReport, estimateMonthTotal,
+    dueReports, loadReport, estimateMonthTotal, annualTrend, formatMoney,
     createTripleTap: () => () => {}, openDebugLog: () => {},
     useNetworkRecovery: () => ref(''),
     channels: [], todayPeriod: () => '2026-12-11', openDayListInLedger: () => {},
@@ -48,7 +50,7 @@ function createPage({ currentUser = { id: 'admin' }, overrides = {} } = {}) {
     ...overrides
   };
   const execute = new Function(...Object.keys(dependencies), `${script}
-return { load, changeRange, dashboard, dailyOverview, dailyProfits, dailyRows, loading, toggleYoy, showYoy, changeMetric, metric, yoyPoints, logout, leaving, showProfitTrend };`);
+return { load, changeRange, changeYearView, profitResult, annualSummaryRows, chart, dashboard, dailyOverview, dailyProfits, dailyRows, loading, toggleYoy, showYoy, changeMetric, metric, yoyPoints, logout, leaving, showProfitTrend };`);
   return { ...execute(...Object.values(dependencies)), state, sessionUser, pendingSession, pendingDaily, pendingDashboards };
 }
 
@@ -422,4 +424,33 @@ test('首页采用全局渐变背景、全宽周期选择器与带边框居中 K
   assert.match(rule('.kpi-label'), /text-align:\s*center/);
   assert.match(rule('.kpi-label'), /font-size:\s*24rpx/);
   assert.match(rule('.kpi-value'), /text-align:\s*center/);
+});
+
+test('毛利切到年度对比后各年月与各年汇总分别取同期、全年及本年至昨天，笔数保持单位', async () => {
+  const instance = createPage();
+  instance.changeMetric('profit');
+  instance.changeRange('yearCompare');
+  const selection = instance.pendingDashboards[0].selection;
+  const summary = Object.fromEntries(['wechat', 'alipay', 'cash', 'other', 'total'].map((key) =>
+    [key, { amount: key === 'wechat' || key === 'total' ? 100 : 0, people: key === 'wechat' || key === 'total' ? 2 : 0 }]));
+  instance.dashboard.value = (await loadDashboard(selection, async ({ dimension }) => ({
+    data: dimension === 'month' ? [{ period: '2025-01', summary }, { period: '2026-01', summary }] : []
+  }))).data;
+  assert.equal(instance.chart.value, null);
+  instance.profitResult.value = { days: [
+    { period: '2025-12-11', profitCents: -123 },
+    { period: '2025-12-31', profitCents: 2000 },
+    { period: '2026-12-10', profitCents: 0 },
+    { period: '2026-12-11', profitCents: 500 }
+  ] };
+  assert.deepEqual(instance.chart.value.series.map((series) => series.points.at(-1).value), [-1.23, 5]);
+  instance.changeYearView('annual');
+  assert.deepEqual(instance.annualSummaryRows.value.map((row) => row.text), ['¥18.77', '¥0.00']);
+  assert.equal(instance.chart.value.series[0].label, '毛利');
+  instance.profitResult.value = { days: [] };
+  assert.deepEqual(instance.annualSummaryRows.value.map((row) => row.text), ['未录入', '未录入']);
+  instance.changeMetric('people');
+  assert.deepEqual(instance.annualSummaryRows.value.map((row) => row.text), ['2 笔', '2 笔']);
+  instance.changeMetric('amount');
+  assert.deepEqual(instance.annualSummaryRows.value.map((row) => row.text), ['¥100.00', '¥100.00']);
 });

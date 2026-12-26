@@ -1,11 +1,13 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import {
-  estimateRevenue, buildMonthAnalysis, buildYearAnalysis, buildYearPartial, buildDailyTrend
+  comparisonWindow, estimateRevenue, buildMonthAnalysis, buildYearAnalysis, buildYearPartial, buildDailyTrend
 } from '../miniprogram/src/services/business-analysis/summary.js';
 import { resolveMonthCost, resolveYearCost } from '../miniprogram/src/services/business-analysis/costs.js';
 import { decomposeRevenue, compareProfit, buildInsights } from '../miniprogram/src/services/business-analysis/comparison.js';
 import { simulateMargin, targetProfit, breakEven } from '../miniprogram/src/services/business-analysis/simulation.js';
+import { resolveSettings } from '../miniprogram/src/services/business-analysis/settings.js';
+import { metricDetails, revenueLabel } from '../miniprogram/src/services/business-analysis/metric-details.js';
 import { formatMoneyCents } from '../miniprogram/src/services/business-analysis/money.js';
 
 function channelSummary({ wechat = 0, alipay = 0, cash = 0, other = 0, people = 0 }) {
@@ -244,4 +246,147 @@ test('亏损明确显示负号，比较文案不把负基数当正常百分比',
   assert.equal(compareProfit(-100, -200).text, '亏损收窄');
   assert.equal(compareProfit(-100, 100).text, '由盈转亏');
   assert.equal(compareProfit(100, -100).text, '由亏转盈');
+});
+
+
+test('跨年分摊按分保留尾差，补交重算归属月，付款月不重复计入', () => {
+  const actuals = [{ category: 'rent', occurredOn: '2026-03-01', amountCents: 10000,
+    allocation: { start: '2025-12', end: '2026-02', status: 'settled' } }];
+  const costs = ['2025-12','2026-01','2026-02','2026-03'].map(month =>
+    resolveMonthCost({ month, actuals }).totalCostCents);
+  assert.deepEqual(costs, [3334, 3333, 3333, 0]);
+  assert.equal(resolveYearCost({ year: '2026', actuals }).totalCostCents, 6666);
+});
+
+test('分笔支付保留预算，结清按实际，免租支持 0，单次支出按日计入', () => {
+  const month = '2026-06';
+  const budgets = [{ category: 'rent', scope: 'global', periodKey: '*', amountCents: 200000 }];
+  const payment = (amountCents, status) => ({ category: 'rent', amountCents, occurredOn: '2026-07-01',
+    allocation: { start: month, end: month, status } });
+  const cost = (...actuals) => resolveMonthCost({
+    month, budgets, actuals, mode: 'cumulative', asOf: '2026-06-15'
+  }).totalCostCents;
+  assert.equal(cost(payment(50000, 'partial')), 100000);
+  assert.equal(cost(payment(230000, 'partial')), 115000);
+  assert.equal(cost(payment(50000, 'partial'), payment(140000, 'settled')), 95000);
+  assert.equal(cost(payment(0, 'settled')), 0);
+  assert.equal(cost({ category: 'rent', amountCents: 1000, occurredOn: '2026-06-16' }), 100000);
+  assert.equal(cost({ category: 'rent', amountCents: 1000, occurredOn: '2026-06-15' }), 1000);
+});
+
+test('同期在缺失时退至完整月份，整月数据可用，补录恢复精确日期，一月不跨年', () => {
+  const monthly = { '2025-01': channelSummary({ wechat: 60 }), '2025-02': channelSummary({ wechat: 90 }),
+    '2025-03': channelSummary({ wechat: 70 }) };
+  const data = facts({ monthly });
+  const years = ['2025', '2026'];
+  const window = comparisonWindow(data, years, '2026-03-15');
+  assert.equal(window.cutoff('2025'), '2025-02-28');
+  assert.equal(window.cutoff('2026'), '2026-02-28');
+  assert.equal(buildYearPartial({ facts: data, year: '2025', cutoffDate: window.cutoff('2025'), today: '2026-03-15' }).R, 15000);
+  assert.equal(comparisonWindow(data, years, '2026-01-15').unavailable, true);
+  data.daily['2025-03'] = [dayRow('2025-03-01', 70)];
+  assert.equal(comparisonWindow(data, years, '2026-03-15').cutoff('2025'), '2025-03-15');
+});
+
+test('经营概览每个指标只解释本项，收款笔数按渠道核对，成本只含启用项', () => {
+  const first = dayRow('2026-12-01', 100, 3);
+  first.summary.cash = { amount: 20, people: 1 };
+  const data = facts({
+    daily: { '2026-12': [first, dayRow('2026-12-02', 80, 2), dayRow('2026-12-03', 50, 1)] },
+    settings: [globalSettings({ fallbackMarginBps: 1000 })]
+  });
+  const params = { facts: data, month: '2026-12', today: '2026-12-02' };
+  const s = buildMonthAnalysis({ ...params, mode: 'cumulative' });
+  const details = (key) => metricDetails(key, s, 2);
+  const keys = ['revenue', 'profit', 'cost', 'people', 'ticket', 'margin', 'daily', 'net'];
+  assert.equal(new Set(keys.map((key) => details(key).formula)).size, keys.length);
+  assert.deepEqual(details('people').rows, [['微信', '5 笔'], ['支付宝', '0 笔'], ['现金', '1 笔'], ['其他', '0 笔']]);
+  assert.deepEqual(details('ticket').rows, [['已记录收款', '¥200.00'], ['收款笔数', '6 笔']]);
+  assert.deepEqual(details('daily').rows, [['营业额', '¥200.00'], ['统计期自然日数', '2 天']]);
+  assert.deepEqual(details('margin').rows, [['商品毛利估算', '¥20.00'], ['营业额', '¥200.00']]);
+  assert.deepEqual(details('cost').rows.map(([label]) => label), ['房租', '水电', '人工', '损耗', '其他费用']);
+  assert.equal(Object.fromEntries(details('profit').rows)['参考毛利率'], '10.00%（兜底配置）');
+  assert.equal(Object.fromEntries(details('revenue').rows)['未记录收入估算'], '¥0.00');
+  const forecast = buildMonthAnalysis({ ...params, mode: 'forecast' });
+  assert.deepEqual(metricDetails('people', forecast, 31).rows, [['已记录笔数', '6 笔'], ['已过天数', '2 天'], ['全月天数', '31 天']]);
+  assert.equal(metricDetails('profit', forecast, 31).rows[1][1], '¥2,900.00');
+});
+
+test('按业务月份停用估算，保留旧月份和已配置的月度比例，显式不限期后恢复', () => {
+  const global = globalSettings({ missingRevenueRatioBps: 500, fallbackMarginBps: 1500 });
+  const configs = [global,
+    { scope: 'month', periodKey: '2026-11', missingRevenueRatioBps: 0 },
+    { scope: 'month', periodKey: '2027-01', missingRevenueRatioBps: 800, businessDays: 25 }
+  ];
+  assert.equal(resolveSettings(configs, '2026-11').missingRevenueRatioBps, 0);
+  assert.equal(resolveSettings(configs, '2026-12').missingRevenueRatioBps, 500);
+  const january = resolveSettings(configs, '2027-01');
+  assert.equal(january.revenueEstimationStopped, true);
+  assert.equal(january.missingRevenueRatioBps, 0);
+  assert.equal(january.fallbackMarginBps, 1500);
+  assert.equal(january.businessDays, 25);
+  assert.equal(resolveSettings(configs, '2035-01').missingRevenueRatioBps, 0);
+  assert.equal(resolveSettings(configs.slice(1), '2027-01').missingRevenueRatioBps, 0);
+  global.missingRevenueStopMonth = '2027-02';
+  assert.equal(resolveSettings(configs, '2027-01').missingRevenueRatioBps, 800);
+  assert.equal(resolveSettings(configs, '2027-02').missingRevenueRatioBps, 0);
+  global.missingRevenueStopMonth = null;
+  assert.equal(resolveSettings(configs, '2027-01').missingRevenueRatioBps, 800);
+  assert.equal(resolveSettings(configs, '2035-01').missingRevenueRatioBps, 500);
+});
+
+test('历史补录按原比例，停用后的日趋势、月累计、同期、全年及预测都不再放大收款', () => {
+  const data = facts({
+    settings: [globalSettings({ missingRevenueRatioBps: 500, fallbackMarginBps: 1000 })],
+    monthly: {
+      '2026-12': channelSummary({ wechat: 95, people: 2 }),
+      '2027-01': channelSummary({ wechat: 95, people: 2 })
+    },
+    daily: { '2027-01': [dayRow('2027-01-01', 95, 2)] }
+  });
+  const params = { facts: data, today: '2027-01-10', month: '2027-01', year: '2027' };
+  const old = buildMonthAnalysis({ ...params, month: '2026-12' });
+  assert.deepEqual([old.R, old.U, old.S, old.G], [9500, 500, 10000, 1000]);
+  assert.equal(revenueLabel(old), '营业额估算');
+  const summary = buildMonthAnalysis({ ...params, mode: 'cumulative' });
+  assert.deepEqual([summary.R, summary.U, summary.S, summary.G], [9500, 0, 9500, 950]);
+  assert.equal(revenueLabel(summary), '营业额');
+  assert.match(metricDetails('revenue', summary, 10).rows[1][1], /2027-01 起停用/);
+  const day = buildDailyTrend({ ...params, summary }).days[0];
+  assert.deepEqual([day.R, day.S, day.U], [9500, 9500, 0]);
+  for (const result of [
+    buildMonthAnalysis({ ...params, mode: 'forecast' }),
+    buildYearPartial({ ...params, cutoffDate: '2027-01-10' }),
+    ...['full', 'cumulative', 'forecast'].map(mode => buildYearAnalysis({ ...params, mode }))
+  ]) {
+    assert.ok(result.R > 0);
+    assert.equal(result.U, 0);
+    assert.equal(result.S, result.R);
+  }
+});
+
+test('年中停用时只计入截止前各月的估算，年度收入与变化拆解逐分相符', () => {
+  const data = facts({
+    settings: [globalSettings({ missingRevenueRatioBps: 500, missingRevenueStopMonth: '2026-07' })],
+    monthly: Object.fromEntries(['2025-06', '2025-07', '2026-06', '2026-07', '2027-06', '2027-07']
+      .map(month => [month, channelSummary({ wechat: 95, people: 2 })]))
+  });
+  const years = ['2025', '2026', '2027'].map(year => buildYearAnalysis({ facts: data, today: '2028-01-01', year }));
+  assert.deepEqual(years.map(({ R, U, S }) => [R, U, S]), [[19000, 1000, 20000], [19000, 500, 19500], [19000, 0, 19000]]);
+  const d = decomposeRevenue({ baseline: years[1], current: years[2] });
+  assert.equal(d.hasEstimates, true);
+  assert.deepEqual([d.countEffect, d.ticketEffect, d.estimateEffect, d.revenueDelta], [0, 0, -500, -500]);
+  assert.equal(d.revenueDelta, years[2].S - years[1].S);
+  assert.equal(decomposeRevenue({ baseline: years[2], current: years[2] }).hasEstimates, false);
+});
+
+test('年度明细中的营业额变化等于笔数、客单价及未记录收入估算三项影响之和', () => {
+  const baseline = { year: '2024', R: 31078417, N: 7898, U: 1635706, S: 32714123 };
+  const current = { year: '2025', R: 29821676, N: 7566, U: 1569562, S: 31391238 };
+  const result = decomposeRevenue({ baseline, current });
+  assert.deepEqual([result.baselineTicket, result.currentTicket], [3935, 3942]);
+  assert.deepEqual([result.countEffect, result.ticketEffect, result.estimateEffect], [-1306411, 49670, -66144]);
+  assert.equal(result.delta, -1256741);
+  assert.equal(result.revenueDelta, -1322885);
+  assert.equal(result.revenueDelta, current.S - baseline.S);
 });

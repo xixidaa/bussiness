@@ -146,6 +146,7 @@ export const dailyProfitApi = {
   write: (payload) => send('POST', '/daily-profits', payload)
 };
 export const businessAnalysisApi = {
+  backfill: (payload) => send('POST', '/analysis/backfill', payload),
   costs: () => send('GET', '/analysis/costs'),
   saveCost: (payload) => send('POST', '/analysis/costs', payload),
   settings: () => send('GET', '/analysis/settings'),

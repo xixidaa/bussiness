@@ -14,6 +14,7 @@ function emptyChannels() {
 
 export function recordedFromSummary(summary) {
   const channels = emptyChannels();
+  const channelCounts = emptyChannels();
   let R = 0;
   let N = 0;
   for (const key of CHANNEL_KEYS) {
@@ -21,24 +22,29 @@ export function recordedFromSummary(summary) {
     const cents = toCentsFromYuan(row?.amount);
     const people = Number(row?.people) || 0;
     channels[key] = cents;
+    channelCounts[key] = people;
     R += cents;
     N += people;
   }
-  return { R, N, channels };
+  return { R, N, channels, channelCounts };
 }
 
 export function sumTrendRows(rows = [], { through = null } = {}) {
   const channels = emptyChannels();
+  const channelCounts = emptyChannels();
   let R = 0;
   let N = 0;
   for (const row of rows) {
     if (through && row.period > through) continue;
     const recorded = recordedFromSummary(row.summary);
-    for (const key of CHANNEL_KEYS) channels[key] += recorded.channels[key];
+    for (const key of CHANNEL_KEYS) {
+      channels[key] += recorded.channels[key];
+      channelCounts[key] += recorded.channelCounts[key];
+    }
     R += recorded.R;
     N += recorded.N;
   }
-  return { R, N, channels };
+  return { R, N, channels, channelCounts };
 }
 
 export function profitRange(profitDays = [], from, to) {
@@ -100,6 +106,7 @@ function buildAnalysisRecord({
   R,
   N,
   channels,
+  channelCounts,
   profit,
   config,
   cost,
@@ -137,6 +144,7 @@ function buildAnalysisRecord({
     label: CHANNEL_LABELS[key],
     color: CHANNEL_COLORS[key],
     cents: channels?.[key] || 0,
+    people: channelCounts?.[key] ?? null,
     share: revenue > 0 ? (channels?.[key] || 0) / revenue : null
   }));
   const reasons = [];
@@ -178,6 +186,8 @@ function buildAnalysisRecord({
     referenceMargin: reference,
     referenceMarginBps: referenceMarginBps(reference),
     rBps: config.missingRevenueRatioBps,
+    revenueEstimationStopped: config.revenueEstimationStopped,
+    missingRevenueStopMonth: config.missingRevenueStopMonth,
     ratioConfigured: config.ratioConfigured,
     fallbackMarginBps: config.fallbackMarginBps,
     businessDays: config.plannedDays,
@@ -200,7 +210,7 @@ function buildFullMonth(facts, month) {
     month, budgets: facts.budgets, actuals: facts.actuals, configs: facts.settings, mode: 'full'
   });
   return buildAnalysisRecord({
-    month, mode: 'full', basis: 'full', R: recorded.R, N: recorded.N, channels: recorded.channels,
+    month, mode: 'full', basis: 'full', ...recorded,
     profit, config, cost, dailyIncomplete: false
   });
 }
@@ -215,8 +225,8 @@ function buildCurrentCumulative(facts, month, today) {
   });
   const monthlyOnly = monthlyOnlyChannels(facts, month);
   return buildAnalysisRecord({
-    month, mode: 'cumulative', basis: 'cumulative', R: recorded.R, N: recorded.N,
-    channels: recorded.channels, profit, config, cost, cutoffDate: today,
+    month, mode: 'cumulative', basis: 'cumulative', ...recorded,
+    profit, config, cost, cutoffDate: today,
     coverageBase: { R: recorded.R, N: recorded.N }, dailyIncomplete: monthlyOnly.length > 0,
     monthlyOnly
   });
@@ -266,8 +276,8 @@ export function buildMonthPartial({ facts, month, cutoffDate, today }) {
   });
   const monthlyOnly = monthlyOnlyChannels(facts, month);
   return buildAnalysisRecord({
-    month, mode: 'partial', basis: 'partial', R: recorded.R, N: recorded.N,
-    channels: recorded.channels, profit, config, cost, cutoffDate: end,
+    month, mode: 'partial', basis: 'partial', ...recorded,
+    profit, config, cost, cutoffDate: end,
     coverageBase: { R: recorded.R, N: recorded.N }, dailyIncomplete: monthlyOnly.length > 0,
     monthlyOnly
   });
@@ -458,7 +468,11 @@ export function buildYearPartial({ facts, year, cutoffDate, today }) {
   const cutoffMonth = cutoffDate.slice(0, 7);
   const months = Array.from({ length: 12 }, (_, index) => `${year}-${String(index + 1).padStart(2, '0')}`);
   const parts = months.filter((month) => month < cutoffMonth).map((month) => buildFullMonth(facts, month));
-  if (months.includes(cutoffMonth)) parts.push(buildMonthPartial({ facts, month: cutoffMonth, cutoffDate, today }));
+  if (months.includes(cutoffMonth)) {
+    parts.push(cutoffDate === monthEnd(cutoffMonth)
+      ? buildFullMonth(facts, cutoffMonth)
+      : buildMonthPartial({ facts, month: cutoffMonth, cutoffDate, today }));
+  }
   const cost = resolveYearCost({
     year, budgets: facts.budgets, actuals: facts.actuals, configs: facts.settings, asOf: cutoffDate, mode: 'cumulative'
   });
@@ -532,4 +546,21 @@ export function costLabelRows(cost) {
     const row = cost.rows.find((item) => item.category === category.key);
     return { ...category, ...row };
   });
+}
+
+
+// 各年度共用一个截止范围，整月无需日明细，1 月没有可退回的完整月份。
+export function comparisonWindow(facts, years, today) {
+  const gaps = [];
+  const suffix = today.slice(5, 7);
+  for (const year of years) {
+    const month = year + '-' + suffix;
+    if (Number(today.slice(8)) >= naturalDays(month)) continue;
+    for (const channel of monthlyOnlyChannels(facts, month)) gaps.push({ month, channel });
+  }
+  return { gaps, unavailable: gaps.length > 0 && suffix === '01', cutoff(year) {
+    const month = year + '-' + suffix;
+    if (!gaps.length) return dateInMonth(month, today.slice(8));
+    return suffix === '01' ? null : monthEnd(year + '-' + String(Number(suffix) - 1).padStart(2, '0'));
+  } };
 }

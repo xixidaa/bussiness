@@ -85,6 +85,21 @@ export function sumLedgerRows(rows) {
   return { amount: cents / 100, people };
 }
 
+export function sumLedgerProfit(rows) {
+  let profitCents = 0;
+  let profitCount = 0;
+  for (const { itemProfitCents } of rows) {
+    if (itemProfitCents == null || !Number.isFinite(Number(itemProfitCents))) continue;
+    profitCents += Number(itemProfitCents);
+    profitCount++;
+  }
+  return {
+    profitCents: profitCount ? profitCents : null,
+    profitCount,
+    profitPartial: profitCount > 0 && profitCount < rows.length
+  };
+}
+
 export function groupDayRecords(records) {
   const order = Object.fromEntries(ALL_CHANNEL_VALUES.map((value, index) => [value, index]));
   const buckets = new Map();
@@ -107,7 +122,8 @@ export function groupDayRecords(records) {
         amount: totals.amount,
         people: totals.people,
         rows,
-        channels: [...new Set(rows.map((row) => row.channel))]
+        channels: [...new Set(rows.map((row) => row.channel))],
+        ...sumLedgerProfit(rows)
       };
     });
 }

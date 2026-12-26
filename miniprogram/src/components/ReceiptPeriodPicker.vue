@@ -10,6 +10,7 @@ const props = defineProps({
   displayValue: String,
   title: { type: String, default: '选择日期' },
   trigger: { type: Boolean, default: true },
+  zIndex: { type: Number, default: 15 },
   disabled: Boolean
 });
 const emit = defineEmits(['update:modelValue']);
@@ -43,6 +44,6 @@ function confirm({ value }) {
       :custom-class="disabled ? 'picker-trigger picker-trigger-disabled' : 'picker-trigger'" @click="open" />
     <wd-datetime-picker v-model:visible="visible" :model-value="selected" :type="pickerTypes[precision]"
       :title="title" :min-date="minDate" :max-date="maxDate" :formatter="formatOption"
-      confirm-button-text="确定" root-portal @confirm="confirm" />
+      confirm-button-text="确定" :z-index="zIndex" root-portal @confirm="confirm" />
   </view>
 </template>

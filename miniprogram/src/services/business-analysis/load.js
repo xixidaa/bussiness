@@ -44,6 +44,10 @@ export async function loadAnalysisBase({ today, overviewMonth }) {
   if (failure) return { error: failure.error || '经营分析数据加载失败' };
   const monthly = monthlyMap(monthlyResult.data?.[0] || []);
   const months = dailyMonthsFor(today, overviewMonth);
+  // 同期对比只需各年截止月的日数据，其余月份复用月汇总。
+  for (const month of Object.keys(monthly)) {
+    if (month.slice(5) === today.slice(5, 7) && !months.includes(month)) months.push(month);
+  }
   const batch = createTrendBatcher(receiptApi.trends);
   const firstYear = earliestYear(monthly, today);
   const [daily, profitResult] = await Promise.all([

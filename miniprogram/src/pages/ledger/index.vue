@@ -2,11 +2,12 @@
 import { computed, nextTick, reactive, ref, shallowRef } from 'vue';
 import { onHide, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import { useDialog, useToast } from '@wot-ui/ui';
+import LedgerTotals from '../../components/LedgerTotals.vue';
 import LedgerReceiptItems from '../../components/LedgerReceiptItems.vue';
 import ReceiptPeriodPicker from '../../components/ReceiptPeriodPicker.vue';
 import {
   ALL_CHANNEL_VALUES, buildMonthCalendar, filterLedgerRows, groupChannelTotals, groupDayRecords, ledgerQuery,
-  parseLedgerFilters, quickRangeDates, requiredMonthScopes, shiftMonth, sumLedgerRows
+  parseLedgerFilters, quickRangeDates, requiredMonthScopes, shiftMonth, sumLedgerProfit, sumLedgerRows
 } from '../../services/ledger.js';
 import { getMutationCount, getSessionToken, receiptApi, requireUser, sessionUser } from '../../services/merchant.js';
 import { channelLabel, formatMoney, takeLedgerFilter, todayPeriod } from '../../services/period.js';
@@ -48,6 +49,9 @@ const quickRange = ref('month');
 const draft = reactive(blankFilters());
 const applied = shallowRef(blankFilters());
 const filterSheetOpen = ref(false);
+const filterSheetZIndex = 945;
+const filterDatePicker = ref(null);
+const dateField = shallowRef('start');
 const filterError = ref('');
 const sourceRows = shallowRef(null);
 const sourceOwner = ref(null);
@@ -57,7 +61,6 @@ const limit = ref(20);
 const selectedDate = ref('');
 // 用 ref 持有不可变映射并整体替换，保证模板与 computed 100% 追踪到展开状态变化。
 const expandedDays = ref(null);
-const focusDay = ref('');
 let pendingScrollDate = '';
 const filters = computed(() => parseLedgerFilters(applied.value));
 // 网络查询固定查全部渠道，渠道多选在前端过滤，共享同一份列表缓存。
@@ -113,10 +116,15 @@ const visibleDayGroups = computed(() => dayGroups.value.slice(0, limit.value));
 const defaultExpandedDay = computed(() => dayGroups.value[0]?.period || '');
 const dayAmountMap = computed(() => Object.fromEntries(dayGroups.value.map((group) => [group.period, group.amount])));
 const calendarData = computed(() => buildMonthCalendar(parentPeriod.value, dayAmountMap.value, today.value));
-const calendarMonthTotal = computed(() => sumLedgerRows(
-  dayGroups.value.filter((group) => group.period.startsWith(parentPeriod.value)).flatMap((group) => group.rows)
-).amount);
-const monthChannelTotals = computed(() => groupChannelTotals(filtered.value?.records || []));
+const filteredProfit = computed(() => sumLedgerProfit(filtered.value?.records || []));
+const calendarRows = computed(() => (filtered.value?.records || []).filter(
+  (row) => row.period.slice(0, 7) === parentPeriod.value
+));
+const calendarMonthTotal = computed(() => sumLedgerRows(calendarRows.value).amount);
+const calendarProfit = computed(() => sumLedgerProfit(calendarRows.value));
+const monthChannelTotals = computed(() => groupChannelTotals(calendarRows.value));
+const monthFiltered = computed(() => dateFilterActive.value || Boolean(filters.value.remark)
+  || filters.value.min !== null || filters.value.max !== null);
 const selectedDayGroup = computed(() => dayGroups.value.find((group) => group.period === selectedDate.value) || null);
 const selectedDayHidden = computed(() => sumLedgerRows((baseFiltered.value?.records || []).filter(
   (row) => row.period === selectedDate.value && !selectedChannels.value.includes(row.channel)
@@ -131,7 +139,6 @@ const stepperLabel = computed(() => isDaily.value
   ? `${parentPeriod.value.slice(0, 4)}年${parentPeriod.value.slice(5, 7)}月` : `${parentPeriod.value}年`);
 const canPrevPeriod = computed(() => parentPeriod.value > (isDaily.value ? '2020-01' : '2020'));
 const canNextPeriod = computed(() => parentPeriod.value < (isDaily.value ? today.value.slice(0, 7) : today.value.slice(0, 4)));
-const showFocusMissing = computed(() => Boolean(focusDay.value) && !dayGroups.value.some((group) => group.period === focusDay.value));
 const detailRow = computed(() => detailReceiptId.value && sourceRows.value
   ? sourceRows.value.find((row) => row.id === detailReceiptId.value && row.hasItems) || null
   : null);
@@ -242,7 +249,7 @@ function applyFilter() {
   openedId.value = null;
   detailReceiptId.value = null;
   limit.value = 20;
-  focusDay.value = '';
+  pendingScrollDate = '';
   if (activeQuery !== requestKey.value || (!loading.value && (!filtered.value || error.value))) load();
 }
 
@@ -365,6 +372,22 @@ function closeFilterSheet() {
 
 function handleFilterSheetVisibility(value) {
   if (!value) filterSheetOpen.value = false;
+}
+
+const filterDateTitle = computed(() => {
+  const part = draft.dateMode === 'single' ? '指定' : dateField.value === 'start' ? '开始' : '结束';
+  return '选择' + part + (isDaily.value ? '日期' : '月份');
+});
+
+async function openFilterDate(field) {
+  dateField.value = field;
+  await nextTick();
+  filterDatePicker.value?.open();
+}
+
+function setFilterDate(period) {
+  draft[dateField.value] = period;
+  filterError.value = '';
 }
 
 function setDraftDateMode(value) {
@@ -491,19 +514,17 @@ onShow(() => {
     viewMode.value = 'list';
     parentPeriod.value = filter.expandDate.slice(0, 7);
     selectedChannels.value = [...ALL_CHANNEL_VALUES];
-    quickRange.value = 'month';
-    applied.value = blankFilters();
+    quickRange.value = filter.expandDate === today.value ? 'today' : 'custom';
+    applied.value = { ...blankFilters(), start: filter.expandDate, end: filter.expandDate };
     Object.assign(draft, applied.value);
     detailReceiptId.value = null;
     filterSheetOpen.value = false;
     filterError.value = '';
     selectedDate.value = filter.expandDate;
     expandedDays.value = { [filter.expandDate]: true };
-    focusDay.value = filter.expandDate;
     pendingScrollDate = filter.expandDate;
     sourceRows.value = null;
   } else {
-    focusDay.value = '';
     pendingScrollDate = '';
     if (filter) {
       granularity.value = filter.granularity;
@@ -616,11 +637,14 @@ onPullDownRefresh(async () => {
       </view>
 
       <view v-if="filtered" class="sum-bar">
-        <view class="sum-main">
+        <view class="sum-head">
           <text class="sum-label">筛选合计</text>
-          <text class="sum-amount">{{ formatMoney(filtered.amount) }}</text>
+          <text v-if="isDaily && viewMode === 'calendar'" class="sum-amount">{{ formatMoney(filtered.amount) }}</text>
+          <text class="sum-side">{{ filtered.people }} 笔 · {{ filtered.records.length }} 条</text>
         </view>
-        <text class="sum-side">{{ filtered.people }} 笔 · {{ filtered.records.length }} 条</text>
+        <view v-if="!isDaily || viewMode === 'list'" class="sum-metrics">
+          <ledger-totals :amount="filtered.amount" :profit="filteredProfit" />
+        </view>
       </view>
       <view v-if="!allSelected" class="filter-note">
         <text>当前显示：{{ selectedChannelText }}</text>
@@ -643,8 +667,9 @@ onPullDownRefresh(async () => {
         <text class="sec-title">按天查看</text>
         <text class="sec-sub">点击日期展开当天渠道</text>
       </view>
-      <view v-if="showFocusMissing" class="panel muted focus-missing">今日暂无已选渠道收款记录，下方为本月其他日期</view>
-      <view v-if="!visibleDayGroups.length && !loading" class="panel muted">当前筛选范围暂无收款记录</view>
+      <view v-if="!visibleDayGroups.length && !loading" class="panel muted">
+        {{ quickRange === 'today' ? '今天暂无符合筛选条件的收款记录' : '当前筛选范围暂无收款记录' }}
+      </view>
       <view v-for="group in visibleDayGroups" :id="'day-' + group.period" :key="group.period" class="day-card" :class="{ open: isDayExpanded(group.period) }">
         <view class="day-head" role="button" @tap="toggleDay(group.period)">
           <view class="day-head-top">
@@ -655,10 +680,17 @@ onPullDownRefresh(async () => {
             </view>
           </view>
           <view class="day-sub">
-            <text>{{ group.channels.length }} 个渠道 · {{ group.people }} 笔收款</text>
-            <view class="mini-tags">
-              <text v-for="ch in group.channels" :key="ch" class="mini-tag"
-                :style="{ color: tagColors[ch].text, backgroundColor: tagColors[ch].background }">{{ channelLabel[ch].slice(0, 1) }}</text>
+            <view class="day-receipts">
+              <text class="day-sub-count">{{ group.people }} 笔收款</text>
+              <view v-if="group.channels.length" class="mini-tags">
+                <text v-for="ch in group.channels" :key="ch" class="mini-tag"
+                  :style="{ color: tagColors[ch].text, backgroundColor: tagColors[ch].background }">{{ channelLabel[ch].slice(0, 1) }}</text>
+              </view>
+            </view>
+            <view class="day-profit-chip" :class="{ 'day-profit-chip--empty': group.profitCents == null }">
+              <text class="day-profit-label">当日毛利</text>
+              <text class="day-profit-value">{{ group.profitCents == null ? '—' : formatMoney(group.profitCents / 100) }}</text>
+              <text v-if="group.profitPartial" class="day-profit-partial">部分已录</text>
             </view>
           </view>
         </view>
@@ -731,16 +763,23 @@ onPullDownRefresh(async () => {
         <view class="sel-title">
           <text>{{ selectedDate ? selectedDayTitle : `${Number(parentPeriod.slice(5, 7))}月各渠道汇总` }}</text>
           <text v-if="selectedDate && !allSelected" class="filter-pill">已筛选 {{ selectedChannels.length }} 个渠道</text>
-          <text v-if="!selectedDate" class="month-pill">整月</text>
+          <text v-if="!selectedDate" class="month-pill">{{ monthFiltered ? '月内筛选' : '整月' }}</text>
         </view>
-        <view v-if="selectedDate" class="restore-month-btn" role="button" @tap="restoreMonthView">恢复整月</view>
-        <text v-else class="month-state-hint">当前为整月</text>
+        <view v-if="selectedDate || dateFilterActive" class="restore-month-btn" role="button" @tap="restoreMonthView">恢复整月</view>
+        <text v-else class="month-state-hint">{{ monthFiltered ? '按筛选条件汇总' : '当前为整月' }}</text>
       </view>
 
       <!-- 单日明细态 -->
       <template v-if="selectedDate">
         <view v-if="selectedDayGroup" class="sel-card">
           <view class="sel-day-total">当天合计 <text>{{ formatMoney(selectedDayGroup.amount) }}</text></view>
+          <view class="sel-day-profit-row">
+            <text class="sel-day-profit-label">当日毛利</text>
+            <text class="sel-day-profit-value" :class="{ 'sel-day-profit-value--empty': selectedDayGroup.profitCents == null }">
+              {{ selectedDayGroup.profitCents == null ? '—' : formatMoney(selectedDayGroup.profitCents / 100) }}
+            </text>
+            <text v-if="selectedDayGroup.profitPartial" class="sel-day-profit-partial">部分已录</text>
+          </view>
           <wd-swipe-action v-for="row in selectedDayGroup.rows" :key="row.id" class="ch-swipe" :disabled="row.derivedFrom === 'day'"
             :model-value="openedId === row.id ? 'right' : 'close'" @update:model-value="changeSwipe(row.id, $event)">
             <view class="ch-row">
@@ -780,7 +819,9 @@ onPullDownRefresh(async () => {
       <!-- 整月汇总态 -->
       <template v-else>
         <view v-if="monthChannelTotals.length" class="sel-card month-card">
-          <view class="sel-day-total">整月合计 <text>{{ formatMoney(filtered.amount) }}</text></view>
+          <view class="month-metrics">
+            <ledger-totals :amount="calendarMonthTotal" :profit="calendarProfit" :month="!monthFiltered" />
+          </view>
           <view v-for="item in monthChannelTotals" :key="item.channel" class="ch-row">
             <view class="ch-left">
               <wd-tag size="small" :round="false" :color="tagColors[item.channel].text"
@@ -846,7 +887,7 @@ onPullDownRefresh(async () => {
     </wd-popup>
 
     <!-- 底部高级筛选抽屉（样式类在顶层定义，避免 root-portal 脱离 .ledger-c 祖先） -->
-    <wd-popup :model-value="filterSheetOpen" v-if="filterSheetOpen" position="bottom" root-portal round safe-area-inset-bottom :z-index="945"
+    <wd-popup :model-value="filterSheetOpen" v-if="filterSheetOpen" position="bottom" root-portal round safe-area-inset-bottom :z-index="filterSheetZIndex"
       :close-on-click-modal="true" @update:model-value="handleFilterSheetVisibility">
       <view class="filter-sheet" @touchmove.stop.prevent="noop">
         <view class="fs-head">
@@ -863,18 +904,16 @@ onPullDownRefresh(async () => {
             <view v-for="option in modeOptions" :key="option.value" class="fs-mode" :class="{ on: draft.dateMode === option.value }"
               role="button" @tap="setDraftDateMode(option.value)">{{ option.label }}</view>
           </view>
-          <view v-if="draft.dateMode === 'single'" class="fs-picker">
-            <receipt-period-picker v-model="draft.start" :precision="isDaily ? 'day' : 'month'" :today="today"
-              :title="isDaily ? '选择指定日期' : '选择指定月份'" />
-          </view>
-          <view v-else class="fs-grid2">
+          <view :class="{ 'fs-grid2': draft.dateMode === 'range' }">
             <view class="fs-grid-cell">
-              <text class="fs-sub-label">{{ isDaily ? '开始日期' : '开始月份' }}</text>
-              <receipt-period-picker v-model="draft.start" :precision="isDaily ? 'day' : 'month'" :today="today" title="选择起始时间" />
+              <text v-if="draft.dateMode === 'range'" class="fs-sub-label">{{ isDaily ? '开始日期' : '开始月份' }}</text>
+              <wd-cell :value="draft.start" :placeholder="isDaily ? '请选择日期' : '请选择月份'" value-align="left"
+                custom-class="picker-trigger" is-link center ellipsis arrow-direction="down" @click="openFilterDate('start')" />
             </view>
-            <view class="fs-grid-cell">
+            <view v-if="draft.dateMode === 'range'" class="fs-grid-cell">
               <text class="fs-sub-label">{{ isDaily ? '结束日期' : '结束月份' }}</text>
-              <receipt-period-picker v-model="draft.end" :precision="isDaily ? 'day' : 'month'" :today="today" title="选择结束时间" />
+              <wd-cell :value="draft.end" :placeholder="isDaily ? '请选择日期' : '请选择月份'" value-align="left"
+                custom-class="picker-trigger" is-link center ellipsis arrow-direction="down" @click="openFilterDate('end')" />
             </view>
           </view>
         </view>
@@ -902,6 +941,10 @@ onPullDownRefresh(async () => {
         </view>
       </view>
     </wd-popup>
+    <!-- 独立于筛选抽屉，避免滚轮被抽屉遮挡或拦截滑动。 -->
+    <receipt-period-picker v-if="filterSheetOpen" ref="filterDatePicker" :trigger="false"
+      :model-value="draft[dateField]" :precision="isDaily ? 'day' : 'month'" :today="today"
+      :title="filterDateTitle" :z-index="filterSheetZIndex + 1" @update:model-value="setFilterDate" />
   </view>
 </template>
 
@@ -927,7 +970,6 @@ onPullDownRefresh(async () => {
 .fs-modes { display: flex; align-items: center; gap: 16rpx; margin-bottom: 16rpx; }
 .fs-mode { display: flex; align-items: center; justify-content: center; height: 60rpx; padding: 0 26rpx; border-radius: 14rpx; background: var(--app-field-bg); color: var(--app-text-muted-2); font-size: 26rpx; font-weight: 500; box-sizing: border-box; }
 .fs-mode.on { background: var(--app-brand-bg); color: var(--app-brand-strong); font-weight: 700; border: 1rpx solid var(--app-primary-4); }
-.fs-picker { width: 100%; }
 .fs-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16rpx; width: 100%; }
 .fs-grid-cell { min-width: 0; }
 .fs-sub-label { display: block; margin-bottom: 8rpx; font-size: 26rpx; color: var(--app-label); font-weight: 600; }
@@ -982,17 +1024,18 @@ onPullDownRefresh(async () => {
   .m-chip.on { font-weight: 600; }
   .m-chip.on .sq { border-color: transparent; background: transparent; color: inherit; font-weight: 700; }
 
-  .sum-bar { display: flex; align-items: center; justify-content: space-between; margin-top: 20rpx; padding: 16rpx 24rpx; border-radius: 20rpx; background: var(--app-tint-bg); border: 1rpx solid var(--app-tint-border); }
-  .sum-main { display: flex; align-items: baseline; gap: 16rpx; }
+  .sum-bar { margin-top: 20rpx; padding: 16rpx 24rpx; border-radius: 20rpx; background: var(--app-tint-bg); border: 1rpx solid var(--app-tint-border); }
+  .sum-head { display: flex; align-items: baseline; flex-wrap: wrap; gap: 6rpx 16rpx; }
+  .sum-metrics { margin-top: 12rpx; padding-top: 12rpx; border-top: 1rpx solid var(--app-tint-border); }
+  .month-metrics { padding: 16rpx 4rpx; border-bottom: 1rpx solid var(--app-border-light); }
   .sum-label { font-size: 26rpx; color: var(--app-text-3); font-weight: 600; }
   .sum-amount { font-size: 32rpx; font-weight: 700; color: var(--app-text-green); font-variant-numeric: tabular-nums; }
-  .sum-side { font-size: 26rpx; color: var(--app-text-3); font-variant-numeric: tabular-nums; }
+  .sum-side { margin-left: auto; font-size: 26rpx; color: var(--app-text-3); font-variant-numeric: tabular-nums; }
   .filter-note { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4rpx 12rpx; margin-top: 10rpx; padding: 0 4rpx; font-size: 26rpx; color: var(--app-text-muted); }
 
   .list-sec-head { display: flex; align-items: center; justify-content: space-between; margin: 20rpx 4rpx 14rpx; }
   .sec-title { font-size: 34rpx; font-weight: 700; color: var(--app-label); }
   .sec-sub { font-size: 26rpx; color: var(--app-text-muted); }
-  .focus-missing { margin-bottom: 16rpx; font-size: 26rpx; }
 
   .day-card { margin-bottom: 20rpx; border: 1rpx solid var(--app-border); border-radius: 24rpx; background: var(--app-card); overflow: hidden; }
   .day-card.open { border-color: var(--app-primary-3); }
@@ -1001,10 +1044,16 @@ onPullDownRefresh(async () => {
   .day-head-top { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
   .day-date { display: flex; align-items: baseline; gap: 12rpx; font-size: 32rpx; font-weight: 700; color: var(--app-text); }
   .day-week { font-size: 26rpx; font-weight: 400; color: var(--app-text-muted); }
-  .day-total { display: flex; align-items: center; gap: 10rpx; font-size: 34rpx; font-weight: 700; color: var(--app-text-green); font-variant-numeric: tabular-nums; }
-  .day-sub { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4rpx 10rpx; margin-top: 8rpx; font-size: 26rpx; color: var(--app-text-muted); }
-  .mini-tags { display: inline-flex; align-items: center; gap: 8rpx; }
-  .mini-tag { font-size: 24rpx; padding: 3rpx 12rpx; border-radius: 8rpx; font-weight: 600; }
+  .day-total { display: flex; align-items: center; gap: 10rpx; flex-shrink: 0; font-size: 34rpx; font-weight: 700; color: var(--app-text-green); font-variant-numeric: tabular-nums; }
+  .day-sub { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 6rpx 10rpx; margin-top: 8rpx; font-size: 26rpx; color: var(--app-text-muted); }
+  .day-receipts { display: flex; align-items: center; gap: 12rpx; white-space: nowrap; }
+  .day-profit-chip { display: inline-flex; align-items: center; flex-wrap: wrap; justify-content: flex-end; gap: 6rpx; flex-shrink: 0; max-width: 100%; margin-left: auto; padding: 4rpx 12rpx; border: 1rpx solid var(--app-brand-border); border-radius: 10rpx; background: var(--app-brand-bg); color: var(--app-brand-strong); font-size: 24rpx; line-height: 1.35; }
+  .day-profit-chip--empty { border-color: var(--app-border); background: var(--app-surface); color: var(--app-text-muted); }
+  .day-profit-label { flex-shrink: 0; color: inherit; font-size: 24rpx; }
+  .day-profit-value { color: inherit; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .day-profit-partial { flex-shrink: 0; padding: 2rpx 7rpx; border-radius: 6rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: 22rpx; font-weight: 600; }
+  .mini-tags { display: inline-flex; align-items: center; gap: 6rpx; }
+  .mini-tag { font-size: 24rpx; padding: 3rpx 8rpx; border-radius: 8rpx; font-weight: 600; }
 
   .channel-list { border-top: 1rpx solid var(--app-border-light); padding: 0 20rpx; }
   .ch-swipe { display: block; }
@@ -1045,6 +1094,11 @@ onPullDownRefresh(async () => {
   .month-state-hint { flex-shrink: 0; font-size: 26rpx; color: var(--app-text-muted); }
   .sel-day-total { display: flex; align-items: center; justify-content: space-between; padding: 14rpx 4rpx 12rpx; border-bottom: 1rpx solid var(--app-border-light); font-size: 28rpx; color: var(--app-text-2); }
   .sel-day-total text { font-size: 32rpx; font-weight: 700; color: var(--app-text-green); font-variant-numeric: tabular-nums; }
+  .sel-day-profit-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8rpx 10rpx; padding: 12rpx 4rpx; border-bottom: 1rpx solid var(--app-border-light); color: var(--app-text-muted); font-size: 26rpx; }
+  .sel-day-profit-label { flex-shrink: 0; }
+  .sel-day-profit-value { color: var(--app-brand-strong); font-size: 30rpx; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .sel-day-profit-value--empty { color: var(--app-text-muted); font-weight: 500; }
+  .sel-day-profit-partial { padding: 2rpx 8rpx; border-radius: 6rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: 22rpx; font-weight: 600; }
   .month-tip { padding: 16rpx 0 8rpx; text-align: center; font-size: 26rpx; color: var(--app-text-muted); }
 
   .sel-card { background: var(--app-card); border: 1rpx solid var(--app-border); border-radius: 24rpx; padding: 0 24rpx 8rpx; overflow: hidden; }

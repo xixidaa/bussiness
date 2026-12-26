@@ -6,6 +6,7 @@ const read = (path) => readFileSync(new URL(path, import.meta.url), 'utf8');
 const page = read('../miniprogram/src/pages/business-analysis/index.vue');
 const dashboard = read('../miniprogram/src/pages/dashboard/index.vue');
 const pages = JSON.parse(read('../miniprogram/src/pages.json'));
+const manifest = JSON.parse(read('../miniprogram/src/manifest.json'));
 const composable = read('../miniprogram/src/services/business-analysis/use-business-analysis.js');
 const loader = read('../miniprogram/src/services/business-analysis/load.js');
 const simulation = read('../miniprogram/src/components/business-analysis/SimulationSection.vue');
@@ -14,7 +15,7 @@ const settingsSheet = read('../miniprogram/src/components/business-analysis/Anal
 const overview = read('../miniprogram/src/components/business-analysis/OverviewSection.vue');
 const readme = read('../README.md');
 
-test('注册独立经营分析路由，不新增底部导航或经营分析 Tab', () => {
+test('注册独立经营分析路由，不新增底部导航', () => {
   const route = pages.pages.find((item) => item.path === 'pages/business-analysis/index');
   assert.ok(route);
   assert.equal(route.style.navigationBarTitleText, '经营分析');
@@ -33,20 +34,28 @@ test('看板顶部「经营报表」「经营分析」同级按钮，经营分�
   assert.match(dashboard, /profit-analysis-link[\s\S]*经营分析 ›/);
 });
 
-test('经营分析页按顺序展示四个内容分区且没有页内 Tab 切换', () => {
-  const order = ['section-overview', 'section-returns', 'section-costs', 'section-simulation'];
-  const positions = order.map((id) => page.indexOf(`id="${id}"`));
-  assert.ok(positions.every((position) => position >= 0));
-  assert.deepEqual([...positions].sort((a, b) => a - b), positions);
-  assert.match(page, /visible\.returns/);
-  assert.match(page, /visible\.costs/);
-  assert.match(page, /visible\.simulation/);
-  assert.match(page, /createIntersectionObserver/);
-  assert.doesNotMatch(page, /role="tab"|v-for="tab in|activeTab/);
-  assert.doesNotMatch(page, /<overview-section[^>]*v-if="activeTab/);
+test('经营分析页使用顶部四个 Tab 切换，默认经营概览', () => {
+  const tabs = page.match(/const tabs = \[([\s\S]*?)\];/)?.[1] || '';
+  const labels = ['经营概览', '收益对比', '成本费用', '模拟测算'];
+  let cursor = -1;
+  for (const label of labels) {
+    const next = tabs.indexOf(label);
+    assert.ok(next > cursor, `${label} 应按顺序出现在 Tab 中`);
+    cursor = next;
+  }
+  assert.match(page, /const activeTab = ref\('overview'\)/);
+  assert.match(page, /role="tablist"/);
+  assert.match(page, /role="tab"/);
+  assert.match(page, /:aria-selected="activeTab === tab\.value"/);
+  assert.match(page, /v-if="activeTab === 'overview'"/);
+  assert.match(page, /v-else-if="activeTab === 'returns'"/);
+  assert.match(page, /v-else-if="activeTab === 'costs'"/);
+  assert.match(page, /v-else-if="activeTab === 'simulation'"/);
+  assert.match(page, /function selectTab\(tab\) \{[\s\S]*?activeTab\.value = tab;[\s\S]*?pageScrollTo\(\{ scrollTop: 0, duration: 0 \}\)[\s\S]*?\}/);
+  assert.doesNotMatch(page, /createIntersectionObserver|visible\.returns/);
 });
 
-test('页面传递四个分区需要的只读数据与保存回调', () => {
+test('页面传递四个 Tab 需要的只读数据与保存回调', () => {
   assert.match(page, /:save-cost="saveCost"/);
   assert.match(page, /:save-settings="saveSettings"/);
   assert.match(page, /:set-owner-cost="setOwnerCost"/);
@@ -71,7 +80,7 @@ test('切月/切用户竞态使用请求版本和会话保护，配置保存后�
 
 test('模拟分区不导入写接口，不修改正式配置或订单毛利', () => {
   assert.doesNotMatch(simulation, /businessAnalysisApi|saveCost|saveSettings|receiptApi\.create|receiptItemsApi\.write/);
-  assert.match(simulation, /仅模拟，不写入/);
+  assert.match(simulation, /仅模拟测算，不写入/);
   assert.match(simulation, /目标收益/);
   assert.match(simulation, /盈亏平衡/);
 });
@@ -103,8 +112,10 @@ test('弹层使用 wot-ui popup 的 modelValue 可见性契约', () => {
   assert.match(costEditor, /@update:model-value="\$emit\('update:visible', \$event\)"/);
 });
 
-test('README 版本号已递增并说明四个纵向分区不是 Tab', () => {
-  assert.match(readme, /当前版本号 \*\*`1\.6\.3`\*\*/);
-  assert.match(readme, /四个内容分区（不是四个 Tab）/);
+test('README 版本号已递增并说明经营分析使用四个 Tab', () => {
+  assert.match(readme, /当前版本号 \*\*`1\.7\.3`\*\*/);
+  assert.equal(manifest.versionName, '1.7.3');
+  assert.equal(manifest.versionCode, '173');
+  assert.match(readme, /经营分析页改为顶部四个 Tab 切换/);
   assert.match(readme, /经营报表」「经营分析/);
 });

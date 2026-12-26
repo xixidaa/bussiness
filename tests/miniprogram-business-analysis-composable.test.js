@@ -115,6 +115,7 @@ test('经营分析组合式状态能通过真实服务层取数并生成四个�
           const row = {
             scope: body.scope, periodKey: body.periodKey,
             missingRevenueRatioBps: body.missingRevenueRatioBps,
+            missingRevenueStopMonth: body.missingRevenueStopMonth,
             fallbackMarginBps: body.fallbackMarginBps,
             businessDays: body.businessDays,
             includeOwnerCost: body.includeOwnerCost,
@@ -167,4 +168,25 @@ test('经营分析组合式状态能通过真实服务层取数并生成四个�
   });
   assert.equal(rentResult.error, undefined);
   assert.equal(analysis.costsView.value.totalCostCents, beforeRent + 100000);
+
+  const year = todayPeriod().slice(0, 4);
+  const saveRule = (missingRevenueStopMonth, expectedVersion) => analysis.saveSettings({
+    action: 'saveWithRevenueStop', scope: 'global', periodKey: '*', expectedVersion,
+    missingRevenueRatioBps: 500, missingRevenueStopMonth, fallbackMarginBps: 1500, businessDays: null, includeOwnerCost: false
+  });
+  await saveRule(null, 1);
+  assert.ok(analysis.overview.value.summary.U > 0);
+  assert.ok(analysis.returnsChart.value.estimatedRevenue.every(amount => amount > 0));
+  assert.ok(analysis.costsView.value.summary.U > 0);
+  assert.ok(analysis.simulationView.value.marginBase.U > 0);
+  await saveRule(year + '-01', 2);
+  assert.equal(analysis.overview.value.summary.U, 0);
+  assert.equal(analysis.costsView.value.summary.U, 0);
+  assert.equal(analysis.simulationView.value.marginBase.U, 0);
+  const [before, after] = analysis.returnsRows.value.map(row => row.summary);
+  assert.ok(before.U > 0);
+  assert.equal(after.U, 0);
+  assert.deepEqual(analysis.returnsChart.value.estimatedRevenue, [before.U / 100, 0]);
+  assert.equal(analysis.decomposition.value.estimateEffect, -before.U);
+  assert.equal(analysis.decomposition.value.revenueDelta, after.S - before.S);
 });

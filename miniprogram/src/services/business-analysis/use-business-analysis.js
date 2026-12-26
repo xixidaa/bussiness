@@ -10,20 +10,13 @@ import { roundDiv } from './money.js';
 import { naturalDays, shiftMonth, shiftYear } from './settings.js';
 import {
   buildDailyTrend, buildMonthAnalysis, buildMonthPartial, buildYearAnalysis, buildYearPartial,
-  getAvailableYears
+  getAvailableYears, comparisonWindow
 } from './summary.js';
 import { breakEven, simulateMargin, targetProfit, MARGIN_PRESETS } from './simulation.js';
 
 const pad = (value) => String(value).padStart(2, '0');
 const currentYearOf = (today) => Number(today.slice(0, 4));
 const monthOf = (today) => today.slice(0, 7);
-
-function sameDateLastYear(today) {
-  const year = Number(today.slice(0, 4)) - 1;
-  const month = today.slice(5, 7);
-  const day = Math.min(Number(today.slice(8)), naturalDays(`${year}-${month}`));
-  return `${year}-${month}-${pad(day)}`;
-}
 
 function sameDayInMonth(day, month) {
   return `${month}-${pad(Math.min(Number(day), naturalDays(month)))}`;
@@ -194,36 +187,46 @@ export function useBusinessAnalysis() {
     } else {
       filters.returns.years = [...selected, year].sort();
     }
+    if (filters.returns.currentMode === 'forecast' && !filters.returns.years.includes(String(currentYear.value))) {
+      filters.returns.currentMode = 'full';
+    }
     filters.returns.pair = null;
   }
 
   const selectedYears = computed(() => filters.returns.years
     .filter((year) => availableYears.value.includes(year)).sort());
 
+  const periodWindow = computed(() => comparisonWindow(facts.value, selectedYears.value, today.value));
   const returnsRows = computed(() => {
-    if (!facts.value) return [];
+    const window = periodWindow.value;
+    const requested = filters.returns.currentMode;
+    if (!facts.value || (requested === 'cumulative' && window.unavailable)) return [];
     return selectedYears.value.map((year) => {
       const isCurrent = Number(year) === currentYear.value;
-      const mode = isCurrent ? filters.returns.currentMode : 'full';
-      const summary = buildYearAnalysis({ facts: facts.value, year, today: today.value, mode });
-      const baseline = isCurrent && mode === 'cumulative'
-        ? buildYearPartial({
-          facts: facts.value, year: shiftYear(year, -1), cutoffDate: sameDateLastYear(today.value), today: today.value
-        })
-        : buildYearAnalysis({ facts: facts.value, year: shiftYear(year, -1), today: today.value, mode: 'full' });
-      return {
-        year, isCurrent, mode, summary, baseline,
-        comparison: compareProfit(summary.P, baseline.P),
-        isForecast: mode === 'forecast'
-      };
+      const mode = requested === 'cumulative' ? 'cumulative'
+        : !isCurrent ? 'full' : requested === 'forecast' ? 'forecast' : 'cumulative';
+      const summary = requested === 'cumulative'
+        ? buildYearPartial({ facts: facts.value, year, cutoffDate: window.cutoff(year), today: today.value })
+        : buildYearAnalysis({ facts: facts.value, year, today: today.value, mode });
+      const baselineYear = shiftYear(year, -1);
+      const baseline = mode === 'cumulative'
+        ? buildYearPartial({ facts: facts.value, year: baselineYear,
+          cutoffDate: requested === 'cumulative' ? window.cutoff(baselineYear)
+            : sameDayInMonth(today.value.slice(8), baselineYear + '-' + today.value.slice(5, 7)), today: today.value })
+        : buildYearAnalysis({ facts: facts.value, year: baselineYear, today: today.value, mode: 'full' });
+      return { year, isCurrent, mode, summary, baseline, comparison: compareProfit(summary.P, baseline.P),
+        isForecast: mode === 'forecast' };
     });
   });
 
   const returnsChart = computed(() => {
     const rows = returnsRows.value;
     return {
+      gaps: filters.returns.currentMode === 'cumulative' ? periodWindow.value.gaps : [],
+      cutoff: rows[0]?.summary.cutoffDate?.slice(5) || '',
       labels: rows.map(({ year }) => year),
       revenue: rows.map(({ summary }) => summary.S == null ? null : summary.S / 100),
+      estimatedRevenue: rows.map(({ summary }) => summary.U / 100),
       profit: rows.map(({ summary }) => summary.P == null ? null : summary.P / 100),
       rate: rows.map(({ summary }) => summary.profitRate == null ? null : summary.profitRate * 100),
       forecast: rows.map(({ isForecast }) => isForecast)
@@ -257,17 +260,12 @@ export function useBusinessAnalysis() {
     if (includesCurrent && filters.returns.currentMode === 'forecast') {
       return { available: false, reason: '预测年度不做量价拆解' };
     }
-    let baseline;
-    let current;
-    if (includesCurrent && filters.returns.currentMode === 'cumulative') {
-      baseline = buildYearPartial({
-        facts: facts.value, year: baselineYear, cutoffDate: sameDateLastYear(today.value), today: today.value
-      });
-      current = buildYearAnalysis({ facts: facts.value, year: currentYearValue, today: today.value, mode: 'cumulative' });
-    } else {
-      baseline = buildYearAnalysis({ facts: facts.value, year: baselineYear, today: today.value, mode: 'full' });
-      current = buildYearAnalysis({ facts: facts.value, year: currentYearValue, today: today.value, mode: 'full' });
+    if (includesCurrent && filters.returns.currentMode === 'full') {
+      return { available: false, reason: '今年尚未结束，请切换到同期查看量价拆解' };
     }
+    const baseline = returnsRows.value.find(row => row.year === baselineYear)?.summary;
+    const current = returnsRows.value.find(row => row.year === currentYearValue)?.summary;
+    if (!baseline || !current) return { available: false, reason: '暂无完整月份可比' };
     if (current.dailyIncomplete || baseline.dailyIncomplete) {
       return { available: false, reason: '仅有月汇总，无法按相同日期间截取', baseline, current };
     }

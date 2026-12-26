@@ -25,7 +25,7 @@ test('编辑保存定位只消费一次成功提示，手动查看台账仅定�
   assert.deepEqual(takeLedgerFilter(), { granularity: 'month', parentPeriod: '2026', channel: 'cash', saved: false });
 });
 
-test('今日入口定位到台账整月列表的指定展开日期且只消费一次', () => {
+test('今日入口传递台账要筛选和展开的日期且只消费一次', () => {
   openDayListInLedger('2026-12-23');
   assert.deepEqual(takeLedgerFilter(), { granularity: 'day', parentPeriod: '2026-12', expandDate: '2026-12-23' });
   assert.equal(takeLedgerFilter(), null);

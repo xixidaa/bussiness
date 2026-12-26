@@ -24,7 +24,6 @@ const heroTabs = [
   { value: 'yearCompare', payload: '年度对比' }
 ];
 const metrics = [{ value: 'amount', payload: '金额' }, { value: 'people', payload: '笔数' }, { value: 'profit', payload: '毛利' }];
-const amountMetrics = metrics.slice(0, 2);
 const onHeadingTap = createTripleTap(openDebugLog);
 const yearViews = [{ value: 'monthly', payload: '各年月' }, { value: 'annual', payload: '各年汇总' }];
 const channelColors = Object.fromEntries(channels.map(({ value, color }) => [value, color]));
@@ -266,7 +265,7 @@ const profitTrendPoints = computed(() => profitTrendPeriods.value.map((period) =
 }));
 
 const chart = computed(() => {
-  if (!dashboard.value) return null;
+  if (!dashboard.value || (metric.value === 'profit' && !profitResult.value)) return null;
   if (metric.value === 'profit' && !isYearComparison.value) {
     return {
       title: '毛利趋势',
@@ -278,7 +277,7 @@ const chart = computed(() => {
   }
   const options = { metric: metric.value, channel: 'all' };
   return isYearComparison.value
-    ? annualTrend(dashboard.value, { ...options, yearView: yearView.value })
+    ? annualTrend(dashboard.value, { ...options, yearView: yearView.value, profitDays: metric.value === 'profit' ? profitDays.value : [] })
     : dashboardTrend(dashboard.value, { ...options, showChannels: showChannels.value, channels });
 });
 const chartSeries = computed(() => {
@@ -288,7 +287,7 @@ const chartSeries = computed(() => {
   }
   return chart.value.series;
 });
-const hasTrend = computed(() => chart.value?.series.some((series) => series.points.some((point) => point.hasData)) || (metric.value === 'profit' && profitTrendPoints.value.some((p) => p.hasData)));
+const hasTrend = computed(() => chart.value?.series.some((series) => series.points.some((point) => point.hasData)));
 const activeChartIndex = computed(() => {
   if (!chart.value || isAnnualTotal.value) return -1;
   return selectedIndex.value >= 0 && selectedIndex.value < chart.value.labels.length
@@ -296,13 +295,16 @@ const activeChartIndex = computed(() => {
     : chart.value.preferredIndex ?? -1;
 });
 
+function formatTrendValue(point) {
+  if (!point?.hasData || !Number.isFinite(point.value)) return '未录入';
+  return metric.value === 'people' ? `${point.value} 笔` : formatMoney(point.value);
+}
+
 const activeSummary = computed(() => {
-  if (isAnnualTotal.value || activeChartIndex.value < 0 || !chartSeries.value.length) return null;
+  if (isYearComparison.value || activeChartIndex.value < 0 || !chartSeries.value.length) return null;
   const point = chartSeries.value[0].points[activeChartIndex.value];
   if (!point) return null;
-  const valueText = !Number.isFinite(point.value)
-    ? '未录入'
-    : metric.value === 'people' ? `${point.value} 笔` : formatMoney(point.value);
+  const valueText = formatTrendValue(point);
   let sideText = point.isToday ? '今日进行中' : '';
   let sideClass = '';
   if (metric.value === 'profit') {
@@ -320,10 +322,18 @@ const activeSummary = computed(() => {
   return { label: chart.value.labels[activeChartIndex.value] || point.period, valueText, sideText, sideClass };
 });
 const annualSummaryRows = computed(() => {
-  if (!isAnnualTotal.value || !chart.value) return [];
+  if (!isYearComparison.value || !chart.value) return [];
+  if (!isAnnualTotal.value) {
+    const index = activeChartIndex.value;
+    if (index < 0) return [];
+    return chart.value.series.map((series) => ({
+      label: series.label + ' ' + chart.value.labels[index],
+      text: formatTrendValue(series.points[index])
+    }));
+  }
   return chart.value.series[0].points.map((point) => ({
-    period: point.period,
-    text: !point.hasData ? '未录入' : formatMoney(point.value)
+    label: point.period + ' 年',
+    text: formatTrendValue(point)
   }));
 });
 
@@ -867,7 +877,7 @@ onPullDownRefresh(async () => {
         <view class="trend-head">
           <text class="sec-title">{{ metric === 'profit' ? '毛利趋势' : '经营趋势' }}</text>
           <view class="seg-tabs">
-            <view v-for="item in (isYearComparison ? amountMetrics : metrics)" :key="item.value" class="seg-tab"
+            <view v-for="item in metrics" :key="item.value" class="seg-tab"
               :class="{ 'seg-tab--on': metric === item.value }" role="button" @tap="changeMetric(item.value)">{{ item.payload }}</view>
           </view>
         </view>
@@ -895,6 +905,8 @@ onPullDownRefresh(async () => {
               role="button" @tap="showChannels = !showChannels">渠道曲线</text>
           </view>
         </view>
+        <view v-if="cutoffLabel" class="chart-note">各年{{ cutoffLabel }}</view>
+        <view v-else-if="isAnnualTotal && dashboard?.annualCutoff" class="chart-note">本年{{ formatCutoff(dashboard.annualCutoff) }}，历史年份按全年统计</view>
         <view v-if="metric !== 'profit' && showYoy && yoyHasGap" class="chart-note">上年同期部分日期缺少日明细，虚线已断开</view>
 
         <template v-if="hasTrend && dashboard">
@@ -912,8 +924,8 @@ onPullDownRefresh(async () => {
           <text v-if="activeSummary.sideText" class="summary-side" :class="'txt-' + (activeSummary.sideClass || 'muted')">{{ activeSummary.sideText }}</text>
         </view>
         <view v-if="annualSummaryRows.length" class="annual-list">
-          <view v-for="row in annualSummaryRows" :key="row.period" class="annual-row">
-            <text>{{ row.period }} 年</text><text class="annual-value">{{ row.text }}</text>
+          <view v-for="row in annualSummaryRows" :key="row.label" class="annual-row">
+            <text>{{ row.label }}</text><text class="annual-value">{{ row.text }}</text>
           </view>
         </view>
         <receipt-period-picker ref="periodPicker" :trigger="false" :model-value="periodValue"
