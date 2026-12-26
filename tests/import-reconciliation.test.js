@@ -4,6 +4,8 @@ import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { appendToReceipt, applyImportPlan, buildImportPlan, importPreviewToken } from '../shared/import-reconciliation.js';
 import { ensureDatabase, handleCreate, handleDelete, handleImport, handleList, handleSummary, handleTrend, handleUpdate, handleUsersCreate, handleUsersLogin, handleUsersLogout, handleUsersMe, withErrorHandling } from '../functions/_shared/receipts.js';
+import { onRequestGet as getDailyProfit, onRequestPost as saveDailyProfit } from '../functions/api/daily-profits.js';
+import { onRequestGet as getItemsPage, onRequestPost as writeItemsPage } from '../functions/api/receipt-items.js';
 import { onRequestGet as getTrendPage } from '../functions/api/receipts/trend.js';
 import { onRequestGet as getProfilePage, onRequestPatch as updateProfilePage } from '../functions/api/users/me.js';
 import { MAX_STORE_NAME_LENGTH } from '../shared/user-account.js';
@@ -509,7 +511,7 @@ test('D1 范围查询与单条写入随目标数据量变化，保留其他账�
   const queries = [];
   const prepare = db.prepare.bind(db);
   db.prepare = (sql) => {
-    if (sql.startsWith('SELECT * FROM receipts')) queries.push(sql);
+    if (/^SELECT (?:\*|receipts\.\*).* FROM receipts(?:\s|$)/.test(sql)) queries.push(sql);
     return prepare(sql);
   };
   let writeStatements;
@@ -554,4 +556,479 @@ test('D1 筛选后保留同日期和更新时间记录的原有顺序', async (t
   insert(db, { ...existing(row('2026-09-20', 20, 'wechat')), id: 'wechat' });
   const response = await handleList(db, request(undefined, db.adminToken, '/api/receipts?granularity=day'));
   assert.deepEqual((await response.json()).data.map((item) => item.id), ['cash', 'wechat']);
+});
+
+function readItemPage(db, query) {
+  return getItemsPage({
+    env: { DB: db }, request: request(undefined, db.adminToken, '/api/receipt-items?' + query)
+  });
+}
+
+test('逐笔明细按日期渠道分页，兼容默认 50 笔且同时间按 ID 倒序', async (t) => {
+  const db = await setup(t);
+  insert(db, existing());
+  insert(db, { ...existing(row(undefined, 10, 'cash')), id: 'cash' });
+  insert(db, { ...existing(row('2026-09-21')), id: 'next-day' });
+  insert(db, { ...existing(), id: 'private', userId: 'staff' });
+  const add = db.sqlite.prepare(`
+    INSERT INTO receipt_items (id, userId, receiptId, period, productName, amountCents, profitCents, createdAt, voidedAt)
+    SELECT ?, userId, id, period, '牛奶', 300, 78, ?, ? FROM receipts WHERE id = ?
+  `);
+  const time = '2026-09-20T01:00:00.000Z';
+  add.run('voided', time, time, 'original');
+  add.run('cash-item', time, null, 'cash');
+  add.run('other-day-item', '2026-09-21T01:00:00.000Z', null, 'next-day');
+  add.run('private-item', time, null, 'private');
+  assert.equal((await readItemPage(db, 'receiptId=private&limit=20')).status, 404);
+
+  const expected = [];
+  for (const count of [0, 20, 21, 50, 51]) {
+    while (expected.length < count) {
+      const id = String(expected.length).padStart(2, '0');
+      add.run(id, time, null, 'original');
+      expected.unshift(id);
+    }
+    for (const limit of [20, 50]) {
+      const ids = [];
+      const size = limit === 50 ? '' : '&limit=20';
+      for (let offset = 0; offset <= count; offset += limit) {
+        const response = await readItemPage(db, `receiptId=original&offset=${offset}${size}`);
+        assert.equal(response.status, 200);
+        const { items, hasMore } = (await response.json()).data;
+        assert.equal(items.length, Math.min(limit, count - offset));
+        assert.equal(hasMore, count > offset + limit);
+        ids.push(...items.map(({ id }) => id));
+      }
+      assert.deepEqual(ids, expected);
+    }
+  }
+  add.run('00-newer', '2026-09-20T02:00:00.000Z', null, 'original');
+  const first = (await (await readItemPage(db, 'receiptId=original&limit=1')).json()).data;
+  assert.deepEqual(first, {
+    items: [{ id: '00-newer', productName: '牛奶', amountCents: 300, profitCents: 78, createdAt: '2026-09-20T02:00:00.000Z' }],
+    hasMore: true
+  });
+  const last = (await (await readItemPage(db, 'receiptId=original&limit=50&offset=52')).json()).data;
+  assert.deepEqual(last, { items: [], hasMore: false });
+});
+
+test('逐笔明细拒绝非法分页参数，毛利汇总不受分页参数影响', async (t) => {
+  const db = await setup(t);
+  insert(db, existing());
+  for (const query of [
+    'limit=', 'limit=0', 'limit=-1', 'limit=51', 'limit=1.5', 'limit=20&limit=10', 'limit=2e1',
+    'offset=', 'offset=-1', 'offset=0.5', 'offset=invalid', 'offset=9007199254740992'
+  ]) {
+    const response = await readItemPage(db, 'receiptId=original&' + query);
+    assert.equal(response.status, 400, query);
+    assert.equal((await response.json()).code, 400);
+  }
+  const stats = 'from=2026-09-01&to=2026-09-20&today=2026-09-20';
+  const response = await readItemPage(db, stats + '&limit=0&offset=-1');
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), await (await readItemPage(db, stats)).json());
+});
+
+test('逐笔排序索引可自动升级、重复执行脚本，大列表首屏按索引读取 21 条', async (t) => {
+  const db = await setup(t);
+  insert(db, existing());
+  db.sqlite.exec(`
+    DROP INDEX idx_receipt_items_page;
+    WITH RECURSIVE seq(n) AS (VALUES(1) UNION ALL SELECT n+1 FROM seq WHERE n < 10000)
+    INSERT INTO receipt_items (id, userId, receiptId, period, productName, amountCents, createdAt)
+    SELECT printf('%05d', n), 'admin', 'original', '2026-09-20', '', 100, '2026-09-20T01:00:00.000Z' FROM seq
+  `);
+  // 用新绑定模拟旧库升级后第一次初始化，旧版的其他标记和业务数据均保留。
+  await ensureDatabase(Object.create(db));
+  const queries = t.mock.method(db, 'run');
+  const response = await readItemPage(db, 'receiptId=original&limit=20');
+  const { items, hasMore } = (await response.json()).data;
+  assert.equal(items.length, 20);
+  assert.equal(items[0].id, '10000');
+  assert.equal(hasMore, true);
+  const query = queries.mock.calls.find((call) => call.arguments[0].sql.includes('FROM receipt_items'));
+  assert.equal(query.result.results.length, 21);
+  const { sql, params } = query.arguments[0];
+  const assertIndexedPage = () => {
+    const plan = db.sqlite.prepare('EXPLAIN QUERY PLAN ' + sql).all(...params).map((row) => row.detail).join(' ');
+    assert.match(plan, /USING INDEX idx_receipt_items_page/);
+    assert.doesNotMatch(plan, /TEMP B-TREE/);
+  };
+  assertIndexedPage();
+  const migration = readFileSync(new URL('../scripts/add-receipt-items-d1.sql', import.meta.url), 'utf8');
+  db.sqlite.exec('DROP INDEX idx_receipt_items_page');
+  db.sqlite.exec(migration);
+  db.sqlite.exec(migration);
+  assertIndexedPage();
+});
+
+test('逐笔接口支持并发追加、弱网重试、日终核对、毛利覆盖与单笔撤销', async (t) => {
+  const db = await setup(t);
+  const write = async (payload, token = db.adminToken) => (await writeItemsPage({
+    env: { DB: db }, request: request(payload, token, '/api/receipt-items')
+  })).json();
+  const read = async (query, token = db.adminToken) => (await getItemsPage({
+    env: { DB: db }, request: request(undefined, token, '/api/receipt-items?' + query)
+  })).json();
+  const base = { action: 'add', channel: 'cash', period: '2026-09-20', productName: '牛奶', profit: '' };
+  const first = { ...base, amount: '10.10', profit: '-2.20', requestId: 'test-receipt-item-0001' };
+  const second = { ...base, amount: '4.20', profit: '0', requestId: 'test-receipt-item-0002' };
+  const [a, repeated, b] = await Promise.all([write(first), write(first), write(second)]);
+  assert.equal(a.code, 0);
+  assert.equal(b.code, 0);
+  assert.deepEqual(a, repeated);
+  assert.equal(db.receipts()[0].amount, 14.30);
+  assert.equal(db.receipts()[0].people, 2);
+  assert.equal((await write({ ...first, amount: '20' })).code, 409);
+  assert.equal((await invoke(handleCreate, db, row(base.period, 20, 'cash'))).code, 409);
+  const preview = await invoke(handleImport, db, { preview: true, rows: [row(base.period, 20, 'cash')] });
+  assert.equal(preview.data.blocked, true);
+  assert.match(preview.data.rows[0].message, /逐笔/);
+  const receiptId = a.data.receiptId;
+  assert.equal((await handleDelete(db, request(undefined, db.adminToken), receiptId)).status, 409);
+  assert.equal((await handleUpdate(db, request(row(base.period, 20, 'cash'), db.adminToken), receiptId)).status, 409);
+  const reconcile = {
+    action: 'reconcile', id: receiptId, people: 5, expectedUpdatedAt: db.receipts()[0].updatedAt
+  };
+  assert.equal((await write({ ...reconcile, amount: '10', requestId: 'test-reconcile-invalid' })).code, 400);
+  assert.equal((await write({ ...reconcile, amount: '80', requestId: 'test-reconcile-valid-1' })).code, 0);
+  assert.equal(db.receipts()[0].amount, 80);
+  assert.equal((await write({ ...reconcile, amount: '90', requestId: 'test-reconcile-stale-1' })).code, 409);
+  const c = await write({ ...base, amount: '5', requestId: 'test-receipt-item-0003' });
+  assert.equal(c.code, 0);
+  const stats = 'from=2026-09-01&to=2026-09-20&today=2026-09-20';
+  assert.deepEqual((await read(stats)).data, {
+    days: [{ period: base.period, source: 'items', covered: 2, profitCents: -220, coveredAmountCents: 1430 }],
+    todayPeople: 6, monthPeople: 6
+  });
+  assert.equal((await read('receiptId=' + receiptId)).data.items.length, 3);
+  const undo = { action: 'undo', id: a.data.id, requestId: 'test-receipt-undo-0001' };
+  const other = await invoke(handleUsersCreate, db, { id: 'staff-test', name: '员工', password: adminPassword });
+  assert.equal(other.code, 0);
+  const login = await invoke(handleUsersLogin, db, { account: 'staff-test', password: adminPassword });
+  const otherToken = login.data.token;
+  assert.equal((await read('receiptId=' + receiptId, otherToken)).code, 404);
+  assert.equal((await write(undo, otherToken)).code, 404);
+  assert.deepEqual((await read(stats, otherToken)).data.days, []);
+  const undone = await write(undo);
+  assert.equal(undone.code, 0);
+  assert.deepEqual(await write(undo), undone);
+  assert.equal((await write({ ...undo, requestId: 'test-receipt-undo-0002' })).code, 0);
+  assert.equal(db.receipts()[0].amount, 74.90);
+  assert.equal(db.receipts()[0].people, 5);
+  assert.equal((await read(stats)).data.days[0].profitCents, 0);
+});
+
+test('逐笔接口保护仅有月汇总的渠道，原子批次失败后可安全重试', async (t) => {
+  const db = await setup(t);
+  const monthly = { ...row('2026-09', 400, 'cash'), granularity: 'month' };
+  insert(db, existing(monthly));
+  const payload = { action: 'add', period: '2026-09-20', channel: 'cash', amount: '10', requestId: 'test-item-batch-write' };
+  const post = (body) => writeItemsPage({ env: { DB: db }, request: request(body, db.adminToken) });
+  assert.equal((await post(payload)).status, 409);
+  assert.equal(db.receipts().length, 1);
+  const newPayload = { ...payload, channel: 'alipay' };
+  const log = t.mock.method(console, 'error', () => {});
+  db.failAt = 2;
+  assert.equal((await post(newPayload)).status, 500);
+  assert.equal(log.mock.calls.length, 1);
+  assert.equal(db.sqlite.prepare('SELECT COUNT(*) AS count FROM receipt_items').get().count, 0);
+  assert.equal(db.receipts().length, 1);
+  db.failAt = -1;
+  const saved = await (await post(newPayload)).json();
+  assert.equal(saved.code, 0);
+  assert.equal((await post({ action: 'undo', id: saved.data.id, requestId: 'test-item-batch-undo-1' })).status, 200);
+  assert.equal(db.receipts().length, 1);
+});
+
+test('逐笔接口支持修改金额、毛利、商品名与渠道，并同步迁移两侧日汇总', async (t) => {
+  const db = await setup(t);
+  const write = async (payload, token = db.adminToken) => (await writeItemsPage({
+    env: { DB: db }, request: request(payload, token, '/api/receipt-items')
+  })).json();
+  const read = async (query) => (await getItemsPage({
+    env: { DB: db }, request: request(undefined, db.adminToken, '/api/receipt-items?' + query)
+  })).json();
+  const base = { action: 'add', channel: 'cash', period: '2026-09-20', productName: '牛奶', profit: '' };
+  const first = await write({ ...base, amount: '10.10', profit: '-2.20', requestId: 'test-update-item-add-1' });
+  const second = await write({ ...base, amount: '4.20', profit: '0', requestId: 'test-update-item-add-2' });
+  assert.equal(first.code, 0);
+  assert.equal(second.code, 0);
+  const cash = () => db.receipts().find((row) => row.channel === 'cash' && row.period === '2026-09-20');
+  const wechat = () => db.receipts().find((row) => row.channel === 'wechat' && row.period === '2026-09-20');
+  assert.equal(cash().amount, 14.30);
+  assert.equal(cash().people, 2);
+
+  const updatePayload = {
+    action: 'update', id: first.data.id, channel: 'cash', amount: '12.50', productName: '酸奶', profit: '3.30',
+    expectedUpdatedAt: cash().updatedAt, requestId: 'test-update-item-0001'
+  };
+  const updated = await write(updatePayload);
+  assert.equal(updated.code, 0);
+  assert.equal(updated.data.channel, 'cash');
+  assert.equal(updated.data.amountCents, 1250);
+  assert.equal(updated.data.profitCents, 330);
+  assert.equal(updated.data.productName, '酸奶');
+  assert.equal(cash().amount, 16.70);
+  assert.equal(cash().people, 2);
+  assert.deepEqual(await write(updatePayload), updated);
+  assert.equal((await write({ ...updatePayload, amount: '99' })).code, 409);
+
+  const moved = await write({
+    ...updatePayload, channel: 'wechat', profit: '', expectedUpdatedAt: cash().updatedAt, requestId: 'test-update-item-0002'
+  });
+  assert.equal(moved.code, 0);
+  assert.equal(moved.data.channel, 'wechat');
+  assert.equal(moved.data.profitCents, null);
+  const wechatId = wechat().id;
+  assert.equal(cash().amount, 4.20);
+  assert.equal(cash().people, 1);
+  assert.equal(wechat().amount, 12.50);
+  assert.equal(wechat().people, 1);
+  assert.equal(wechat().entryMode, 'manual');
+  assert.deepEqual((await read('receiptId=' + cash().id)).data.items.map((item) => item.id), [second.data.id]);
+  const wechatItems = (await read('receiptId=' + wechatId)).data.items;
+  assert.deepEqual(wechatItems.map((item) => item.id), [first.data.id]);
+  assert.equal(wechatItems[0].profitCents, null);
+  assert.deepEqual((await read('from=2026-09-01&to=2026-09-20&today=2026-09-20')).data.days, [
+    { period: '2026-09-20', source: 'items', covered: 1, profitCents: 0, coveredAmountCents: 420 }
+  ]);
+
+  const back = await write({
+    ...updatePayload, channel: 'cash', profit: '1.50', expectedUpdatedAt: wechat().updatedAt, requestId: 'test-update-item-0003'
+  });
+  assert.equal(back.code, 0);
+  assert.equal(back.data.receiptId, cash().id);
+  assert.equal(cash().amount, 16.70);
+  assert.equal(cash().people, 2);
+  assert.equal(db.receipts().some((row) => row.channel === 'wechat'), false);
+  assert.equal((await read('receiptId=' + wechatId)).code, 404);
+  assert.deepEqual((await read('from=2026-09-01&to=2026-09-20&today=2026-09-20')).data.days, [
+    { period: '2026-09-20', source: 'items', covered: 2, profitCents: 150, coveredAmountCents: 1670 }
+  ]);
+
+  insert(db, existing({ ...row('2026-09', 400, 'alipay'), granularity: 'month' }));
+  const blocked = await write({
+    ...updatePayload, channel: 'alipay', expectedUpdatedAt: cash().updatedAt, requestId: 'test-update-item-0004'
+  });
+  assert.equal(blocked.code, 400);
+  assert.match(blocked.message, /月汇总/);
+  assert.equal(cash().amount, 16.70);
+  assert.equal(cash().people, 2);
+
+  const stale = await write({
+    ...updatePayload, expectedUpdatedAt: '2026-01-01T00:00:00.000Z', requestId: 'test-update-item-0005'
+  });
+  assert.equal(stale.code, 409);
+  for (const invalid of [
+    { ...updatePayload, amount: '0', requestId: 'test-update-item-0006' },
+    { ...updatePayload, profit: '1.001', requestId: 'test-update-item-0007' },
+    { ...updatePayload, channel: 'card', requestId: 'test-update-item-0008' },
+    { ...updatePayload, productName: 'x'.repeat(61), requestId: 'test-update-item-0009' }
+  ]) {
+    assert.equal((await write(invalid)).code, 400);
+  }
+  assert.equal((await write({ ...updatePayload, id: 'missing-item', requestId: 'test-update-item-0010' })).code, 404);
+
+  assert.equal((await write({ action: 'undo', id: second.data.id, requestId: 'test-update-item-undo-1' })).code, 0);
+  const voided = await write({
+    ...updatePayload, id: second.data.id, expectedUpdatedAt: cash().updatedAt, requestId: 'test-update-item-0011'
+  });
+  assert.equal(voided.code, 409);
+  assert.match(voided.message, /已撤销/);
+});
+
+function profitClient(db, token = db.adminToken) {
+  const call = async (route, url, body) => {
+    const response = await route({ env: { DB: db }, request: request(body, token, url) });
+    return response.json();
+  };
+  return {
+    day: (period) => call(getDailyProfit, '/api/daily-profits?period=' + period),
+    write: (body) => call(saveDailyProfit, '/api/daily-profits', body),
+    item: (body) => call(writeItemsPage, '/api/receipt-items', body),
+    stats: () => call(getItemsPage, '/api/receipt-items?from=2024-02-01&today=2024-03-01&to=2024-03-01')
+  };
+}
+
+test('全店毛利取代同日逐笔统计，后续追加与撤销不改日毛利，清除后恢复逐笔', async (t) => {
+  const db = await setup(t);
+  const api = profitClient(db);
+  const period = '2024-02-29';
+  insert(db, existing(row(period, 100, 'wechat')));
+  const item = { period, action: 'add', amount: '50.12', profit: '20', channel: 'cash', requestId: 'daily-profit-item-1' };
+  await api.item(item);
+  assert.deepEqual((await api.day(period)).data, {
+    period, amountCents: 15012, itemProfitCents: 2000, profitCents: null, updatedAt: null
+  });
+  const save = { period, action: 'save', profit: '100', expectedUpdatedAt: null, requestId: 'daily-profit-save-1' };
+  const saved = await api.write(save);
+  assert.equal(saved.code, 0);
+  assert.deepEqual(await api.write(save), saved);
+  assert.equal((await api.write({ ...save, profit: '101' })).code, 409);
+  const second = await api.item({ ...item, requestId: 'daily-profit-item-2', profit: '-7.50' });
+  assert.deepEqual((await api.stats()).data.days, [
+    { period, source: 'daily', covered: 4, coveredAmountCents: 20024, profitCents: 10000 }
+  ]);
+  await api.item({ action: 'undo', id: second.data.id, requestId: 'daily-profit-undo-1' });
+  assert.equal((await api.day(period)).data.profitCents, 10000);
+  const zero = await api.write({ ...save, profit: '0', expectedUpdatedAt: saved.data.updatedAt, requestId: 'daily-profit-zero-1' });
+  assert.equal((await api.stats()).data.days[0].profitCents, 0);
+  const clear = { action: 'clear', period, expectedUpdatedAt: zero.data.updatedAt, requestId: 'daily-profit-clear-1' };
+  const cleared = await api.write(clear);
+  assert.equal(cleared.code, 0);
+  assert.deepEqual(await api.write(clear), cleared);
+  assert.deepEqual((await api.stats()).data.days, [
+    { period, source: 'items', covered: 1, coveredAmountCents: 5012, profitCents: 2000 }
+  ]);
+});
+
+test('跨月取数时逐日选择毛利来源，未填毛利的逐笔收款仅计入全店日的分母', async (t) => {
+  const db = await setup(t);
+  const api = profitClient(db);
+  const item = { action: 'add', amount: '50', channel: 'cash' };
+  for (const period of ['2024-02-29', '2024-03-01']) {
+    assert.equal((await api.item({ ...item, period, profit: '20', requestId: 'with-profit-' + period })).code, 0);
+    assert.equal((await api.item({ ...item, period, requestId: 'no-profit-' + period })).code, 0);
+  }
+  assert.equal((await api.write({
+    period: '2024-02-29', action: 'save', profit: '30', expectedUpdatedAt: null, requestId: 'mixed-profit-2024-02'
+  })).code, 0);
+  assert.deepEqual((await api.stats()).data.days, [
+    { period: '2024-02-29', source: 'daily', covered: 2, coveredAmountCents: 10000, profitCents: 3000 },
+    { period: '2024-03-01', source: 'items', covered: 1, coveredAmountCents: 5000, profitCents: 2000 }
+  ]);
+});
+
+test('全店毛利独立于收款笔数与账号，校验日期、金额和并发版本，迁移可重复执行', async (t) => {
+  const db = await setup(t);
+  const sql = readFileSync(new URL('../scripts/add-daily-profits-d1.sql', import.meta.url), 'utf8');
+  db.sqlite.exec(sql);
+  const api = profitClient(db);
+  const period = '2024-03-01';
+  const save = { period, profit: '-30.01', action: 'save', expectedUpdatedAt: null, requestId: 'profit-concurrent-1' };
+  assert.equal((await api.day('2024-02-30')).code, 400);
+  for (const invalid of [{ period: '2019-12-31' }, { period: '2999-12-31' }, { profit: '1.002' }, { profit: '' }]) {
+    assert.equal((await api.write({ ...save, ...invalid })).code, 400);
+  }
+  const results = await Promise.all([api.write(save), api.write({ ...save, requestId: 'profit-concurrent-2' })]);
+  assert.deepEqual(results.map((result) => result.code).sort(), [0, 409]);
+  db.sqlite.exec(sql);
+  assert.deepEqual((await api.stats()).data.days, [
+    { period, source: 'daily', covered: 0, coveredAmountCents: 0, profitCents: -3001 }
+  ]);
+  const version = (await api.day(period)).data.updatedAt;
+  assert.equal((await api.write({ ...save, expectedUpdatedAt: null, requestId: 'profit-stale-write' })).code, 409);
+  await invoke(handleUsersCreate, db, { id: 'profit-user', name: '店员', password: adminPassword });
+  const login = await invoke(handleUsersLogin, db, { account: 'profit-user', password: adminPassword });
+  const other = profitClient(db, login.data.token);
+  assert.equal((await other.day(period)).data.profitCents, null);
+  assert.equal((await other.write({ ...save, action: 'clear', expectedUpdatedAt: version })).code, 409);
+  assert.equal((await other.write({ ...save, profit: '0' })).code, 0);
+  assert.equal((await other.stats()).data.days[0].profitCents, 0);
+  assert.equal((await api.day(period)).data.profitCents, -3001);
+});
+
+test('台账返回日记录与月记录的逐笔毛利合计，跳过未填与撤销并隔离账号', async (t) => {
+  const db = await setup(t);
+  const add = async (body, token = db.adminToken) => {
+    const response = await writeItemsPage({ env: { DB: db }, request: request(body, token) });
+    const result = await response.json();
+    assert.equal(result.code, 0);
+    return result.data;
+  };
+  const wechat = await add({ action: 'add', channel: 'wechat', period: '2026-09-01', amount: '100', profit: '10', requestId: 'ledger-profit-item-01' });
+  await add({ action: 'add', channel: 'wechat', period: '2026-09-02', amount: '50', profit: '-2.50', requestId: 'ledger-profit-item-02' });
+  await add({ action: 'add', channel: 'wechat', period: '2026-09-03', amount: '20', profit: '0', requestId: 'ledger-profit-item-03' });
+  await add({ action: 'add', channel: 'alipay', period: '2026-09-01', amount: '30', profit: '', requestId: 'ledger-profit-item-04' });
+  await add({ action: 'add', channel: 'alipay', period: '2026-09-01', amount: '10', profit: '3', requestId: 'ledger-profit-item-06' });
+  await add({ action: 'add', channel: 'other', period: '2026-09-05', amount: '15', profit: '', requestId: 'ledger-profit-item-07' });
+  const voided = await add({ action: 'add', channel: 'cash', period: '2026-09-04', amount: '40', profit: '5', requestId: 'ledger-profit-item-05' });
+  const undo = await (await writeItemsPage({
+    env: { DB: db }, request: request({ action: 'undo', id: voided.id, requestId: 'ledger-profit-undo-01' }, db.adminToken)
+  })).json();
+  assert.equal(undo.code, 0);
+
+  assert.equal((await invoke(handleUsersCreate, db, { id: 'ledger-staff', name: '台账店员', password: adminPassword })).code, 0);
+  const otherLogin = await invoke(handleUsersLogin, db, { account: 'ledger-staff', password: adminPassword });
+  await add({ action: 'add', channel: 'wechat', period: '2026-09-01', amount: '60', profit: '6', requestId: 'ledger-profit-other-01' }, otherLogin.data.token);
+
+  insert(db, {
+    ...existing({ granularity: 'month', period: '2026-09', channel: 'wechat', amount: 1000, people: 20, remark: '', entryMode: 'manual', attachmentStatus: 'none' }),
+    id: 'month-wechat-sept'
+  });
+  insert(db, { ...existing(row('2026-08-15', 80, 'other')), id: 'legacy-day' });
+
+  const list = async (query, token = db.adminToken) =>
+    (await handleList(db, request(undefined, token, '/api/receipts?' + query))).json();
+
+  const days = await list('granularity=day&parentPeriod=2026-09');
+  const byKey = new Map(days.data.map((item) => [item.channel + '@' + item.period, item]));
+  assert.equal(byKey.get('wechat@2026-09-01').itemProfitCents, 1000);
+  assert.equal(byKey.get('wechat@2026-09-02').itemProfitCents, -250);
+  assert.equal(byKey.get('wechat@2026-09-03').itemProfitCents, 0);
+  assert.equal(byKey.get('alipay@2026-09-01').itemProfitCents, 300);
+  assert.equal(byKey.get('other@2026-09-05').itemProfitCents, null);
+  assert.equal(byKey.has('cash@2026-09-04'), false);
+  assert.equal((await list('granularity=day&period=2026-08-15')).data[0].itemProfitCents, null);
+
+  const month = (await list('granularity=month&parentPeriod=2026')).data
+    .find((item) => item.period === '2026-09' && item.channel === 'wechat');
+  assert.equal(month.itemProfitCents, 750);
+  assert.equal(month.amount, 1000);
+
+  const filtered = await list('granularity=day&period=2026-09-01&channel=wechat');
+  assert.deepEqual(filtered.data.map((item) => [item.id, item.amount, item.itemProfitCents]),
+    [[wechat.receiptId, 100, 1000]]);
+
+  const otherDays = await list('granularity=day&period=2026-09-01&channel=wechat', otherLogin.data.token);
+  assert.deepEqual(otherDays.data.map((item) => [item.amount, item.itemProfitCents]), [[60, 600]]);
+});
+
+test('月记录可按需补全仅有日记录的渠道月份，默认列表保持不变', async (t) => {
+  const db = await setup(t);
+  const add = async (body, token = db.adminToken) => {
+    const response = await writeItemsPage({ env: { DB: db }, request: request(body, token) });
+    const result = await response.json();
+    assert.equal(result.code, 0);
+    return result.data;
+  };
+  await add({ action: 'add', channel: 'wechat', period: '2026-07-01', amount: '10', profit: '10', requestId: 'derived-item-0001' });
+  await add({ action: 'add', channel: 'wechat', period: '2026-07-02', amount: '20', profit: '-2.50', requestId: 'derived-item-0002' });
+  await add({ action: 'add', channel: 'cash', period: '2026-08-03', amount: '15', profit: '3', requestId: 'derived-item-0003' });
+  await add({ action: 'add', channel: 'wechat', period: '2026-06-10', amount: '40', profit: '4', requestId: 'derived-item-0004' });
+  insert(db, {
+    ...existing({ granularity: 'month', period: '2026-06', channel: 'wechat', amount: 999, people: 9, remark: '', entryMode: 'manual', attachmentStatus: 'none' }),
+    id: 'manual-june-wechat'
+  });
+  assert.equal((await invoke(handleUsersCreate, db, { id: 'derived-staff', name: '派生店员', password: adminPassword })).code, 0);
+  const login = await invoke(handleUsersLogin, db, { account: 'derived-staff', password: adminPassword });
+  await add({ action: 'add', channel: 'wechat', period: '2026-09-01', amount: '50', profit: '5', requestId: 'derived-item-0005' }, login.data.token);
+
+  const list = async (query, token = db.adminToken) =>
+    (await handleList(db, request(undefined, token, '/api/receipts?' + query))).json();
+
+  const manualOnly = await list('granularity=month&parentPeriod=2026');
+  assert.deepEqual(manualOnly.data.map((item) => [item.period, item.channel]), [['2026-06', 'wechat']]);
+
+  const derived = await list('granularity=month&parentPeriod=2026&includeDerived=1');
+  assert.deepEqual(derived.data.map((item) => [item.period, item.channel, item.derivedFrom || null]), [
+    ['2026-08', 'cash', 'day'], ['2026-07', 'wechat', 'day'], ['2026-06', 'wechat', null]
+  ]);
+  const july = derived.data.find((item) => item.period === '2026-07');
+  assert.deepEqual([july.amount, july.people, july.itemProfitCents], [30, 2, 750]);
+  const august = derived.data.find((item) => item.period === '2026-08');
+  assert.deepEqual([august.amount, august.people, august.itemProfitCents], [15, 1, 300]);
+  const june = derived.data.find((item) => item.period === '2026-06');
+  assert.equal(june.isOverridden, true);
+  assert.equal(june.amount, 999);
+
+  const scoped = await list('granularity=month&period=2026-07&includeDerived=1');
+  assert.deepEqual(scoped.data.map((item) => [item.period, item.channel, item.derivedFrom]), [['2026-07', 'wechat', 'day']]);
+
+  const dayView = await list('granularity=day&period=2026-07-01&includeDerived=1');
+  assert.deepEqual(dayView.data.map((item) => [item.period, item.granularity]), [['2026-07-01', 'day']]);
+
+  const other = await list('granularity=month&parentPeriod=2026&includeDerived=1', login.data.token);
+  assert.deepEqual(other.data.map((item) => [item.period, item.channel, item.derivedFrom]), [['2026-09', 'wechat', 'day']]);
 });

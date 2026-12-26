@@ -1,7 +1,7 @@
 <script setup>
 defineProps({ plan: { type: Object, required: true } });
 const channelNames = { wechat: '微信', alipay: '支付宝', cash: '现金', other: '其他' };
-const statusNames = { new: '新增', conflict: '需确认替换', duplicate: '重复导入，跳过', blocked: '日/月数据冲突', fileDuplicate: '文件内重复' };
+const statusNames = { new: '新增', conflict: '需确认替换', duplicate: '重复导入，跳过', blocked: '无法导入', fileDuplicate: '文件内重复' };
 const formatAmount = (value) => new Intl.NumberFormat('zh-CN', { style: 'currency', currency: 'CNY' }).format(value);
 </script>
 
