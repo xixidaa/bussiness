@@ -1,3 +1,4 @@
+import { browserRequest } from '../../shared/web-session.js';
 import express from 'express';
 import cors from 'cors';
 import receiptRoutes from './routes/receipts.js';
@@ -11,7 +12,14 @@ await ensureDataFile();
 
 app.use(cors());
 app.use(express.json());
-app.use('/api', (req, res, next) => {
+app.use('/api', async (req, res, next) => {
+  try {
+    const web = await browserRequest({ headers: new Headers(req.headers), method: req.method,
+      url: new URL(req.protocol + '://' + req.get('host') + req.originalUrl) });
+    if (web?.status) return res.status(web.status).json({ code: web.status, message: web.message });
+    if (web?.token) req.headers.authorization = 'Bearer ' + web.token;
+    req.webSession = web;
+  } catch (error) { return next(error); }
   res.set('Cache-Control', 'no-store');
   next();
 });

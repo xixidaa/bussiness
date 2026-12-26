@@ -1,4 +1,7 @@
 <script setup>
+// #ifdef H5
+import { rememberLedgerView } from '../../services/browser-ledger.js';
+// #endif
 import { computed, nextTick, reactive, ref, shallowRef } from 'vue';
 import { onHide, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import { useDialog, useToast } from '@wot-ui/ui';
@@ -62,6 +65,13 @@ const selectedDate = ref('');
 // 用 ref 持有不可变映射并整体替换，保证模板与 computed 100% 追踪到展开状态变化。
 const expandedDays = ref(null);
 let pendingScrollDate = '';
+// #ifdef H5
+if (typeof window !== 'undefined') {
+  rememberLedgerView(getSessionToken(), today.value, {
+    granularity, parentPeriod, selectedChannels, viewMode, quickRange, applied, selectedDate
+  });
+}
+// #endif
 const filters = computed(() => parseLedgerFilters(applied.value));
 // 网络查询固定查全部渠道，渠道多选在前端过滤，共享同一份列表缓存。
 const query = computed(() => {

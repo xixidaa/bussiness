@@ -29,9 +29,9 @@ function createMerchant(responses, onDelay = () => {}) {
   };
   const timer = (resolve, delay) => { onDelay(storage, networkState, delay); resolve(); };
   const appendLog = (level, event, detail) => logs.push({ level, event, ...detail });
-  const execute = new Function('shallowRef', 'createReceiptApi', 'createUserApi', 'uni', 'setTimeout', 'console', 'appendLog', 'networkState', 'startNetworkMonitor',
+  const execute = new Function('shallowRef', 'createReceiptApi', 'createUserApi', 'uni', 'setTimeout', 'console', 'appendLog', 'setLogAccount', 'networkState', 'startNetworkMonitor',
     `${source}\nreturn { receiptApi, getMutationCount, restoreSession, signIn, hasSessionToken, sessionUser };`);
-  return { ...execute(shallowRef, createReceiptApi, createUserApi, uni, timer, { error() {} }, appendLog, networkState, () => {}), requests, storage, logs, networkState };
+  return { ...execute(shallowRef, createReceiptApi, createUserApi, uni, timer, { error() {} }, appendLog, () => {}, networkState, () => {}), requests, storage, logs, networkState };
 }
 
 test('批量趋势读取失败后重试一次，成功后不视为台账写入', async () => {

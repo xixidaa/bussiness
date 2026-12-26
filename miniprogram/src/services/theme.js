@@ -15,6 +15,13 @@ let started = false;
 export function startThemeMonitor() {
   if (started) return;
   started = true;
+  if (typeof window !== 'undefined' && window.matchMedia) {
+    const query = window.matchMedia('(prefers-color-scheme: dark)');
+    const update = () => { systemTheme.value = query.matches ? 'dark' : 'light'; };
+    update();
+    query.addEventListener?.('change', update);
+    return;
+  }
   systemTheme.value = readSystemTheme();
   if (typeof wx !== 'undefined' && typeof wx.onThemeChange === 'function') {
     wx.onThemeChange(({ theme }) => {

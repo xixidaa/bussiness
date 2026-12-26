@@ -96,7 +96,7 @@ test('冷启动网络失败保留重新连接入口，重连成功进入看板�
   assert.equal(page.recoveryError.value, '');
 });
 
-test('登录页默认预填管理员账号密码，不区分正式版与体验版', async () => {
+test('登录页不包含默认账号和口令', async () => {
   const file = await readFile(new URL('../miniprogram/src/pages/login/index.vue', import.meta.url), 'utf8');
   const script = file.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .+;\s*$/gm, '');
   const deps = {
@@ -108,6 +108,6 @@ test('登录页默认预填管理员账号密码，不区分正式版与体验�
     uni: { switchTab() {} }
   };
   const page = new Function(...Object.keys(deps), script + '\nreturn { account, password };')(...Object.values(deps));
-  assert.equal(page.account.value, 'admin');
-  assert.equal(page.password.value, 'Pass123456');
+  assert.equal(page.account.value, '');
+  assert.equal(page.password.value, '');
 });

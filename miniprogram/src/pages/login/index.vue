@@ -1,16 +1,16 @@
 <script setup>
+// #ifdef H5
+import WebViewLinks from '../../components/WebViewLinks.vue';
+// #endif
 import { ref } from 'vue';
 import { onLoad } from '@dcloudio/uni-app';
 import { createTripleTap, openDebugLog } from '../../services/debug-log.js';
 import { hasSessionToken, restoreSession, signIn } from '../../services/merchant.js';
 import { useNetworkRecovery } from '../../services/use-network-recovery.js';
 
-// 登录页默认预填管理员账号密码，正式版与体验版一致。
-const DEFAULT_ACCOUNT = 'admin';
-const DEFAULT_PASSWORD = 'Pass123456';
 const onTitleTap = createTripleTap(openDebugLog);
-const account = ref(DEFAULT_ACCOUNT);
-const password = ref(DEFAULT_PASSWORD);
+const account = ref('');
+const password = ref('');
 const error = ref('');
 const loading = ref(false);
 // 冷启动先遮住登录表单，避免有会话时表单一闪而过
@@ -84,6 +84,9 @@ async function submit() {
       <view v-if="error" class="error notice">{{ error }}</view>
       <wd-button :round="false" block :loading="loading" :disabled="loading" @click="submit">登录</wd-button>
     </wd-card>
+    <!-- #ifdef H5 -->
+    <web-view-links v-if="!booting" login />
+    <!-- #endif -->
   </view>
 </template>
 

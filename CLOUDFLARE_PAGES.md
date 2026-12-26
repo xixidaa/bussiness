@@ -16,7 +16,7 @@
 
 ## 二、线上部署用到的目录和文件
 
-- 前端源码目录：`client/`
+- 电脑站源码见 `client/`，手机版与微信小程序共用 `miniprogram/`
 - 前端构建产物目录：`client/dist`
 - Cloudflare Functions 目录：`functions/`
 - 线上接口共享逻辑：`functions/_shared/receipts.js`
@@ -40,17 +40,7 @@ npm run build
 node scripts/ensure-client-deps.js
 ```
 
-然后再执行：
-
-```bash
-npm run build --prefix client
-```
-
-最后由 Vite 输出静态文件到：
-
-```text
-client/dist
-```
+脚本按各自锁文件补齐电脑端和 uni-app 依赖。根构建命令先输出电脑站，再构建手机版，将手机页面和全部资源复制到 `client/dist/m/`。只运行电脑站子项目的构建会清掉手机版。
 
 Cloudflare Pages 会把 `client/dist` 作为最终站点内容对外提供访问。
 
@@ -114,10 +104,9 @@ binding = "DB"
 database_name = "merchant-receipt-statistics"
 database_id = "6c1556c0-4945-44a0-a451-0cd873806725"
 
-[[env.preview.d1_databases]]
-binding = "DB"
-database_name = "merchant-receipt-statistics"
-database_id = "6c1556c0-4945-44a0-a451-0cd873806725"
+# Bind an isolated D1 before running remote preview data tests.
+[env.preview]
+d1_databases = []
 
 [[env.production.d1_databases]]
 binding = "DB"
@@ -125,16 +114,9 @@ database_name = "merchant-receipt-statistics"
 database_id = "6c1556c0-4945-44a0-a451-0cd873806725"
 ```
 
-这里同时声明了：
+生产环境使用原有的 `DB`。预览环境显式清空绑定，默认只能检查静态资源。需要远程预览数据时，按 [Pages 环境配置说明](https://developers.cloudflare.com/pages/functions/wrangler-configuration/) 将预览环境的空数组替换为独立的 `[[env.preview.d1_databases]]`，绑定名为 `DB`。预览和生产的数据库 ID 必须不同，预览使用独立的初始化密钥。核实实际部署绑定后才可以写测试数据。
 
-- 顶层 `d1_databases`
-- `env.preview.d1_databases`
-- `env.production.d1_databases`
-
-这样做的原因是：
-
-- Cloudflare Pages 的预览环境和正式环境有时不会按预期共享绑定
-- 显式声明两个环境可以避免 `DB` 绑定只在其中一个环境可用的问题
+同域登录、自动分流开关和回退步骤见 [多端发布检查](docs/mobile-web.md)。
 
 ## 五、详细部署步骤
 
@@ -239,12 +221,7 @@ sh: 1: vite: not found
 "prebuild": "node scripts/ensure-client-deps.js"
 ```
 
-这个脚本会先检查 `client/node_modules/vite` 是否存在：
-
-- 如果存在，就直接跳过
-- 如果不存在，就自动安装前端依赖
-
-这样可以保证 Vite 在线上构建时一定可用。
+脚本检查 `client` 的 Vite 和 `miniprogram` 的 uni-h5。缺少依赖时在对应目录执行 `npm ci`。
 
 ## 七、为什么线上不用 MongoDB，而改用 D1
 
@@ -355,11 +332,11 @@ D1 binding DB is not configured
 
 原因：
 
-- 预览环境和正式环境的绑定可能没有按预期继承
+- 预览环境默认不连接数据库，生产环境需要有效的 DB 绑定
 
 解决方式：
 
-- 同时配置顶层、`preview`、`production` 三处 D1 绑定
+- 核对当前部署环境，预览使用单独的测试库，生产使用正式库
 
 ### 5. 前端打包成功，但 Functions 阶段失败
 

@@ -20,7 +20,7 @@
       </div>
       <div class="login-preview">
         <div class="preview-bar"><span>收款工作台</span><strong>录入 · 统计 · 核对</strong></div>
-        <p>按实际收款记录计算金额与人数，登录后查看自己的台账。</p>
+        <p>按实际收款记录计算金额与笔数，登录后查看自己的台账。</p>
       </div>
     </section>
 
@@ -68,6 +68,7 @@
       >
         {{ authMode === 'login' ? '登录' : '注册并进入' }}
       </el-button>
+      <WebViewLinks />
       <p class="login-tip">请使用已分配的账号登录，或注册自己的账号。</p>
     </section>
   </div>
@@ -160,6 +161,7 @@
           <span class="eyebrow">{{ activeMeta.kicker }}</span>
           <h1 :class="{ 'store-title': activeView === 'dashboard' && currentStoreName }">{{ activeTitle }}</h1>
           <p>{{ activeMeta.desc }}</p>
+          <WebViewLinks />
         </div>
         <div class="topbar-actions">
           <el-button @click="refreshAll">
@@ -248,7 +250,7 @@
           <details class="dashboard-calculation-note">
             <summary>统计口径与计算说明 · {{ analyticsRangeLabel }} · {{ analytics.channel === 'all' ? '全部渠道' : channelText(analytics.channel) }}</summary>
             <p>当前范围指标、趋势、渠道分析和导出使用同一时间范围与渠道。月度及年度按同渠道同月份日数据优先汇总；已有日数据的月记录不重复计入。日度只统计原始日记录，月汇总不会虚分到每天。</p>
-            <p>收款笔数为各有效记录笔数之和，未去重，也不等于真实交易笔数。客单价＝范围金额÷收款笔数，笔数为 0 时不可计算。本年卡片独立展示本年金额，并遵循当前渠道筛选。上期为紧邻当前范围之前、数量相同的日/月/年周期，具体边界见下方说明；月/年按完整日历周期比较。</p>
+            <p>收款笔数为各有效记录笔数之和。客单价＝范围金额÷收款笔数，笔数为 0 时不可计算。本年卡片独立展示本年金额，并遵循当前渠道筛选。上期为紧邻当前范围之前、数量相同的日/月/年周期，具体边界见下方说明；月/年按完整日历周期比较。</p>
             <p>{{ comparisonNote }}</p>
           </details>
 
@@ -272,7 +274,7 @@
               <div class="dashboard-trend-controls">
                 <el-checkbox v-model="analytics.showChannels">查看渠道曲线</el-checkbox>
               </div>
-              <p class="chart-interaction-note">图表展示当前筛选范围的收款金额或人数；未录入周期按 0 展示。</p>
+              <p class="chart-interaction-note">图表展示当前筛选范围的收款金额或笔数；未录入周期按 0 展示。</p>
               <div ref="trendChartRef" class="chart-box" role="img" :aria-label="trendChartDescription"></div>
               <details class="chart-data-details">
                 <summary>查看趋势明细</summary>
@@ -606,7 +608,7 @@
             </div>
             <ul class="check-list">
               <li :class="{ pass: Number(form.amount) > 0 }">金额必须大于 0</li>
-              <li :class="{ pass: Number.isInteger(Number(form.people)) && Number(form.people) >= 0 }">人数不可为负</li>
+              <li :class="{ pass: Number.isInteger(Number(form.people)) && Number(form.people) >= 0 }">笔数不可为负</li>
               <li :class="{ pass: isPeriodInRange(form.granularity, form.period) }">日期不可超出允许范围</li>
               <li :class="{ pass: Boolean(form.channel) }">渠道来自启用配置</li>
             </ul>
@@ -675,7 +677,7 @@
                 <template #default="{ row }">{{ channelText(row.channel) }}</template>
               </el-table-column>
               <el-table-column prop="amount" label="金额" width="110" />
-              <el-table-column prop="people" label="人数" width="90" />
+              <el-table-column prop="people" label="笔数" width="90" />
               <el-table-column prop="remark" label="备注" min-width="130" show-overflow-tooltip />
               <el-table-column label="校验结果" min-width="220">
                 <template #default="{ row }">
@@ -702,7 +704,7 @@
                     <dt>渠道</dt>
                     <dd><el-tag class="channel-tag" :class="channelTagClass(row.channel)">{{ channelText(row.channel) }}</el-tag></dd>
                   </div>
-                  <div><dt>金额 / 人数</dt><dd>{{ money(row.amount) }} / {{ row.people }} 人</dd></div>
+                  <div><dt>金额 / 笔数</dt><dd>{{ money(row.amount) }} / {{ row.people }} 笔</dd></div>
                 </dl>
                 <p v-if="row.remark" class="mobile-card-note">{{ row.remark }}</p>
                 <div v-if="row.errors.length" class="error-tags">
@@ -963,6 +965,8 @@
 </template>
 
 <script setup>
+import { pendingWrites, isUncertain } from '../../shared/pending-write.js';
+import WebViewLinks from './components/WebViewLinks.vue';
 import { computed, nextTick, onBeforeUnmount, onMounted, reactive, ref, watch } from 'vue';
 import * as echarts from 'echarts';
 import * as XLSX from 'xlsx';
@@ -985,7 +989,7 @@ import {
   User,
   Warning
 } from '@element-plus/icons-vue';
-import { hasSessionToken, onSessionExpired, receiptApi, setSessionToken, userApi } from './api';
+import { hasSessionToken, onSessionExpired, receiptApi, userApi } from './api';
 import { buildDashboardScope, dashboardChange, dashboardChannelRows, dashboardExportData, dashboardPeriodSequence, dashboardSourceRecords, emptyDashboardSummary, zeroExpectedChannels } from './utils/dashboard.js';
 import ImportReconciliation from './components/ImportReconciliation.vue';
 import ReceiptEntryForm from './components/ReceiptEntryForm.vue';
@@ -1000,9 +1004,6 @@ const USER_PROFILE_KEY = 'merchant-receipt-user-profiles-v2';
 const LOG_KEY = 'merchant-receipt-operation-logs-v2';
 const DRAFT_KEY = 'merchant-receipt-draft-v2';
 const DEFAULT_USER_ID = 'admin';
-// 登录页默认预填管理员账号密码。
-const DEFAULT_LOGIN_ACCOUNT = 'admin';
-const DEFAULT_LOGIN_PASSWORD = 'Pass123456';
 
 const channelOptions = [
   { value: 'wechat', label: '微信' },
@@ -1090,7 +1091,7 @@ const importInput = ref();
 const analyticsLoading = ref(false);
 const recordsLoading = ref(false);
 const saving = ref(false);
-const pendingReceiptSaves = new Map();
+const pendingReceiptSaves = pendingWrites(localStorage, 'entry');
 const importing = ref(false);
 const loginLoading = ref(false);
 const userSaving = ref(false);
@@ -1186,8 +1187,8 @@ const importWizard = reactive({
 });
 
 const userForm = reactive({ name: '', password: '' });
-const authMode = ref('login');
-const authForm = reactive({ account: DEFAULT_LOGIN_ACCOUNT, password: DEFAULT_LOGIN_PASSWORD, confirmPassword: '' });
+const authMode = ref(location.hash === '#register' ? 'register' : 'login');
+const authForm = reactive({ account: '', password: '', confirmPassword: '' });
 const editingId = ref('');
 
 const logFilters = reactive({
@@ -1296,8 +1297,8 @@ const metricCards = computed(() => {
   const year = filterSummaryByChannel(coreSummary.year, analytics.channel);
   return [
     { key: 'period-amount', label: '当前范围收款金额', value: money(current.total.amount), note: buildDeltaNote(current.total.amount, visibleCompareSummary.value.total.amount), changePercent: dashboardChange(current.total.amount, visibleCompareSummary.value.total.amount).percent, className: 'card-green' },
-    { key: 'period-people', label: '当前范围收款笔数', value: `${current.total.people} 笔`, note: '收款笔数求和，未去重；不等于真实交易笔数', className: 'card-blue' },
-    { key: 'period-average', label: '客单价', value: current.total.people ? formatAverage(averageFromSummary(current)) : '暂无笔数数据', note: '当前范围收款金额 ÷ 收款笔数', className: 'card-amber' },
+    { key: 'period-people', label: '当前范围收款笔数', value: `${current.total.people} 笔`, note: '收款笔数求和', className: 'card-blue' },
+    { key: 'period-average', label: '客单价', value: current.total.people ? formatAverage(averageFromSummary(current)) : '—', note: '当前范围收款金额 ÷ 收款笔数', className: 'card-amber' },
     { key: 'year', label: `本年收款金额（${getCurrentPeriod('year')}）`, value: money(year.total.amount), note: `独立展示本年；渠道：${analytics.channel === 'all' ? '全部' : channelText(analytics.channel)}`, className: 'card-rose' }
   ];
 });
@@ -1480,7 +1481,7 @@ function formatAverage(value) {
 
 function formatChartValue(value) {
   const number = Number(value || 0);
-  return analytics.metric === 'amount' ? money(number) : `${number} 人`;
+  return analytics.metric === 'amount' ? money(number) : `${number} 笔`;
 }
 
 function yearComparisonValue(year, month) {
@@ -1737,7 +1738,7 @@ function validateAmount(rule, value, callback) {
 function validatePeople(rule, value, callback) {
   if (value === null || value === undefined || value === '') return callback(new Error('请输入收款笔数，无笔数时填写 0'));
   const number = Number(value);
-  if (!Number.isInteger(number) || number < 0) callback(new Error('人数不可为负'));
+  if (!Number.isInteger(number) || number < 0) callback(new Error('笔数不可为负'));
   else callback();
 }
 
@@ -1797,11 +1798,10 @@ async function login() {
 
   loginLoading.value = true;
   try {
-    const { token, expiresAt, ...user } = await userApi.login({
+    const { sessionId, expiresAt, ...user } = await userApi.login({
       account: authForm.account.trim(),
       password: authForm.password
     });
-    setSessionToken(token);
     await activateUser(user);
     if (!isLoggedIn.value) return;
     authForm.password = '';
@@ -1832,8 +1832,7 @@ async function register() {
   loginLoading.value = true;
   try {
     const created = await userApi.create({ name, password: authForm.password });
-    const { token, expiresAt, ...user } = await userApi.login({ account: created.id, password: authForm.password });
-    setSessionToken(token);
+    const { sessionId, expiresAt, ...user } = await userApi.login({ account: created.id, password: authForm.password });
     await activateUser(user);
     if (!isLoggedIn.value) return;
     authForm.password = '';
@@ -1851,7 +1850,6 @@ async function register() {
 }
 
 function clearSession() {
-  setSessionToken(null);
   ++analyticsRequestSequence;
   ++recordsRequestSequence;
   currentUserRole.value = '';
@@ -1859,8 +1857,8 @@ function clearSession() {
   sessionState.value = 'signed-out';
   currentUserId.value = '';
   authMode.value = 'login';
-  authForm.account = DEFAULT_LOGIN_ACCOUNT;
-  authForm.password = DEFAULT_LOGIN_PASSWORD;
+  authForm.account = '';
+  authForm.password = '';
   authForm.confirmPassword = '';
   records.value = [];
   trendRows.value = [];
@@ -2077,11 +2075,13 @@ async function submitForm(continueAfterSave) {
   const userId = currentUserId.value;
   const isCurrentUser = () => isLoggedIn.value && userId === currentUserId.value;
   const payload = receiptPayload(form);
+  let submission;
   try {
+    if (!recordId && entrySession.hasConflict()) throw new Error('其他页面已修改草稿，请刷新后核对');
     await formRef.value.validate();
     if (!isCurrentUser()) return;
     const snapshot = JSON.stringify(payload);
-    let submission = pendingReceiptSaves.get(userId);
+    submission = pendingReceiptSaves.get(userId);
     if (submission && (submission.snapshot !== snapshot || submission.recordId !== recordId)) {
       await ElMessageBox.confirm(
         '上次保存结果待确认，请先到台账核对。确认核对后，可以继续保存当前内容。',
@@ -2089,7 +2089,7 @@ async function submitForm(continueAfterSave) {
         { type: 'warning', confirmButtonText: '已核对，继续保存', cancelButtonText: '返回核对' }
       );
       if (!isCurrentUser()) return;
-      pendingReceiptSaves.delete(userId);
+      pendingReceiptSaves.remove(userId, submission?.payload.requestId);
       submission = null;
     }
     if (!submission && recordId) {
@@ -2101,7 +2101,7 @@ async function submitForm(continueAfterSave) {
         const current = existing[0];
         const total = Math.round((Number(current.amount) + payload.amount) * 100) / 100;
         await ElMessageBox.confirm(
-          `${payload.period} · ${channelText(payload.channel)}已有汇总：${money(current.amount)} / ${current.people} 人。本次新增：${money(payload.amount)} / ${payload.people} 人。确认后累计为${money(total)} / ${Number(current.people) + payload.people} 人，仍为一条汇总记录。取消可返回修改。`,
+          `${payload.period} · ${channelText(payload.channel)}已有汇总：${money(current.amount)} / ${current.people} 笔。本次新增：${money(payload.amount)} / ${payload.people} 笔。确认后累计为${money(total)} / ${Number(current.people) + payload.people} 笔，仍为一条汇总记录。取消可返回修改。`,
           '确认累计到现有汇总', { type: 'warning', confirmButtonText: '确认累计', cancelButtonText: '返回修改' }
         );
         if (!isCurrentUser()) return;
@@ -2127,7 +2127,7 @@ async function submitForm(continueAfterSave) {
       addOperationLog('新增收款', `${channelText(payload.channel)} ${payload.period} ${money(payload.amount)}`);
       ElMessage.success('新增成功');
     }
-    pendingReceiptSaves.delete(userId);
+    pendingReceiptSaves.remove(userId, submission?.payload.requestId);
     if (!isCurrentUser()) return;
     if (!recordId || continueAfterSave) {
       Object.assign(form, entrySession.saved(payload));
@@ -2144,10 +2144,10 @@ async function submitForm(continueAfterSave) {
   } catch (error) {
     // 表单校验错误已显示在字段旁；接口失败保留当前填写内容和草稿。
     if (error instanceof Error) {
-      if (pendingReceiptSaves.has(userId) && (error.status === 0 || error.status >= 500 || error.status === 408)) {
+      if (submission && isUncertain(error.status)) {
         ElMessage.error('保存结果待确认，保持原内容再次保存；如遇冲突请到台账核对。');
       } else {
-        pendingReceiptSaves.delete(userId);
+        pendingReceiptSaves.remove(userId, submission?.payload.requestId);
         ElMessage.error(error.message || '保存失败');
       }
     }
@@ -2338,7 +2338,7 @@ function buildImportPreview() {
       if (!period) errors.push('非法日期');
       if (!sourceChannel) errors.push('渠道缺失');
       if (!Number.isFinite(amount) || amount <= 0) errors.push('空金额');
-      if (!Number.isInteger(people) || people < 0) errors.push('人数非法');
+      if (!Number.isInteger(people) || people < 0) errors.push('笔数非法');
 
       return {
         rowNumber,
@@ -2480,7 +2480,7 @@ function renderTrendChart() {
   if (!element) return;
   trendChart = ensureChartInstance(trendChart, element);
   if (!trendChart) return;
-  const unit = analytics.metric === 'amount' ? '元' : '人';
+  const unit = analytics.metric === 'amount' ? '元' : '笔';
   const mobile = window.matchMedia('(max-width: 760px)').matches;
   const rows = visibleTrendRows.value;
   let labels;

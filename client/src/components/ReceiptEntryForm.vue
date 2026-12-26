@@ -72,7 +72,7 @@ defineExpose({ validate: () => localForm.value.validate(), clearValidate: () => 
               <strong>录入校验</strong>
               <ul class="check-list">
                 <li :class="{ pass: Number(form.amount) > 0 }">金额必须大于 0</li>
-                <li :class="{ pass: Number.isInteger(Number(form.people)) && Number(form.people) >= 0 }">人数不可为负</li>
+                <li :class="{ pass: Number.isInteger(Number(form.people)) && Number(form.people) >= 0 }">笔数不可为负</li>
                 <li :class="{ pass: periodValid }">日期不可超出允许范围</li>
                 <li :class="{ pass: Boolean(form.channel) }">渠道来自启用配置</li>
               </ul>

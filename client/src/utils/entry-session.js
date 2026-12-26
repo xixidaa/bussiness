@@ -42,17 +42,28 @@ export function createEntrySession({ storage, userId, defaults, legacyDraft = nu
     selection = { granularity: form.granularity, channel: form.channel, period: form.period, periods: { ...periods } };
     if (userId) storage.setItem(selectionKey, JSON.stringify(selection));
   }
-  function clearDraft() { if (userId) storage.removeItem(draftKey); }
+  // Another tab (including the other web layout) may have edited this draft.
+  let lastDraft = null;
+  function hasConflict() { return Boolean(userId && (storage.getItem(draftKey) || null) !== lastDraft); }
+  function clearDraft() {
+    if (userId && !hasConflict()) {
+      storage.removeItem(draftKey);
+      lastDraft = null;
+    }
+  }
   function saveDraft(form) {
+    if (!userId || hasConflict()) return false;
     remember(form);
-    if (!userId) return false;
     const hasContent = form.amount !== null || form.people !== null || form.remark !== '' || form.attachmentStatus !== 'none';
     if (!hasContent) { clearDraft(); return false; }
-    storage.setItem(draftKey, JSON.stringify({ ...emptyEntry(form), amount: form.amount, people: form.people,
-      remark: form.remark, attachmentStatus: form.attachmentStatus }));
+    const json = JSON.stringify({ ...emptyEntry(form), amount: form.amount, people: form.people,
+      remark: form.remark, attachmentStatus: form.attachmentStatus });
+    if (storage.setItem(draftKey, json) === false) return false;
+    lastDraft = json;
     return true;
   }
   function restore() {
+    lastDraft = userId ? storage.getItem(draftKey) || null : null;
     const draft = userId ? read(draftKey) : null;
     if (validSelection(draft) && typeof draft.remark === 'string' && ['none', 'uploaded', 'pending'].includes(draft.attachmentStatus)) {
       remember(draft);
@@ -81,5 +92,6 @@ export function createEntrySession({ storage, userId, defaults, legacyDraft = nu
   }
   // 旧草稿仅由原来登录的用户迁移；无归属的草稿不自动套给其他账号。
   if (userId && legacyDraft && !read(draftKey) && validSelection(legacyDraft)) saveDraft(legacyDraft);
-  return { restore, remember, saveDraft, clearDraft, saved, clear, changeGranularity };
+  lastDraft = userId ? storage.getItem(draftKey) || null : null;
+  return { hasConflict, restore, remember, saveDraft, clearDraft, saved, clear, changeGranularity };
 }

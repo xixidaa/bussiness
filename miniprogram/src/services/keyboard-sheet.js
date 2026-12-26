@@ -26,6 +26,7 @@ function readViewport() {
 export function useKeyboardSheet(options = {}) {
   const maxHeight = Number.isFinite(options.maxHeight) ? options.maxHeight : Infinity;
   const reserve = Number.isFinite(options.reserve) ? options.reserve : 0;
+  const visual = typeof window === 'undefined' ? null : window.visualViewport;
   const viewport = ref(readViewport());
   const keyboardHeight = ref(0);
   const cover = computed(() => Math.max(0, keyboardHeight.value - viewport.value.bottomOffset));
@@ -39,11 +40,21 @@ export function useKeyboardSheet(options = {}) {
   function onKeyboardHeightChange({ height }) {
     keyboardHeight.value = height || 0;
   }
+  function updateVisualViewport() {
+    if (!visual) return;
+    const bottom = Math.max(0, window.innerHeight - visual.height - visual.offsetTop);
+    viewport.value = { windowHeight: window.innerHeight, bottomOffset: 0 };
+    keyboardHeight.value = bottom;
+  }
   function onWindowResize() {
+    if (visual) return updateVisualViewport();
     viewport.value = readViewport();
   }
 
   onMounted(() => {
+    visual?.addEventListener('resize', updateVisualViewport);
+    visual?.addEventListener('scroll', updateVisualViewport);
+    updateVisualViewport();
     if (typeof wx !== 'undefined' && typeof wx.onKeyboardHeightChange === 'function') {
       wx.onKeyboardHeightChange(onKeyboardHeightChange);
     }
@@ -52,6 +63,8 @@ export function useKeyboardSheet(options = {}) {
     }
   });
   onUnmounted(() => {
+    visual?.removeEventListener('resize', updateVisualViewport);
+    visual?.removeEventListener('scroll', updateVisualViewport);
     if (typeof wx !== 'undefined' && typeof wx.offKeyboardHeightChange === 'function') {
       wx.offKeyboardHeightChange(onKeyboardHeightChange);
     }

@@ -1,11 +1,22 @@
+import { browserSessionId, rememberBrowserSession, browserHeaders } from '../../../shared/browser-account.js';
 import { shallowRef } from 'vue';
 import { createReceiptApi, createUserApi } from '../../../shared/receipt-api.js';
-import { appendLog } from './debug-log.js';
+import { appendLog, setLogAccount } from './debug-log.js';
 import { networkState, startNetworkMonitor } from './network.js';
 
 const SESSION_KEY = 'merchant-receipt-session';
 // 小程序构建由 Vite 注入接口域名；Node 集成测试通过全局变量提供隔离地址。
-const origin = import.meta.env?.VITE_RECEIPT_API_ORIGIN || globalThis.__RECEIPT_API_ORIGIN__;
+let browser = false;
+let origin;
+// #ifdef H5
+if (typeof window !== 'undefined') {
+  browser = true;
+  origin = window.location.origin;
+}
+// #endif
+// #ifndef H5
+origin = import.meta.env?.VITE_RECEIPT_API_ORIGIN || globalThis.__RECEIPT_API_ORIGIN__;
+// #endif
 export const sessionUser = shallowRef(null);
 let sessionCheck;
 let requestSequence = 0;
@@ -17,6 +28,7 @@ export function getMutationCount() {
 
 export const storage = {
   getItem(key) {
+    if (browser && key === SESSION_KEY) return browserSessionId();
     try {
       const value = uni.getStorageSync(key);
       return value === '' ? null : value;
@@ -26,6 +38,7 @@ export const storage = {
     }
   },
   setItem(key, value) {
+    if (browser && key === SESSION_KEY) return rememberBrowserSession(value);
     try {
       uni.setStorageSync(key, value);
       return true;
@@ -35,6 +48,7 @@ export const storage = {
     }
   },
   removeItem(key) {
+    if (browser && key === SESSION_KEY) return rememberBrowserSession(null);
     try {
       uni.removeStorageSync(key);
     } catch (error) {
@@ -45,6 +59,7 @@ export const storage = {
 
 function clearSession() {
   storage.removeItem(SESSION_KEY);
+  setLogAccount('');
   sessionUser.value = null;
 }
 
@@ -84,8 +99,12 @@ async function send(method, path, data) {
       method,
       data,
       timeout: 10000,
-      header: token ? { Authorization: `Bearer ${token}` } : {},
+      header: browser ? browserHeaders(token) : token ? { Authorization: `Bearer ${token}` } : {},
       success({ data: body, statusCode: status }) {
+        if (token !== storage.getItem(SESSION_KEY)) {
+          resolve({ error: '登录状态已变化，请重试', status: 0 });
+          return;
+        }
         // 旧网络上的读取结果与 401 不影响新网络下的页面或登录状态。
         if (network.version !== networkState.value.version && (readOnly || status === 401)) {
           appendLog('info', '忽略切网前的响应', { ...detail(), status });
@@ -157,10 +176,12 @@ const userApi = createUserApi(send);
 export async function signIn(account, password) {
   const result = await userApi.login({ account, password });
   if (result.error) return result;
-  const { token, id, name, role, storeName } = result.data;
-  if (!storage.setItem(SESSION_KEY, token)) {
+  const { id, name, role, storeName } = result.data;
+  const token = browser ? result.data.sessionId : result.data.token;
+  if (!token || !storage.setItem(SESSION_KEY, token)) {
     return { error: '无法保存登录状态，请重试' };
   }
+  setLogAccount(id);
   sessionUser.value = { id, name, role, storeName };
   return result;
 }
@@ -190,7 +211,10 @@ export function restoreSession({ refreshProfile = false } = {}) {
     if (token !== storage.getItem(SESSION_KEY)) {
       return sessionUser.value ? { data: sessionUser.value } : { status: 401 };
     }
-    if (!result.error) sessionUser.value = result.data;
+    if (!result.error) {
+      setLogAccount(result.data.id);
+      sessionUser.value = result.data;
+    }
     return result.error && result.status !== 401 && sessionUser.value
       ? { data: sessionUser.value }
       : result;

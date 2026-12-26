@@ -1,19 +1,28 @@
 // 网络诊断日志：环形缓冲 + 本地持久化，仅记录失败与关键节点，避免泄露业务数据。
-const LOG_KEY = 'receipt-debug-logs';
+let scope = '';
+let logs = [];
+export function setLogAccount(account) {
+  const next = account || '';
+  if (next !== scope) logs = [];
+  scope = next;
+}
+function logKey() { return 'receipt-debug-logs:' + scope; }
 const MAX_LOGS = 200;
 
 function read() {
+  if (!scope) return logs.slice();
   try {
-    const value = uni.getStorageSync(LOG_KEY);
+    const value = uni.getStorageSync(logKey());
     return Array.isArray(value) ? value : [];
   } catch (error) {
     return [];
   }
 }
 
-function write(logs) {
+function write(entries) {
+  if (!scope) { logs = entries.slice(-MAX_LOGS); return; }
   try {
-    uni.setStorageSync(LOG_KEY, logs.slice(-MAX_LOGS));
+    uni.setStorageSync(logKey(), entries.slice(-MAX_LOGS));
   } catch (error) {
     console.error('保存诊断日志失败', error);
   }
@@ -24,7 +33,8 @@ export function appendLog(level, event, detail = {}) {
     at: new Date().toISOString(),
     level,
     event,
-    ...detail
+    ...detail,
+    path: detail.path?.replace(/(\/receipts\/)[^/?]+$/, '$1…')
   };
   const logs = read();
   logs.push(entry);
@@ -36,8 +46,9 @@ export function getLogs() {
 }
 
 export function clearLogs() {
+  logs = [];
   try {
-    uni.removeStorageSync(LOG_KEY);
+    uni.removeStorageSync(logKey());
   } catch (error) {
     console.error('清理诊断日志失败', error);
   }

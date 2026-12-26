@@ -481,4 +481,10 @@ page {
     pointer-events: none;
   }
 }
+/* #ifdef H5 */
+/* Root portals start at 900. Keep the fixed H5 navigation below open sheets. */
+uni-tabbar, .uni-tabbar, .uni-page-head { z-index: 800 !important; }
+uni-page-refresh { z-index: 799 !important; }
+uni-page-body { min-height: calc(100vh - var(--window-top) - var(--window-bottom)); }
+/* #endif */
 </style>

@@ -1,18 +1,11 @@
-import { existsSync } from 'fs';
-import { spawnSync } from 'child_process';
-import { fileURLToPath } from 'url';
-import path from 'path';
+import { existsSync } from 'node:fs';
+import { spawnSync } from 'node:child_process';
+import { fileURLToPath } from 'node:url';
 
-const rootDir = path.dirname(fileURLToPath(import.meta.url));
-const clientVitePath = path.resolve(rootDir, '../client/node_modules/vite/package.json');
-
-if (existsSync(clientVitePath)) {
-  process.exit(0);
+for (const [dir, dependency] of [['client', 'vite'], ['miniprogram', '@dcloudio/uni-h5']]) {
+  if (existsSync(new URL(`../${dir}/node_modules/${dependency}/package.json`, import.meta.url))) continue;
+  const result = spawnSync('npm', ['ci', '--no-audit', '--no-fund'], {
+    cwd: fileURLToPath(new URL(`../${dir}/`, import.meta.url)), stdio: 'inherit', shell: process.platform === 'win32'
+  });
+  if (result.status !== 0) process.exit(result.status ?? 1);
 }
-
-const result = spawnSync('npm', ['install', '--prefix', 'client'], {
-  stdio: 'inherit',
-  shell: true
-});
-
-process.exit(result.status ?? 1);

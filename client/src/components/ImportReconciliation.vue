@@ -17,7 +17,7 @@ const formatAmount = (value) => new Intl.NumberFormat('zh-CN', { style: 'currenc
           <div><dt>已有金额</dt><dd>{{ formatAmount(row.existingAmount) }}</dd></div>
           <div><dt>导入金额</dt><dd>{{ formatAmount(row.incomingAmount) }}</dd></div>
           <div><dt>金额差额</dt><dd>{{ formatAmount(row.difference) }}</dd></div>
-          <div><dt>已有 / 导入人数</dt><dd>{{ row.existingPeople }} / {{ row.incomingPeople }}</dd></div>
+          <div><dt>已有 / 导入笔数</dt><dd>{{ row.existingPeople }} / {{ row.incomingPeople }}</dd></div>
         </dl>
         <strong class="reconciliation-status">{{ statusNames[row.status] }}</strong>
         <p>{{ row.message }}</p>

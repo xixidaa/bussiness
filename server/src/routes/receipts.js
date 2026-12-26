@@ -324,7 +324,7 @@ function validateImportPayload(body) {
     if (!channel) errors.push(`第 ${rowNumber} 行渠道必须为 wechat、alipay、cash 或 other`);
     if (!period) errors.push(`第 ${rowNumber} 行日期格式与粒度不匹配`);
     if (!Number.isFinite(amount) || amount <= 0) errors.push(`第 ${rowNumber} 行金额必须大于 0`);
-    if (!Number.isInteger(people) || people < 0) errors.push(`第 ${rowNumber} 行人数不可为负`);
+    if (!Number.isInteger(people) || people < 0) errors.push(`第 ${rowNumber} 行笔数不可为负`);
     if (period && channel && granularity && seenKeys.has(duplicateKey)) errors.push(`第 ${rowNumber} 行记录重复`);
     if (period && channel && granularity) seenKeys.add(duplicateKey);
 

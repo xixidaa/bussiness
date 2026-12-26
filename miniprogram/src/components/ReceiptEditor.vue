@@ -2,6 +2,7 @@
 import { computed, reactive, ref, shallowRef, watch } from 'vue';
 import { useDialog, useToast } from '@wot-ui/ui';
 import { createEntrySession, receiptPayload } from '../../../client/src/utils/entry-session.js';
+import { pendingWrites, isUncertain } from '../../../shared/pending-write.js';
 import { createReceiptRequestId } from '../../../shared/receipt-api.js';
 import DailyProfitEditor from './DailyProfitEditor.vue';
 import ReceiptPeriodPicker from './ReceiptPeriodPicker.vue';
@@ -39,8 +40,23 @@ const draftRestored = ref(restored?.restored === true);
 const saving = ref(false);
 const error = ref('');
 const fieldError = ref(null);
+const writes = pendingWrites(storage, standalone ? 'edit-' + (props.record?.id || props.newPeriod) : 'entry');
 const pendingWrite = shallowRef(null);
+const owner = props.userId;
 const requiresReview = ref(false);
+function matchesForm(write) {
+  return (write.recordId || '') === (props.record?.id || '') && write.snapshot === JSON.stringify(receiptPayload(form));
+}
+try {
+  const previous = writes.get(owner);
+  if (previous && matchesForm(previous)) {
+    pendingWrite.value = previous;
+    error.value = '上次保存结果待确认，请核对台账或重试原提交。';
+  }
+} catch (failure) {
+  error.value = failure.message;
+  requiresReview.value = true;
+}
 const busy = computed(() => saving.value || Boolean(pendingWrite.value) || requiresReview.value);
 
 if (!standalone) watch(form, () => entrySession.saveDraft(form));
@@ -109,15 +125,34 @@ async function submit() {
   if (saving.value || requiresReview.value) return;
   saving.value = true;
   try {
+    if (!standalone && entrySession.hasConflict()) {
+      error.value = '其他页面已修改草稿，请刷新后核对';
+      return;
+    }
+    const old = writes.get(owner);
+    if (old && !pendingWrite.value) {
+      if (matchesForm(old)) pendingWrite.value = old;
+      else {
+        const checked = await dialog.confirm({ title: '上次保存结果待确认', msg: '请先到台账核对，上次记录已确认后再保存新内容。', confirmButtonText: '已核对' }).then(() => true, () => false);
+        if (!checked) return;
+        writes.remove(owner, old.payload.requestId);
+      }
+    }
     const retrying = Boolean(pendingWrite.value);
     const write = pendingWrite.value || await prepareWrite();
     if (!write || sessionUser.value?.id !== props.userId) return;
-    const result = write.id
-      ? await receiptApi.update(write.id, write.payload)
+    if (!retrying) {
+      write.snapshot = JSON.stringify(receiptPayload(form));
+      write.recordId = write.id || '';
+    }
+    writes.set(owner, write);
+    const result = write.recordId
+      ? await receiptApi.update(write.recordId, write.payload)
       : await receiptApi.create(write.payload);
     if (sessionUser.value?.id !== props.userId) return;
+    if (!result.error || !isUncertain(result.status)) writes.remove(owner, write.payload.requestId);
     if (result.error) {
-      if (result.status === 0 || result.status >= 500) {
+      if (isUncertain(result.status)) {
         pendingWrite.value = write;
         error.value = '保存结果待确认。重试将使用同一份提交内容。';
       } else {
@@ -136,6 +171,8 @@ async function submit() {
       Object.assign(form, entrySession.saved(write.payload));
       toast.success('已保存');
     }
+  } catch (failure) {
+    error.value = failure.message || '请先到台账核对保存结果';
   } finally {
     saving.value = false;
   }

@@ -1,7 +1,8 @@
 import { computed, reactive, ref, shallowRef, watch } from 'vue';
 import {
-  businessAnalysisApi, getSessionToken, requireUser, sessionUser
+  businessAnalysisApi, getSessionToken, requireUser, sessionUser, storage
 } from '../merchant.js';
+import { pendingWrites, isUncertain } from '../../../../shared/pending-write.js';
 import { todayPeriod } from '../period.js';
 import { buildInsights, compareProfit, compareValue, decomposeRevenue, comparisonLabel } from './comparison.js';
 import { resolveMonthCost, resolveYearCost } from './costs.js';
@@ -148,17 +149,32 @@ export function useBusinessAnalysis() {
     return result;
   }
 
-  async function saveCost(payload) {
-    const result = await businessAnalysisApi.saveCost({ ...payload, requestId: createRequestId('cost') });
-    if (!result.error) await reloadConfigs();
+  async function saveConfig(kind, payload, save) {
+    const id = sessionUser.value?.id;
+    if (!id) return { error: '请重新登录' };
+    const writes = pendingWrites(storage, kind);
+    const snapshot = JSON.stringify(payload);
+    let old;
+    try { old = writes.get(id); } catch (error) { return { error: error.message }; }
+    if (old && old.snapshot !== snapshot) {
+      const checked = await new Promise(resolve => uni.showModal({
+        title: '上次保存结果待确认', content: '请先核对费用或配置，确认后再继续本次操作。',
+        confirmText: '已核对', success: result => resolve(result.confirm), fail: () => resolve(false)
+      }));
+      if (!checked || sessionUser.value?.id !== id) return { error: '请核对上次保存结果' };
+      writes.remove(id, old.payload.requestId);
+    }
+    const pending = old?.snapshot === snapshot ? old : { snapshot, payload: { ...payload, requestId: createRequestId(kind) } };
+    try { writes.set(id, pending); } catch (error) { return { error: error.message }; }
+    const result = await save(pending.payload);
+    if (result.error && isUncertain(result.status)) return { ...result, error: '保存结果待确认，请核对后重试原内容' };
+    writes.remove(id, pending.payload.requestId);
+    if (!result.error && sessionUser.value?.id === id) await reloadConfigs();
     return result;
   }
 
-  async function saveSettings(payload) {
-    const result = await businessAnalysisApi.saveSettings({ ...payload, requestId: createRequestId('settings') });
-    if (!result.error) await reloadConfigs();
-    return result;
-  }
+  const saveCost = payload => saveConfig('cost', payload, businessAnalysisApi.saveCost);
+  const saveSettings = payload => saveConfig('settings', payload, businessAnalysisApi.saveSettings);
 
   async function setOwnerCost(month, includeOwnerCost) {
     if (!facts.value) return { error: '数据尚未加载' };

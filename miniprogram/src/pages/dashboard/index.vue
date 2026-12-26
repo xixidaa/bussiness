@@ -1,4 +1,7 @@
 <script setup>
+// #ifdef H5
+import WebViewLinks from '../../components/WebViewLinks.vue';
+// #endif
 import { computed, nextTick, reactive, ref, shallowRef, watch } from 'vue';
 import { onHide, onPullDownRefresh, onShow } from '@dcloudio/uni-app';
 import { dashboardChange, dashboardChannelRows } from '../../../../client/src/utils/dashboard.js';
@@ -979,6 +982,9 @@ onPullDownRefresh(async () => {
     </view>
 
     <quick-receipt ref="quickReceiptRef" :page-active="pageActive" @visibility="quickOpen = $event" @changed="load({ refreshDaily: true })" />
+    <!-- #ifdef H5 -->
+    <web-view-links />
+    <!-- #endif -->
   </view>
 </template>
 

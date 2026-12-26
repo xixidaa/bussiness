@@ -27,10 +27,27 @@ function inlineWotIcons() {
   };
 }
 
+// Use a local shadow instead of the framework's remote decorative image.
+function offlineShadow() {
+  return {
+    postcssPlugin: 'receipt-local-shadow',
+    Declaration(decl) {
+      if (decl.value.includes('cdn.dcloud.net.cn/img/shadow-grey.png')) {
+        decl.value = decl.value.replace(/url\([^)]*shadow-grey\.png[^)]*\)/g, 'linear-gradient(90deg, transparent, #0002)');
+      }
+    }
+  };
+}
+
 export default defineConfig(() => ({
   plugins: [uni()],
   define: { __RECEIPT_BUILD_VERSION__: JSON.stringify(buildVersion) },
   css: process.env.UNI_PLATFORM === 'mp-weixin'
     ? { postcss: { plugins: [inlineWotIcons()] } }
-    : {}
+    : { postcss: { plugins: [offlineShadow()] } },
+  server: {
+    port: 5174,
+    strictPort: true,
+    proxy: { '/api': { target: process.env.LOCAL_API_ORIGIN || 'http://localhost:3001', changeOrigin: false } }
+  }
 }));

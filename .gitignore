@@ -23,3 +23,9 @@ server/.mongo-data/
 AGENTS.md
 CLAUDE.md
 *.miora
+.workbuddy-ai/
+project.private.config.json
+.wrangler/
+.dev.vars*
+.env.*
+!.env.example

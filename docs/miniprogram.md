@@ -1,22 +1,22 @@
 # 微信小程序体验版
 
-微信小程序工程位于 `miniprogram/`，使用 uni-app、Vue 3、Vite 和 JavaScript。它和 H5 共用收款接口、会话、草稿逻辑及统计口径。登录使用已有台账账号。H5 提供批量导入导出和管理功能。
+微信小程序工程位于 `miniprogram/`，使用 uni-app、Vue 3、Vite 和 JavaScript。[手机版网页](mobile-web.md)和小程序共用页面、收款接口、草稿逻辑及统计口径。两端使用同一台账账号，各自登录。电脑版提供批量导入导出和管理功能。
 
 ## 构建与导入
 
 1. 在仓库根目录运行 `npm ci --prefix miniprogram`。
 2. 将 `miniprogram/.env.example` 复制为同目录下的 `.env`。填写独立体验环境的 HTTPS 接口域名，填写到主机名为止。客户端会拼接 `/api`。
 3. 在 `miniprogram/src/manifest.json` 的 `mp-weixin.appid` 填写实际微信小程序 AppID。
-4. 体验版运行 `npm --prefix miniprogram run build:mp-weixin:experience`，正式发布运行 `npm --prefix miniprogram run build:mp-weixin`；两种构建的登录页均默认预填管理员账号密码。用微信开发者工具导入 `miniprogram/dist/build/mp-weixin`，在小程序后台将体验环境域名配置为合法请求域名。
+4. 体验版运行 `npm --prefix miniprogram run build:mp-weixin:experience`，正式发布运行 `npm --prefix miniprogram run build:mp-weixin`。两种构建均需手动登录。用微信开发者工具导入 `miniprogram/dist/build/mp-weixin`，在小程序后台将体验环境域名配置为合法请求域名。
 5. 仓库根目录的 `project.config.json` 已将 `miniprogramRoot` 指向 `miniprogram/dist/build/mp-weixin/`，因此直接用微信开发者工具打开仓库根目录也能编译。若报 `app.json: 在项目根目录未找到 app.json`，说明尚未构建或产物目录被清理，重新执行上一步构建即可；修改 `miniprogram/src` 后也需要重新构建才会生效。
 
 ## 体验环境
 
-- 为体验版准备独立的 Cloudflare Pages 项目和 D1 库，将该项目的 `DB` 绑定指向体验库。当前仓库的 `wrangler.toml` 将原有 H5 项目的预览和生产指向同一个 D1 库，部署体验项目时需要使用该项目自己的配置和数据库 ID。
+- 为体验版准备独立的 Cloudflare Pages 项目和 D1 库，将该项目的 `DB` 绑定指向体验库。仓库默认关闭预览的 D1 绑定，按体验环境设置独立数据库 ID。
 - 在体验环境配置服务端密钥 `INITIAL_ADMIN_PASSWORD`，用新密码初始化管理员并创建测试账号。现有自定义管理员密码在初始化时会保留。已有库若仍使用仓库旧默认密码，配置此密钥可迁移旧管理员密码。
 - 本地 Express 可以用独立的 `MONGODB_URI` 或独立的 `MONGODB_DATA_PATH` 和 `MONGODB_DB_NAME` 启动。新库使用同一个环境变量初始化管理员。隔离环境使用测试账号和测试台账。
 - H5 和 API 应配套发布，会话升级后网页用户需要重新登录。台账接口从已登录会话确定账号，网页切换用户需要对目标账号重新认证。用户列表与日志入口面向管理员。
-- H5 的渠道启停保存在浏览器本地。小程序体验版采用系统默认的微信、支付宝、现金和其他四个渠道。
+- 电脑版的渠道启停保存在浏览器本地。手机版和小程序采用系统默认的微信、支付宝、现金和其他四个渠道。
 
 ## 历史概览与对比
 
@@ -33,7 +33,7 @@
 - 台账渠道筛选默认全选且无角标；取消部分渠道后按天列表、合计与日历同步变化，最后一个渠道不可取消，点「全选」恢复；抽屉里「重置」保留渠道勾选，「清除」恢复默认全选与整月。
 - 在「列表 / 日历」间切换后筛选条件保持一致；月初跨月使用「近7天」或自定义跨月区间时数据完整；月记录下隐藏日历开关但仍可按渠道与月份筛选。
 - 使用另一设备或 H5 修改同一记录，确认小程序识别过期的编辑或累计确认。模拟写入响应丢失，确认再次发送同一份提交时台账只累计一次。
-- 用两个测试账号核对彼此的台账隔离，并在同账号下比较 H5 与小程序的当月金额、渠道占比和近 7 天趋势。H5 的人数字段对应小程序的笔数。
+- 用两个测试账号核对彼此的台账隔离，并在同账号下比较 H5 与小程序的当月金额、渠道占比和近 7 天趋势。三端均将历史字段 `people` 视为收款笔数。
 
 ## 暗色模式
 

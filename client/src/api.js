@@ -1,60 +1,42 @@
 import axios from 'axios';
 import { createReceiptApi, createUserApi } from '../../shared/receipt-api.js';
+import { browserHeaders, browserSessionId, rememberBrowserSession } from '../../shared/browser-account.js';
 
-const SESSION_KEY = 'merchant-receipt-session';
 const request = axios.create({ baseURL: '/api', timeout: 10000 });
-let sessionToken = sessionStorage.getItem(SESSION_KEY);
 let sessionExpired;
+export const hasSessionToken = () => Boolean(browserSessionId());
+export function onSessionExpired(handler) { sessionExpired = handler; }
 
-export function setSessionToken(token) {
-  sessionToken = token;
-  if (token) sessionStorage.setItem(SESSION_KEY, token);
-  else sessionStorage.removeItem(SESSION_KEY);
-}
-
-export function hasSessionToken() {
-  return Boolean(sessionToken);
-}
-
-export function onSessionExpired(handler) {
-  sessionExpired = handler;
-}
-
-request.interceptors.request.use((config) => {
-  if (sessionToken) config.headers.Authorization = `Bearer ${sessionToken}`;
-  return config;
-});
-
-request.interceptors.response.use(
-  (response) => {
-    const body = response.data;
-    if (body.code !== 0) return Promise.reject(new Error(body.message || '接口请求失败'));
+async function send(method, url, data) {
+  const session = browserSessionId();
+  const config = { method, url, headers: browserHeaders(session), ...(method === 'GET' ? { params: data } : { data }) };
+  for (let attempt = 0; attempt < 2; attempt++) {
+    if (session !== browserSessionId()) throw new Error('账号已切换');
+    let body;
+    try {
+      body = (await request(config)).data;
+    } catch (error) {
+      const status = error.response?.status || 0;
+      if (method === 'GET' && !attempt && (!status || status >= 500)) {
+        await new Promise(resolve => setTimeout(resolve, 300));
+        continue;
+      }
+      if (status === 401 && session && session === browserSessionId()) {
+        rememberBrowserSession(null);
+        sessionExpired?.();
+      }
+      const failure = new Error(error.response?.data?.message || error.message || '网络异常');
+      failure.status = status;
+      throw failure;
+    }
+    if (session !== browserSessionId()) throw new Error('账号已切换');
+    if (body.code !== 0) throw new Error(body.message || '接口请求失败');
+    if (url === '/users/login' && (!body.data.sessionId || !rememberBrowserSession(body.data.sessionId))) {
+      throw new Error('无法保存登录状态，请检查浏览器存储权限');
+    }
+    if (url === '/users/logout') rememberBrowserSession(null);
     return body.data;
-  },
-  (error) => {
-    const status = error.response?.status;
-    const config = error.config;
-    if (config?.method?.toUpperCase() === 'GET' && !config.receiptRetried
-      && (!status || status >= 500) && config.headers.Authorization === `Bearer ${sessionToken}`) {
-      config.receiptRetried = true;
-      return new Promise((resolve) => setTimeout(resolve, 300)).then(() => {
-        if (config.headers.Authorization === `Bearer ${sessionToken}`) return request(config);
-        return Promise.reject(error);
-      });
-    }
-    if (status === 401 && sessionToken && error.config?.headers.Authorization === `Bearer ${sessionToken}`) {
-      setSessionToken(null);
-      sessionExpired?.();
-    }
-    const message = error.response?.data?.message || error.message || '网络异常';
-    const failure = new Error(message);
-    failure.status = status || 0;
-    return Promise.reject(failure);
   }
-);
-
-function send(method, url, data) {
-  return request({ method, url, ...(method === 'GET' ? { params: data } : { data }) });
 }
 
 export const receiptApi = createReceiptApi(send);

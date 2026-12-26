@@ -6,8 +6,10 @@ import { clearLogs, getLogs } from '../../services/debug-log.js';
 const logs = ref([]);
 const buildVersion = __RECEIPT_BUILD_VERSION__;
 const showDetail = ref('');
+const copyFallback = ref('');
 
 function load() {
+  copyFallback.value = '';
   logs.value = getLogs();
 }
 
@@ -64,7 +66,11 @@ function copyAll() {
   if (!text) return;
   uni.setClipboardData({
     data: `当前包版本：v${buildVersion}\n---\n${text}`,
-    success: () => uni.showToast({ title: '已复制', icon: 'success' })
+    success: () => uni.showToast({ title: '已复制', icon: 'success' }),
+    fail: () => {
+      copyFallback.value = text;
+      uni.showToast({ title: '请长按选择并复制日志', icon: 'none' });
+    }
   });
 }
 
@@ -73,6 +79,7 @@ onShow(load);
 
 <template>
   <view class="screen debug-screen">
+    <textarea v-if="copyFallback" :value="copyFallback" aria-label="手动复制日志" />
     <wd-card custom-class="wot-panel" custom-content-class="wot-panel-content">
       <view class="debug-heading">
         <text class="title">诊断日志</text>

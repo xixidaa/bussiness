@@ -97,7 +97,7 @@ export function dashboardExportData({ rangeLabel, dimensionLabel, channelLabel, 
   return {
     metrics: [
       { ...context, 指标: '当前范围收款金额', 值: summary.total.amount, 计算说明: '当前范围有效收款金额合计；同渠道同月份日数据优先，月数据不重复计入' },
-      { ...context, 指标: '当前范围收款笔数', 值: summary.total.people, 计算说明: '收款笔数求和；未去重，不等于真实交易笔数' },
+      { ...context, 指标: '当前范围收款笔数', 值: summary.total.people, 计算说明: '收款笔数求和' },
       { ...context, 指标: '客单价', 值: summary.total.people ? summary.total.amount / summary.total.people : null, 计算说明: '收款金额 ÷ 收款笔数；笔数为0时不可计算' },
       { ...context, 指标: '上期金额', 值: previousSummary.total.amount, 计算说明: comparisonLabel },
       { ...context, 指标: '较上期变化', 值: dashboardChange(summary.total.amount, previousSummary.total.amount).text, 计算说明: '（当前金额 - 上期金额）÷ 上期金额；上期金额为0或无记录时暂无可比数据' }

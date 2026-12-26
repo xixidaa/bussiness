@@ -1,3 +1,4 @@
+import { browserLogin, sessionCookie } from '../../../shared/web-session.js';
 import express from 'express';
 import { nanoid } from 'nanoid';
 import { createHash, randomBytes } from 'crypto';
@@ -66,7 +67,13 @@ router.post('/login', async (req, res, next) => {
       return fail(res, 401, '账号或密码不正确');
     }
 
-    ok(res, { ...sanitizeUser(user), ...await issueSession(user.id) }, '登录成功');
+    const data = { ...sanitizeUser(user), ...await issueSession(user.id) };
+    if (req.webSession?.login) {
+      const login = await browserLogin(data);
+      res.set('Set-Cookie', login.cookie);
+      return ok(res, login.data, '登录成功');
+    }
+    ok(res, data, '登录成功');
   } catch (error) {
     next(error);
   }
@@ -90,6 +97,7 @@ router.patch('/me', requireSession, async (req, res, next) => {
 router.post('/logout', async (req, res, next) => {
   try {
     await revokeSession(req);
+    if (req.webSession?.logout) res.set('Set-Cookie', sessionCookie('', 0));
     ok(res);
   } catch (error) {
     next(error);
