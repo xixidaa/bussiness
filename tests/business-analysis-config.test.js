@@ -8,6 +8,7 @@ import {
   withErrorHandling
 } from '../functions/_shared/receipts.js';
 import {
+  ensureAnalysisTables,
   handleAnalysisCostsRead,
   handleAnalysisCostsWrite,
   handleAnalysisSettingsRead,
@@ -306,4 +307,49 @@ test('历史补录按渠道原子切换、保留原月汇总、校验差额并�
   assert.equal(db.sqlite.prepare("SELECT amount FROM receipts WHERE granularity='month'").get().amount, 100);
   const summary = await handleSummary(db, request(undefined, db.adminToken, '/api/receipts/summary?dimension=month&period=2023-10'));
   assert.equal((await summary.json()).data.summary.total.amount, 95);
+});
+
+test('未记录收入停止月份按账号保存，旧版写入不重置，可取消截止限制', async (t) => {
+  const db = await setup(t);
+  const read = async () => (await invoke(handleAnalysisSettingsRead, db, undefined)).data.configs[0];
+  const first = settings({ action: 'saveWithRevenueStop', missingRevenueRatioBps: 500, missingRevenueStopMonth: '2026-07' });
+  const saved = await invoke(handleAnalysisSettingsWrite, db, first);
+  assert.equal(saved.code, 0);
+  assert.equal(saved.data.missingRevenueStopMonth, '2026-07');
+  assert.deepEqual(await invoke(handleAnalysisSettingsWrite, db, first), saved);
+  assert.equal((await read()).missingRevenueStopMonth, '2026-07');
+  const oldSave = await invoke(handleAnalysisSettingsWrite, db, settings({ expectedVersion: 1, missingRevenueRatioBps: 600 }));
+  assert.equal(oldSave.code, 0);
+  assert.equal((await read()).missingRevenueStopMonth, '2026-07');
+  for (const payload of [
+    { scope: 'month', periodKey: '2026-12', missingRevenueStopMonth: '2027-01' },
+    { action: 'saveWithRevenueStop' },
+    ...['2027-13', '2027-1', '2027-00', '2019-12', '', false].map(missingRevenueStopMonth => ({ missingRevenueStopMonth }))
+  ]) {
+    assert.equal((await invoke(handleAnalysisSettingsWrite, db, settings({ expectedVersion: 2, ...payload }))).code, 400);
+  }
+  const unlimit = await invoke(handleAnalysisSettingsWrite, db, settings({
+    action: 'saveWithRevenueStop', expectedVersion: 2, missingRevenueRatioBps: 500, missingRevenueStopMonth: null
+  }));
+  assert.equal(unlimit.code, 0);
+  assert.equal((await read()).missingRevenueStopMonth, null);
+  assert.equal((await invoke(handleAnalysisSettingsWrite, db, settings({
+    expectedVersion: 2, missingRevenueStopMonth: '2027-04'
+  }))).code, 409);
+  assert.equal((await read()).missingRevenueStopMonth, null);
+});
+
+test('旧分析表自动升级，原有比例、版本和月份覆盖保留，默认从 2027-01 起停估', async (t) => {
+  const db = await setup(t);
+  await invoke(handleAnalysisSettingsWrite, db, settings({ missingRevenueRatioBps: 500 }));
+  await invoke(handleAnalysisSettingsWrite, db, settings({ scope: 'month', periodKey: '2026-10', missingRevenueRatioBps: 300 }));
+  db.sqlite.exec('ALTER TABLE analysis_settings DROP COLUMN missingRevenueStopMonth');
+  await ensureAnalysisTables(db);
+  await ensureAnalysisTables(db);
+  const { configs } = (await invoke(handleAnalysisSettingsRead, db, undefined)).data;
+  assert.equal(configs[0].missingRevenueRatioBps, 500);
+  assert.equal(configs[0].missingRevenueStopMonth, '2027-01');
+  assert.equal(configs[0].version, 1);
+  assert.equal(configs[1].missingRevenueRatioBps, 300);
+  assert.equal(Object.hasOwn(configs[1], 'missingRevenueStopMonth'), false);
 });

@@ -472,3 +472,9 @@ D1_EXEC_ERROR: Error in line 1: CREATE TABLE IF NOT EXISTS receipts (: incomplet
 
 - 固定费用通过 saveAllocatedActual 保存起止月份和结清状态。同类且起止月份相同的付款合并分摊。旧客户端只识别付款日期，查看分摊后的统计请使用新版。
 - POST /api/analysis/backfill 仅接收当前账号、指定月份和渠道的整批补录。确认后保留原月记录，改用日汇总。原数据已变化或已有日记录时返回 409，需刷新后重新核对。
+
+### 经营分析 1.7.3
+
+先发布 main 的 Pages Functions，再上传小程序。首次初始化会为已有的 `analysis_settings` 表补充 `missingRevenueStopMonth` 列，默认值为 `2027-01`。无需重建表或修改收款记录。初始化 SQL 仅对新表定义新列，已有表由接口自动升级。
+
+全局设置通过 `POST /api/analysis/settings` 的 `saveWithRevenueStop` 操作保存停止月份。传入 `YYYY-MM` 表示从该月起停止估算，传入 `null` 表示不限期。旧客户端执行 `save` 时省略此字段会保留已存月份。计算由小程序完成，旧客户端不会执行停止规则。

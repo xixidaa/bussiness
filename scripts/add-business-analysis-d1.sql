@@ -29,6 +29,7 @@ CREATE TABLE IF NOT EXISTS analysis_settings (
   scope TEXT NOT NULL,
   periodKey TEXT NOT NULL,
   missingRevenueRatioBps INTEGER,
+  missingRevenueStopMonth TEXT DEFAULT '2027-01',
   fallbackMarginBps INTEGER,
   businessDays INTEGER,
   includeOwnerCost INTEGER NOT NULL DEFAULT 0,

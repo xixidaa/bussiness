@@ -7,6 +7,7 @@ const MAX_CENTS = 99999999999;
 const REQUEST_ID = /^[a-zA-Z0-9_-]{16,100}$/;
 const DATE_PATTERN = /^\d{4}-(0[1-9]|1[0-2])-(0[1-9]|[12]\d|3[01])$/;
 const MIN_DATE = '2020-01-01';
+const DEFAULT_REVENUE_STOP_MONTH = '2027-01';
 
 function json(data = null, message = 'success', code = 0, status = 200) {
   return Response.json({ code, message, data }, { status, headers: { 'Cache-Control': 'no-store' } });
@@ -158,6 +159,7 @@ export async function ensureAnalysisTables(db) {
       scope TEXT NOT NULL,
       periodKey TEXT NOT NULL,
       missingRevenueRatioBps INTEGER,
+      missingRevenueStopMonth TEXT DEFAULT '${DEFAULT_REVENUE_STOP_MONTH}',
       fallbackMarginBps INTEGER,
       businessDays INTEGER,
       includeOwnerCost INTEGER NOT NULL DEFAULT 0,
@@ -174,13 +176,20 @@ export async function ensureAnalysisTables(db) {
       PRIMARY KEY (userId, requestId)
     )`)
   ]);
-  const columns = await db.prepare('PRAGMA table_info(analysis_cost_actuals)').run();
-  if (!columns.results.some(({ name }) => name === 'allocation')) {
-    try {
-      await db.prepare('ALTER TABLE analysis_cost_actuals ADD COLUMN allocation TEXT').run();
-    } catch (error) {
-      if (!/duplicate column name/i.test(error.message)) throw error;
-    }
+  await Promise.all([
+    ensureColumn(db, 'analysis_cost_actuals', 'allocation', 'TEXT'),
+    ensureColumn(db, 'analysis_settings', 'missingRevenueStopMonth', `TEXT DEFAULT '${DEFAULT_REVENUE_STOP_MONTH}'`)
+  ]);
+}
+
+// 仅使用上面的固定表名和列定义，兼容已有 D1 表及并发冷启动。
+async function ensureColumn(db, table, column, definition) {
+  const columns = await db.prepare(`PRAGMA table_info(${table})`).run();
+  if (columns.results.some(({ name }) => name === column)) return;
+  try {
+    await db.prepare(`ALTER TABLE ${table} ADD COLUMN ${column} ${definition}`).run();
+  } catch (error) {
+    if (!/duplicate column name/i.test(error.message)) throw error;
   }
 }
 
@@ -330,12 +339,15 @@ export async function handleAnalysisSettingsRead(db, request) {
   const auth = await currentUser(db, request);
   if (auth.response) return auth.response;
   const { results } = await db.prepare(
-    `SELECT scope, periodKey, missingRevenueRatioBps, fallbackMarginBps, businessDays,
+    `SELECT scope, periodKey, missingRevenueRatioBps, missingRevenueStopMonth, fallbackMarginBps, businessDays,
       includeOwnerCost, version, updatedAt
      FROM analysis_settings WHERE userId = ? ORDER BY scope, periodKey`
   ).bind(auth.userId).run();
   return json({
-    configs: (results || []).map((row) => ({ ...row, includeOwnerCost: Boolean(row.includeOwnerCost) }))
+    configs: (results || []).map(({ missingRevenueStopMonth, ...row }) => ({
+      ...row, includeOwnerCost: Boolean(row.includeOwnerCost),
+      ...(row.scope === 'global' ? { missingRevenueStopMonth } : {})
+    }))
   });
 }
 
@@ -343,6 +355,14 @@ function validateSettings(body) {
   if (!SETTING_SCOPES.has(body.scope)) return '分析设置作用域不正确';
   const periodKey = normalizeSettingKey(body.scope, body.periodKey);
   if (!periodKey) return '分析设置期间不正确';
+  const hasStopMonth = Object.hasOwn(body, 'missingRevenueStopMonth');
+  if (body.action === 'saveWithRevenueStop' && !hasStopMonth) return '请选择停止估算月份或不限期';
+  if (hasStopMonth && body.scope !== 'global') return '停止估算月份仅可在全局默认中配置';
+  // 旧客户端省略此字段时保留原设置。明确传 null 表示不限期。
+  const stopMonth = hasStopMonth ? body.missingRevenueStopMonth : DEFAULT_REVENUE_STOP_MONTH;
+  if (stopMonth !== null && (typeof stopMonth !== 'string' || !/^20[2-9]\d-(0[1-9]|1[0-2])$/.test(stopMonth))) {
+    return '停止估算月份需为 2020-01 至 2099-12';
+  }
   const missingRevenueRatioBps = normalizeSettingValue(body.missingRevenueRatioBps, 0, 9999);
   const fallbackMarginBps = normalizeSettingValue(body.fallbackMarginBps, 0, 10000);
   const businessDays = normalizeSettingValue(body.businessDays, 1, 31);
@@ -354,6 +374,7 @@ function validateSettings(body) {
   if (expectedVersion === null) return '版本号不正确';
   return {
     scope: body.scope, periodKey, missingRevenueRatioBps, fallbackMarginBps,
+    hasStopMonth, stopMonth: body.scope === 'global' ? stopMonth : null,
     businessDays, includeOwnerCost: body.includeOwnerCost ? 1 : 0, expectedVersion
   };
 }
@@ -364,19 +385,21 @@ async function saveSettings(db, userId, body, request) {
   const updatedAt = new Date().toISOString();
   const mutation = value.expectedVersion === 0
     ? db.prepare(`INSERT INTO analysis_settings
-        (userId, scope, periodKey, missingRevenueRatioBps, fallbackMarginBps, businessDays, includeOwnerCost, version, updatedAt)
-        SELECT ?, ?, ?, ?, ?, ?, ?, 1, ? WHERE NOT EXISTS (
+        (userId, scope, periodKey, missingRevenueRatioBps, missingRevenueStopMonth, fallbackMarginBps, businessDays, includeOwnerCost, version, updatedAt)
+        SELECT ?, ?, ?, ?, ?, ?, ?, ?, 1, ? WHERE NOT EXISTS (
           SELECT 1 FROM analysis_settings WHERE userId = ? AND scope = ? AND periodKey = ?
-        )`).bind(userId, value.scope, value.periodKey, value.missingRevenueRatioBps, value.fallbackMarginBps,
+        )`).bind(userId, value.scope, value.periodKey, value.missingRevenueRatioBps, value.stopMonth, value.fallbackMarginBps,
       value.businessDays, value.includeOwnerCost, updatedAt, userId, value.scope, value.periodKey)
     : db.prepare(`UPDATE analysis_settings
         SET missingRevenueRatioBps = ?, fallbackMarginBps = ?, businessDays = ?, includeOwnerCost = ?,
+          missingRevenueStopMonth = CASE WHEN ? THEN ? ELSE missingRevenueStopMonth END,
           version = version + 1, updatedAt = ?
         WHERE userId = ? AND scope = ? AND periodKey = ? AND version = ?`)
       .bind(value.missingRevenueRatioBps, value.fallbackMarginBps, value.businessDays, value.includeOwnerCost,
-        updatedAt, userId, value.scope, value.periodKey, value.expectedVersion);
+        Number(value.hasStopMonth), value.stopMonth, updatedAt, userId, value.scope, value.periodKey, value.expectedVersion);
   return commit(db, userId, request, mutation, {
     scope: value.scope, periodKey: value.periodKey, missingRevenueRatioBps: value.missingRevenueRatioBps,
+    ...(value.hasStopMonth ? { missingRevenueStopMonth: value.stopMonth } : {}),
     fallbackMarginBps: value.fallbackMarginBps, businessDays: value.businessDays,
     includeOwnerCost: Boolean(value.includeOwnerCost), version: value.expectedVersion + 1, updatedAt
   }, '分析设置已保存');
@@ -398,7 +421,8 @@ export async function handleAnalysisSettingsWrite(db, request) {
   if (auth.response) return auth.response;
   const body = await request.json().catch(() => null);
   if (!body || typeof body.action !== 'string') return fail(400, '无效的分析设置操作');
-  const actions = { save: saveSettings, clear: clearSettings };
+  // 单独的操作名让旧版接口拒绝无法保存截止月份的请求。
+  const actions = { save: saveSettings, saveWithRevenueStop: saveSettings, clear: clearSettings };
   if (!Object.hasOwn(actions, body.action)) return fail(400, '无效的分析设置操作');
   const prepared = await prepareWrite(db, auth.userId, body, `settings-${body.action}`);
   if (prepared.response) return prepared.response;
