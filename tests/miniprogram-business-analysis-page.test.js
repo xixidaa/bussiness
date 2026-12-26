@@ -13,6 +13,12 @@ const simulation = read('../miniprogram/src/components/business-analysis/Simulat
 const costEditor = read('../miniprogram/src/components/business-analysis/CostEditorSheet.vue');
 const settingsSheet = read('../miniprogram/src/components/business-analysis/AnalysisSettingsSheet.vue');
 const overview = read('../miniprogram/src/components/business-analysis/OverviewSection.vue');
+const profitCard = read('../miniprogram/src/components/business-analysis/OverviewProfitCard.vue');
+const metricsCards = read('../miniprogram/src/components/business-analysis/OverviewMetricsCards.vue');
+const trendCard = read('../miniprogram/src/components/business-analysis/OverviewTrendCard.vue');
+const channelCard = read('../miniprogram/src/components/business-analysis/OverviewChannelCard.vue');
+const insightsCard = read('../miniprogram/src/components/business-analysis/OverviewInsightsCard.vue');
+const chart = read('../miniprogram/src/components/ReceiptChart.vue');
 const readme = read('../README.md');
 
 test('注册独立经营分析路由，不新增底部导航', () => {
@@ -112,10 +118,45 @@ test('弹层使用 wot-ui popup 的 modelValue 可见性契约', () => {
   assert.match(costEditor, /@update:model-value="\$emit\('update:visible', \$event\)"/);
 });
 
-test('README 版本号已递增并说明经营分析使用四个 Tab', () => {
-  assert.match(readme, /当前版本号 \*\*`1\.7\.3`\*\*/);
-  assert.equal(manifest.versionName, '1.7.3');
-  assert.equal(manifest.versionCode, '173');
+test('方案 A 经营概览：紧凑工具条、经营构成、运营效率与本月要点', () => {
+  assert.match(overview, /<overview-toolbar/);
+  assert.match(overview, /<overview-profit-card/);
+  assert.match(overview, /<overview-metrics-cards/);
+  assert.match(overview, /<overview-trend-card/);
+  assert.match(overview, /<overview-channel-card/);
+  assert.match(overview, /<overview-insights-card/);
+  assert.doesNotMatch(overview, /shortcut-row|shortcut-button|metric-three|metric-four/);
+  assert.match(profitCard, /view\.coverage\.count\.width/);
+  assert.match(profitCard, /view\.coverage\.sales\.width/);
+  assert.match(profitCard, /view\.reference\.text/);
+  assert.match(profitCard, /view\.unrecorded/);
+  assert.match(metricsCards, /经营构成/);
+  assert.match(metricsCards, /运营效率/);
+  assert.match(metricsCards, /composition\.formula/);
+  assert.match(trendCard, /trend-switch/);
+  assert.match(trendCard, /:average-value="stats\.averageValue"/);
+  assert.match(trendCard, /:highlight-index="stats\.peakIndex"/);
+  assert.match(channelCard, /stack-bar/);
+  assert.match(channelCard, /stack-segment--estimated/);
+  assert.match(channelCard, /recordedShareText/);
+  assert.match(insightsCard, /slice\(0, 3\)/);
+  assert.match(insightsCard, /查看全部/);
+  assert.match(insightsCard, /insight\.tag/);
+  assert.match(insightsCard, /insight\.title/);
+});
+
+test('ReceiptChart 新增均线和峰值标注 props，默认不影响旧调用', () => {
+  assert.match(chart, /averageValue:\s*\{\s*type:\s*Number,\s*default:\s*null\s*\}/);
+  assert.match(chart, /highlightIndex:\s*\{\s*type:\s*Number,\s*default:\s*-1\s*\}/);
+  assert.match(chart, /highlightLabel:\s*\{\s*type:\s*String,\s*default:\s*''\s*\}/);
+  assert.match(chart, /labelFontSize:\s*\{\s*type:\s*Number,\s*default:\s*10\s*\}/);
+});
+
+test('README 版本号已递增并说明经营概览方案 A', () => {
+  assert.match(readme, /当前版本号 \*\*`1\.7\.4`\*\*/);
+  assert.equal(manifest.versionName, '1.7.4');
+  assert.equal(manifest.versionCode, '174');
+  assert.match(readme, /经营概览按方案 A 重构/);
   assert.match(readme, /经营分析页改为顶部四个 Tab 切换/);
   assert.match(readme, /经营报表」「经营分析/);
 });

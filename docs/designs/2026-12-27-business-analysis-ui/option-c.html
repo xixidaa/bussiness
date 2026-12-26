@@ -1,0 +1,345 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>方案 C · 数据工作台</title>
+<style>
+* { box-sizing: border-box; margin: 0; padding: 0; }
+:root {
+  --bg: #eef3f5;
+  --card: #ffffff;
+  --ink: #112830;
+  --ink-2: #3d565f;
+  --muted: #72868d;
+  --line: #d8e4e8;
+  --line-soft: #e8f0f2;
+  --brand: #0c706b;
+  --brand-deep: #0b5754;
+  --mint: #e6f3f1;
+  --mint-2: #f2f8f7;
+  --red: #b83d4e;
+  --red-bg: #fcecee;
+  --green: #167c5d;
+  --green-bg: #e8f4ee;
+  --amber: #8e610e;
+  --amber-bg: #fff4db;
+  --blue: #346b9d;
+  --blue-bg: #eaf2f9;
+}
+html, body {
+  width: 390px;
+  background: #dbe5e8;
+  color: var(--ink);
+  font-family: "PingFang SC", "Hiragino Sans GB", -apple-system, sans-serif;
+  -webkit-font-smoothing: antialiased;
+  font-variant-numeric: tabular-nums;
+}
+.page { width: 390px; background: var(--bg); padding-bottom: 28px; }
+.label-bar { height: 34px; display: flex; align-items: center; justify-content: space-between; padding: 0 14px; background: #0e1c22; color: #eef6f7; font-size: 11.5px; letter-spacing: .3px; }
+.label-bar b { font-weight: 600; }
+.label-bar span:last-child { color: #9cb2b8; font-size: 10.5px; font-weight: 400; }
+
+/* 顶部 */
+.top {
+  background:
+    radial-gradient(circle at 94% -12%, rgba(65, 167, 153, .20), transparent 36%),
+    linear-gradient(155deg, #0b1f2a 0%, #0d2b36 55%, #10443f 100%);
+  color: #fff; padding-bottom: 0;
+}
+.statusbar { height: 42px; padding: 12px 20px 0 22px; display: flex; align-items: center; justify-content: space-between; font-family: "DIN Alternate", "Avenir Next", sans-serif; font-size: 14px; font-weight: 700; color: #f3faf9; }
+.sb-right { display: flex; align-items: center; gap: 5px; }
+.sig { display: flex; align-items: flex-end; gap: 2px; height: 12px; }
+.sig i { display: block; width: 2.5px; background: #f3faf9; border-radius: 1px; }
+.sig i:nth-child(1) { height: 4px; } .sig i:nth-child(2) { height: 6px; } .sig i:nth-child(3) { height: 9px; } .sig i:nth-child(4) { height: 12px; }
+.wifi { width: 13px; height: 10px; position: relative; overflow: hidden; }
+.wifi::before, .wifi::after { content: ""; position: absolute; left: 50%; border: 1.7px solid #f3faf9; border-bottom-color: transparent; border-left-color: transparent; border-radius: 50%; transform: translateX(-50%) rotate(-45deg); }
+.wifi::before { width: 14px; height: 14px; top: 1px; } .wifi::after { width: 7px; height: 7px; top: 5px; }
+.bat { width: 21px; height: 11px; border: 1.2px solid rgba(255,255,255,.78); border-radius: 3px; padding: 1.5px; position: relative; }
+.bat::after { content: ""; position: absolute; right: -3px; top: 3px; width: 2px; height: 4px; border-radius: 0 1px 1px 0; background: rgba(255,255,255,.7); }
+.bat i { display: block; width: 74%; height: 100%; background: #f3faf9; border-radius: 1px; }
+.sb-pct { font-size: 12px; }
+.navbar { height: 44px; position: relative; display: flex; align-items: center; justify-content: center; font-size: 17px; font-weight: 600; letter-spacing: .3px; color: #f7fbfa; }
+.back { position: absolute; left: 18px; top: 11px; width: 22px; height: 22px; }
+.back::before { content: ""; position: absolute; left: 8px; top: 5px; width: 10px; height: 10px; border-left: 2px solid #f3faf9; border-bottom: 2px solid #f3faf9; transform: rotate(45deg); border-radius: 1px; }
+.capsule { position: absolute; right: 10px; top: 6px; width: 88px; height: 32px; border: 1px solid rgba(255,255,255,.28); border-radius: 16px; background: rgba(255,255,255,.06); display: flex; align-items: center; justify-content: space-around; padding: 0 5px; }
+.capsule .dots { font-size: 15px; letter-spacing: 1.5px; transform: translateY(-3px); color: #f3faf9; }
+.capsule .divider { width: 1px; height: 18px; background: rgba(255,255,255,.22); }
+.capsule .ring { width: 15px; height: 15px; border: 1.7px solid #f3faf9; border-radius: 50%; position: relative; }
+.capsule .ring::after { content: ""; position: absolute; left: 3.5px; top: 3.5px; width: 5px; height: 5px; background: #f3faf9; border-radius: 50%; }
+.tabs-wrap { padding: 8px 12px 0; }
+.tabs { display: flex; align-items: stretch; gap: 0; border-bottom: 1px solid rgba(255,255,255,.14); }
+.tab { flex: 1; position: relative; text-align: center; padding: 10px 0 11px; font-size: 13px; color: #9fb9b9; font-weight: 500; }
+.tab.on { color: #fff; font-weight: 700; background: rgba(255,255,255,.075); border-radius: 8px 8px 0 0; }
+.tab.on::after { content: ""; position: absolute; left: 26%; right: 26%; bottom: -1px; height: 2.5px; border-radius: 2px 2px 0 0; background: #6dd4c1; }
+
+/* 通用 */
+.body { padding: 0 12px; }
+.card { background: var(--card); border: 1px solid var(--line); border-radius: 13px; box-shadow: 0 3px 10px rgba(16, 46, 53, .035); }
+.info { display: inline-flex; width: 13px; height: 13px; align-items: center; justify-content: center; border: 1px solid #9db0b5; border-radius: 50%; color: #7e9298; font-size: 8px; font-weight: 700; line-height: 1; font-style: normal; vertical-align: 1px; margin-left: 2px; flex-shrink: 0; }
+
+/* 控制条 */
+.controls { margin-top: 14px; padding: 9px 11px 8px; }
+.controls-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.period { display: flex; align-items: center; gap: 4px; }
+.p-btn { width: 24px; height: 24px; border: 1px solid #dce8eb; border-radius: 7px; background: #f7fafb; color: #55747c; display: inline-flex; align-items: center; justify-content: center; font-size: 16px; line-height: 1; }
+.p-btn.dis { opacity: .35; }
+.p-label { padding: 0 3px; font-size: 14px; font-weight: 700; color: var(--ink); white-space: nowrap; }
+.p-label small { font-size: 9px; color: #8da1a7; margin-left: 1px; }
+.mode { display: inline-flex; gap: 2px; padding: 2px; border-radius: 8px; background: #edf4f5; }
+.mode span { padding: 5px 9px; border-radius: 6px; font-size: 10.5px; color: #6c858c; white-space: nowrap; }
+.mode span.on { background: var(--brand-deep); color: #fff; font-weight: 600; }
+.controls-links { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-top: 7px; padding-top: 7px; border-top: 1px dashed #e0ebed; font-size: 10px; color: #81969c; }
+.controls-links .links { display: flex; align-items: center; gap: 12px; }
+.controls-links a { color: #1e6c66; font-weight: 600; text-decoration: none; }
+.controls-links .dotsep { width: 3px; height: 3px; border-radius: 50%; background: #c4d3d7; }
+
+/* 损益表主卡 */
+.pnl { margin-top: 12px; padding: 14px 15px 11px; }
+.pnl-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.pnl-title { display: flex; align-items: center; gap: 6px; color: #334e56; font-size: 13px; font-weight: 700; }
+.est-tag { padding: 2px 6px; border-radius: 5px; background: var(--amber-bg); color: var(--amber); font-size: 9.5px; font-weight: 600; letter-spacing: .2px; }
+.pnl-date { color: #82969c; font-size: 10px; white-space: nowrap; }
+.pnl-main { display: flex; align-items: flex-end; justify-content: space-between; gap: 10px; margin-top: 5px; }
+.pnl-amount { font-family: "DIN Alternate", "Avenir Next", sans-serif; font-size: 45px; line-height: 1.08; font-weight: 700; color: #0d3d3e; letter-spacing: .2px; white-space: nowrap; }
+.pnl-side { padding-bottom: 3px; text-align: right; }
+.pnl-yield { font-size: 10.5px; color: #7e9399; }
+.pnl-yield b { margin-left: 5px; font-family: "DIN Alternate", sans-serif; font-size: 18px; color: #17363c; font-weight: 700; }
+.pnl-delta { margin-top: 4px; font-size: 10px; color: #7c9097; white-space: nowrap; }
+.pnl-delta b { color: var(--red); font-weight: 700; margin-right: 3px; }
+.pnl-rule { height: 1px; background: var(--line-soft); margin: 11px 0 2px; }
+.pnl-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; padding: 9px 0 8px; border-bottom: 1px solid #eef4f5; }
+.pnl-row:last-of-type { border-bottom: 0; }
+.pnl-l { display: flex; align-items: center; gap: 2px; color: #39545c; font-size: 12px; line-height: 1.35; padding-top: 1px; }
+.pnl-sub { margin-top: 3px; color: #879ba1; font-size: 9.5px; line-height: 1.35; }
+.pnl-v { font-family: "DIN Alternate", sans-serif; font-size: 18px; line-height: 1.3; font-weight: 700; color: #17343a; white-space: nowrap; text-align: right; }
+.pnl-v.neg { color: #b5524c; }
+.cover-box { margin-top: 6px; padding: 9px 10px 8px; border-radius: 9px; background: #f4f9f9; border: 1px solid #e4eff0; }
+.cover-top { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 7px; color: #47656d; font-size: 10.5px; font-weight: 600; }
+.cover-top span:last-child { color: #1b6e65; font-size: 9.8px; font-weight: 500; }
+.cover-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
+.cover-item .l { display: flex; justify-content: space-between; font-size: 9.5px; color: #7c9298; }
+.cover-item .l b { color: #294d53; font-family: "DIN Alternate", sans-serif; font-size: 11px; }
+.track { height: 4px; margin-top: 4px; border-radius: 99px; background: #e0edee; overflow: hidden; }
+.track i { display: block; height: 100%; border-radius: 99px; background: linear-gradient(90deg, #48b4a3, #0c766e); }
+.pnl-alert { display: flex; align-items: flex-start; gap: 6px; margin-top: 8px; padding: 7px 9px; border-radius: 8px; background: #fff6e4; color: #805e1b; font-size: 10px; line-height: 1.45; }
+.pnl-alert .dot { flex: 0 0 5px; width: 5px; height: 5px; margin-top: 4px; border-radius: 50%; background: #d49b3a; }
+.pnl-alert b { font-weight: 700; }
+
+/* 关键指标条 */
+.kpi-card { margin-top: 12px; padding: 11px 0 10px; }
+.kpi-head { display: flex; align-items: center; justify-content: space-between; padding: 0 13px 9px; color: #304d55; font-size: 12px; font-weight: 700; }
+.kpi-head span:last-child { color: #879ba1; font-size: 9.5px; font-weight: 400; }
+.kpi-grid { display: grid; grid-template-columns: 1fr 1fr 1fr 1fr; }
+.kpi { padding: 0 8px; min-width: 0; border-left: 1px solid var(--line-soft); }
+.kpi:first-child { border-left: 0; padding-left: 13px; }
+.kpi:last-child { padding-right: 11px; }
+.kpi .k { color: #7d9298; font-size: 9.5px; line-height: 1.3; white-space: nowrap; }
+.kpi .v { margin-top: 4px; color: #16343a; font-family: "DIN Alternate", "PingFang SC", sans-serif; font-size: 18px; line-height: 1.15; font-weight: 700; white-space: nowrap; }
+.kpi .v small { font-family: "PingFang SC", sans-serif; font-size: 9.5px; font-weight: 400; color: #6f858b; margin-left: 1px; }
+.kpi .d { margin-top: 3px; color: #738a90; font-size: 9px; line-height: 1.3; white-space: nowrap; }
+.kpi .d .u { color: #b14b4d; }
+.kpi .d .n { color: #1e7b63; }
+
+/* 图表 */
+.chart-card { margin-top: 12px; padding: 14px 14px 10px; }
+.card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.card-title { color: #203e46; font-size: 14px; font-weight: 700; line-height: 1.3; }
+.card-sub { margin-top: 3px; color: #84989e; font-size: 9.8px; line-height: 1.4; }
+.switch { display: inline-flex; gap: 2px; padding: 2px; border-radius: 7px; background: #edf4f5; flex-shrink: 0; }
+.switch span { padding: 4px 9px; border-radius: 5px; font-size: 10px; color: #6c848b; white-space: nowrap; }
+.switch span.on { background: #fff; color: #0c625d; font-weight: 700; box-shadow: 0 1px 3px rgba(20,65,70,.12); }
+.chart-svg { display: block; width: 100%; height: 176px; margin-top: 2px; overflow: visible; }
+.chart-summary { display: grid; grid-template-columns: 1fr 1fr 1fr; margin-top: 6px; border-top: 1px solid var(--line-soft); }
+.chart-stat { padding: 8px 8px 0; border-left: 1px solid var(--line-soft); min-width: 0; }
+.chart-stat:first-child { border-left: 0; padding-left: 0; }
+.chart-stat .l { color: #879ba1; font-size: 9px; }
+.chart-stat .v { margin-top: 2px; color: #25464c; font-family: "DIN Alternate", "PingFang SC", sans-serif; font-size: 12px; font-weight: 700; white-space: nowrap; }
+.chart-stat .v em { font-style: normal; color: #0c6f66; }
+
+/* 渠道 */
+.channel-card { margin-top: 12px; padding: 14px 14px 10px; }
+.channel-card .card-head { align-items: center; }
+.recorded-note { color: #7c9298; font-size: 9.5px; white-space: nowrap; }
+.chan-stack { display: flex; width: 100%; height: 8px; gap: 1.5px; margin: 12px 0 10px; border-radius: 99px; overflow: hidden; background: #e5eff0; }
+.chan-stack i { display: block; height: 100%; }
+.chan-stack .unrec { background-image: repeating-linear-gradient(135deg, #b9c9cb 0 2.5px, #e7eff0 2.5px 5px); background-color: #dfe9ea; }
+.chan-head { display: grid; grid-template-columns: 76px 1fr 82px 42px; align-items: center; gap: 8px; padding: 0 0 5px; color: #91a3a8; font-size: 9px; }
+.chan-head span:nth-child(3), .chan-head span:nth-child(4) { text-align: right; }
+.chan-row { display: grid; grid-template-columns: 76px 1fr 82px 42px; align-items: center; gap: 8px; min-height: 29px; border-top: 1px solid #eff4f5; font-size: 11px; }
+.chan-name { display: flex; align-items: center; gap: 6px; color: #2f4d54; white-space: nowrap; }
+.chan-dot { width: 6px; height: 6px; border-radius: 50%; flex-shrink: 0; }
+.chan-track { height: 5px; border-radius: 99px; background: #edf4f5; overflow: hidden; }
+.chan-track i { display: block; height: 100%; border-radius: 99px; }
+.chan-amt { color: #1e3d43; font-family: "DIN Alternate", sans-serif; font-size: 11px; font-weight: 700; text-align: right; white-space: nowrap; }
+.chan-pct { color: #6f868c; font-family: "DIN Alternate", sans-serif; font-size: 10px; text-align: right; white-space: nowrap; }
+.chan-row.estimate { margin-top: 3px; padding-top: 3px; border-top: 1px dashed #d6e2e5; color: #7d9298; }
+.chan-row.estimate .chan-name { color: #7d9298; }
+.chan-row.estimate .chan-amt { color: #6b8389; font-weight: 600; }
+.chan-foot { margin-top: 4px; color: #8ea0a6; font-size: 9.5px; line-height: 1.45; }
+
+/* 经营提示 */
+.alerts-card { margin-top: 12px; padding: 14px 14px 11px; }
+.alerts-card .card-head { align-items: flex-end; }
+.alerts-list { margin-top: 5px; }
+.alert-item { display: flex; align-items: flex-start; gap: 9px; padding: 10px 0; border-top: 1px solid #eef4f5; }
+.alert-tag { flex: 0 0 36px; padding: 2px 0; border-radius: 5px; text-align: center; font-size: 9.5px; font-weight: 600; line-height: 1.45; }
+.alert-tag.good { background: var(--green-bg); color: var(--green); }
+.alert-tag.warn { background: var(--amber-bg); color: var(--amber); }
+.alert-tag.info { background: var(--blue-bg); color: var(--blue); }
+.alert-text { flex: 1; color: #5c747b; font-size: 10.5px; line-height: 1.55; }
+.alert-text b { color: #2e4d54; font-weight: 700; }
+.alerts-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding-top: 9px; border-top: 1px solid #eef4f5; color: #91a3a8; font-size: 9.5px; }
+.alerts-foot a { color: #1d6d65; font-weight: 600; text-decoration: none; white-space: nowrap; }
+.page-foot { margin-top: 16px; padding: 0 5px; text-align: center; color: #8fa2a8; font-size: 9px; line-height: 1.5; }
+</style>
+</head>
+<body>
+<div class="page">
+  <div class="label-bar"><b>方案 C · 数据工作台</b><span>经营概览 · 损益表结构</span></div>
+
+  <div class="top">
+    <div class="statusbar">
+      <span>00:56</span>
+      <div class="sb-right"><span class="sig"><i></i><i></i><i></i><i></i></span><span class="wifi"></span><span class="sb-pct">82%</span><span class="bat"><i></i></span></div>
+    </div>
+    <div class="navbar"><span class="back"></span>经营分析<div class="capsule"><span class="dots">•••</span><span class="divider"></span><span class="ring"></span></div></div>
+    <div class="tabs-wrap">
+      <div class="tabs"><div class="tab on">经营概览</div><div class="tab">收益对比</div><div class="tab">成本费用</div><div class="tab">模拟测算</div></div>
+    </div>
+  </div>
+
+  <div class="body">
+    <!-- 控制条 -->
+    <div class="card controls">
+      <div class="controls-row">
+        <div class="period"><span class="p-btn">‹</span><span class="p-label">2026年12月<small>▾</small></span><span class="p-btn dis">›</span></div>
+        <div class="mode"><span class="on">累计测算</span><span>全月预测</span></div>
+      </div>
+      <div class="controls-links">
+        <span>统计截止 2026-12-27</span>
+        <div class="links"><a>分析设置</a><span class="dotsep"></span><a>费用配置</a></div>
+      </div>
+    </div>
+
+    <!-- 损益表 -->
+    <div class="card pnl">
+      <div class="pnl-head">
+        <div class="pnl-title">12 月经营损益 <span class="est-tag">估算</span> <span class="info">i</span></div>
+        <span class="pnl-date">截至 12 / 27</span>
+      </div>
+      <div class="pnl-main">
+        <div class="pnl-amount">¥399.35</div>
+        <div class="pnl-side"><div class="pnl-yield">收益率 <b>2.54%</b></div><div class="pnl-delta"><b>↑ 86.9%</b> 较上月同期 · +¥185.63</div></div>
+      </div>
+      <div class="pnl-rule"></div>
+      <div class="pnl-row">
+        <div><div class="pnl-l">营业额估算 <span class="info">i</span></div><div class="pnl-sub">含未记录收入估算 ¥785.02</div></div>
+        <div class="pnl-v">¥15,700.47</div>
+      </div>
+      <div class="pnl-row">
+        <div><div class="pnl-l">商品毛利估算 <span class="info">i</span></div><div class="pnl-sub">毛利率 13.18% · 未填部分按参考值估算</div></div>
+        <div class="pnl-v">¥2,068.70</div>
+      </div>
+      <div class="pnl-row">
+        <div><div class="pnl-l">经营成本 <span class="info">i</span></div><div class="pnl-sub">整月预计成本 ¥1,916.66 · 占营业额 10.6%</div></div>
+        <div class="pnl-v neg">−¥1,669.35</div>
+      </div>
+      <div class="cover-box">
+        <div class="cover-top"><span>估算依据</span><span>参考毛利率 13.18% · 样本加权</span></div>
+        <div class="cover-grid">
+          <div class="cover-item"><div class="l"><span>笔数覆盖</span><b>51.0%</b></div><div class="track"><i style="width:51%"></i></div></div>
+          <div class="cover-item"><div class="l"><span>销售额覆盖</span><b>61.4%</b></div><div class="track"><i style="width:61.4%"></i></div></div>
+        </div>
+      </div>
+      <div class="pnl-alert"><span class="dot"></span><span>含未记录收入估算 <b>¥785.02</b>（5.0%），未计入已记录收款。</span></div>
+    </div>
+
+    <!-- 关键指标 -->
+    <div class="card kpi-card">
+      <div class="kpi-head"><span>关键运营指标</span><span>较上月同期</span></div>
+      <div class="kpi-grid">
+        <div class="kpi"><div class="k">收款笔数</div><div class="v">460<small>笔</small></div><div class="d"><span class="u">↑ +19.5%</span></div></div>
+        <div class="kpi"><div class="k">客单价</div><div class="v">¥32.42</div><div class="d"><span class="n">↓ −11.9%</span></div></div>
+        <div class="kpi"><div class="k">综合毛利率</div><div class="v">13.18%</div><div class="d"><span class="u">+0.2pt</span></div></div>
+        <div class="kpi"><div class="k">日均营业额</div><div class="v">¥581.50</div><div class="d"><span class="u">↑ +5.3%</span></div></div>
+      </div>
+    </div>
+
+    <!-- 走势 -->
+    <div class="card chart-card">
+      <div class="card-head">
+        <div><div class="card-title">每日收款走势</div><div class="card-sub">12 月 1 日 — 12 月 27 日 · 按日</div></div>
+        <div class="switch"><span class="on">收款</span><span>毛利</span></div>
+      </div>
+      <svg id="chartC" class="chart-svg" viewBox="0 0 330 176" preserveAspectRatio="none"></svg>
+      <div class="chart-summary">
+        <div class="chart-stat"><div class="l">日均</div><div class="v">¥581.50</div></div>
+        <div class="chart-stat"><div class="l">峰值 · 12/17</div><div class="v"><em>¥2,020</em></div></div>
+        <div class="chart-stat"><div class="l">最新 · 12/27</div><div class="v">¥1,280</div></div>
+      </div>
+    </div>
+
+    <!-- 渠道 -->
+    <div class="card channel-card">
+      <div class="card-head"><div><div class="card-title">渠道结构</div><div class="card-sub">按营业额估算计算占比</div></div><span class="recorded-note">已记录 95.0%</span></div>
+      <div class="chan-stack"><i style="width:68.2%;background:#1a7a68"></i><i style="width:7.7%;background:#4d7fbe"></i><i style="width:4.4%;background:#cc913e"></i><i style="width:14.8%;background:#8763b3"></i><i class="unrec" style="width:5%"></i></div>
+      <div class="chan-head"><span>渠道</span><span></span><span>营业额</span><span>占比</span></div>
+      <div class="chan-row"><div class="chan-name"><span class="chan-dot" style="background:#1a7a68"></span>微信</div><div class="chan-track"><i style="width:68.2%;background:#1a7a68"></i></div><div class="chan-amt">¥10,705.30</div><div class="chan-pct">68.2%</div></div>
+      <div class="chan-row"><div class="chan-name"><span class="chan-dot" style="background:#4d7fbe"></span>支付宝</div><div class="chan-track"><i style="width:7.7%;background:#4d7fbe"></i></div><div class="chan-amt">¥1,203.15</div><div class="chan-pct">7.7%</div></div>
+      <div class="chan-row"><div class="chan-name"><span class="chan-dot" style="background:#cc913e"></span>现金</div><div class="chan-track"><i style="width:4.4%;background:#cc913e"></i></div><div class="chan-amt">¥690.00</div><div class="chan-pct">4.4%</div></div>
+      <div class="chan-row"><div class="chan-name"><span class="chan-dot" style="background:#8763b3"></span>其他</div><div class="chan-track"><i style="width:14.8%;background:#8763b3"></i></div><div class="chan-amt">¥2,317.00</div><div class="chan-pct">14.8%</div></div>
+      <div class="chan-row estimate"><div class="chan-name"><span class="chan-dot" style="background:#c5d4d6"></span>未记录收入</div><div class="chan-track"><i style="width:5%;background-image:repeating-linear-gradient(135deg,#9fb4b8 0 2px,#e4edee 2px 4px)"></i></div><div class="chan-amt">¥785.02</div><div class="chan-pct">5.0%</div></div>
+      <div class="chan-foot">未记录收入为估算项，单列展示，不计入已记录收款。</div>
+    </div>
+
+    <!-- 提示 -->
+    <div class="card alerts-card">
+      <div class="card-head"><div><div class="card-title">经营提示</div><div class="card-sub">规则化提示，不代表确定原因</div></div><span class="recorded-note">3 条</span></div>
+      <div class="alerts-list">
+        <div class="alert-item"><span class="alert-tag good">盈利</span><div class="alert-text">经营收益 <b>¥399.35</b>，收益率 2.54%，已覆盖配置成本；较上月同期增加 ¥185.63。</div></div>
+        <div class="alert-item"><span class="alert-tag warn">覆盖</span><div class="alert-text">销售额覆盖 <b>61.4%</b>（234/460 笔），未填部分按 <b>13.18%</b> 参考毛利率估算。</div></div>
+        <div class="alert-item"><span class="alert-tag info">量价</span><div class="alert-text">笔数 +19.5%、客单价 −11.9%；拆解：笔数影响 <b>+¥2,759.90</b>，客单价影响 <b>−¥2,011.93</b>。</div></div>
+      </div>
+      <div class="alerts-foot"><span>以上为经营估算，非会计审计净利润</span><a>查看全部 5 条 ›</a></div>
+    </div>
+
+    <div class="page-foot">数据口径以「分析设置」与「费用配置」为准 · 更新于 12 月 27 日</div>
+  </div>
+</div>
+
+<script>
+(function drawChartC() {
+  const svg = document.getElementById('chartC');
+  if (!svg) return;
+  const data = [420, 330, 520, 290, 330, 480, 730, 310, 270, 480, 300, 360, 450, 610, 470, 2020, 480, 520, 760, 680, 420, 620, 880, 560, 860, 680, 1280];
+  const W = 330, H = 176, L = 33, R = 8, T = 24, B = 22, max = 3000;
+  const base = H - B;
+  const y = v => base - (v / max) * (base - T);
+  const step = (W - L - R) / data.length;
+  const bw = 7;
+  let html = `<defs><linearGradient id="barC" x1="0" y1="0" x2="0" y2="1"><stop offset="0%" stop-color="#1a8b7d"/><stop offset="100%" stop-color="#66c4b7" stop-opacity=".72"/></linearGradient></defs>`;
+  [0, 1000, 2000, 3000].forEach(v => {
+    html += `<line x1="${L}" y1="${y(v)}" x2="${W - R}" y2="${y(v)}" stroke="#e6eff1" stroke-width="1"/>`;
+    html += `<text x="${L - 7}" y="${y(v) + 3}" text-anchor="end" font-size="9" fill="#94a7ad" font-family="DIN Alternate, sans-serif">${v === 0 ? '0' : (v / 1000) + 'k'}</text>`;
+  });
+  data.forEach((v, i) => {
+    const cx = L + step * (i + 0.5);
+    const h = Math.max(2, base - y(v));
+    const fill = i === 15 ? '#0b625d' : i === data.length - 1 ? '#3b8e9f' : 'url(#barC)';
+    html += `<rect x="${(cx - bw / 2).toFixed(1)}" y="${(base - h).toFixed(1)}" width="${bw}" height="${h.toFixed(1)}" rx="2" fill="${fill}"/>`;
+  });
+  html += `<line x1="${L}" y1="${y(581.5)}" x2="${W - R}" y2="${y(581.5)}" stroke="#c38e3e" stroke-width="1" stroke-dasharray="3 4"/>`;
+  html += `<text x="${L + 2}" y="12" font-size="9" fill="#a87931">虚线 · 日均 ¥581.50</text>`;
+  const peakX = L + step * (15 + 0.5);
+  html += `<line x1="${peakX}" y1="${y(2020) - 8}" x2="${peakX}" y2="${base}" stroke="#9abfc0" stroke-width="1" stroke-dasharray="2 3"/>`;
+  html += `<rect x="${peakX - 36}" y="${y(2020) - 25}" width="72" height="16" rx="5" fill="#143f42"/>`;
+  html += `<text x="${peakX}" y="${y(2020) - 14}" text-anchor="middle" font-size="8.6" fill="#f1fbfa" font-family="PingFang SC, sans-serif">17日 ¥2,020</text>`;
+  [0, 7, 13, 20, 26].forEach(i => {
+    const cx = L + step * (i + 0.5);
+    html += `<text x="${cx}" y="${H - 5}" text-anchor="middle" font-size="9" fill="#90a4aa">${i + 1}日</text>`;
+  });
+  svg.innerHTML = html;
+})();
+</script>
+</body>
+</html>

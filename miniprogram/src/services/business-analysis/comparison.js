@@ -69,54 +69,50 @@ function coverageText(summary) {
 export function buildInsights({ summary, comparison = null }) {
   if (!summary) return [];
   const insights = [];
+  const add = (key, tag, title, tone, text, priority) => {
+    insights.push({ key, tag, title, tone, text, priority });
+  };
   if (summary.P == null) {
-    insights.push({ tone: 'warn', text: '经营收益待配置：参考毛利率缺失，暂不能计算经营收益。' });
+    add('net', '待配置', '经营收益待配置', 'warn', '经营收益待配置：参考毛利率缺失，暂不能计算经营收益。', 10);
   } else if (summary.P < 0) {
-    insights.push({
-      tone: 'bad',
-      text: `经营收益为 ${formatMoneyCents(summary.P)}，当前估算尚未覆盖经营成本。`
-    });
+    add('net', '亏损', '尚未覆盖经营成本', 'bad',
+      `经营收益为 ${formatMoneyCents(summary.P)}，当前估算尚未覆盖经营成本。`, 10);
   } else {
-    insights.push({
-      tone: 'good',
-      text: `经营收益为 ${formatMoneyCents(summary.P)}，当前估算已覆盖已配置成本。`
-    });
+    add('net', '盈利', '已覆盖经营成本', 'good',
+      `经营收益为 ${formatMoneyCents(summary.P)}，当前估算已覆盖已配置成本。`, 10);
   }
   if (!summary.costComplete) {
-    insights.push({ tone: 'warn', text: '成本未完整配置，收益仅按已配置成本测算，可能高估。' });
+    add('costIncomplete', '成本', '成本未完整配置', 'warn',
+      '成本未完整配置，收益仅按已配置成本测算，可能高估。', 20);
   }
   if (summary.coverage && (summary.coverage.count != null || summary.coverage.sales != null)) {
     const lowCount = summary.coverage.count != null && summary.coverage.count < 0.8;
     const lowSales = summary.coverage.sales != null && summary.coverage.sales < 0.8;
     if (lowCount || lowSales) {
-      insights.push({ tone: 'warn', text: `毛利覆盖不足：${coverageText(summary)}，估算不确定性较高。` });
+      add('coverage', '覆盖', '毛利覆盖偏低', 'warn',
+        `毛利覆盖不足：${coverageText(summary)}，估算不确定性较高。`, 30);
     }
   }
   if (summary.U > 0) {
-    insights.push({
-      tone: 'info',
-      text: `营业额含未记录收入估算 ${formatMoneyCents(summary.U)}（缺失比例 ${formatPercentValue(summary.rBps / 10000, 2)}），该部分不是已收款。`
-    });
+    add('unrecorded', '估算', '含未记录收入估算', 'info',
+      `营业额含未记录收入估算 ${formatMoneyCents(summary.U)}（缺失比例 ${formatPercentValue(summary.rBps / 10000, 2)}），该部分不是已收款。`, 50);
   }
   if (comparison?.peopleDelta != null && comparison?.ticketDelta != null) {
     const { peopleDelta, ticketDelta } = comparison;
     let pattern = '';
-    if (peopleDelta < 0 && ticketDelta > 0) pattern = '笔数下降、客单价上升';
-    else if (peopleDelta > 0 && ticketDelta < 0) pattern = '笔数上升、客单价下降';
-    else if (peopleDelta > 0 && ticketDelta > 0) pattern = '笔数与客单价均上升';
-    else if (peopleDelta < 0 && ticketDelta < 0) pattern = '笔数与客单价均下降';
+    let title = '量价变化';
+    if (peopleDelta < 0 && ticketDelta > 0) { pattern = '笔数下降、客单价上升'; title = '量减价升'; }
+    else if (peopleDelta > 0 && ticketDelta < 0) { pattern = '笔数上升、客单价下降'; title = '量增价减'; }
+    else if (peopleDelta > 0 && ticketDelta > 0) { pattern = '笔数与客单价均上升'; title = '量价齐升'; }
+    else if (peopleDelta < 0 && ticketDelta < 0) { pattern = '笔数与客单价均下降'; title = '量价齐跌'; }
     if (pattern) {
-      insights.push({
-        tone: 'info',
-        text: `量价拆解显示：${pattern}；笔数影响 ${formatSignedMoneyCents(comparison.countEffect)}，客单价影响 ${formatSignedMoneyCents(comparison.ticketEffect)}。以上为同期变化拆解，不代表确定原因。`
-      });
+      add('priceVolume', '量价', title, 'info',
+        `量价拆解显示：${pattern}；笔数影响 ${formatSignedMoneyCents(comparison.countEffect)}，客单价影响 ${formatSignedMoneyCents(comparison.ticketEffect)}。以上为同期变化拆解，不代表确定原因。`, 40);
     }
   }
   if (summary.C > 0 && summary.S > 0) {
-    insights.push({
-      tone: 'info',
-      text: `经营成本占营业额 ${formatPercentValue(summary.costRatio, 1)}。`
-    });
+    add('costRatio', '成本', '经营成本占比', 'info',
+      `经营成本占营业额 ${formatPercentValue(summary.costRatio, 1)}。`, 60);
   }
   return insights.slice(0, 5);
 }

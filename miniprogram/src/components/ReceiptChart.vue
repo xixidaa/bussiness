@@ -11,7 +11,10 @@ const props = defineProps({
   area: { type: Boolean, default: true },
   selectable: { type: Boolean, default: true },
   selectedIndex: { type: Number, default: -1 },
-  labelFontSize: { type: Number, default: 10 }
+  labelFontSize: { type: Number, default: 10 },
+  averageValue: { type: Number, default: null },
+  highlightIndex: { type: Number, default: -1 },
+  highlightLabel: { type: String, default: '' }
 });
 const emit = defineEmits(['select']);
 const instance = getCurrentInstance().proxy;
@@ -64,6 +67,21 @@ function drawTrend({ ctx, width, height }) {
     ctx.lineTo(width - padding.right, lineY);
     ctx.stroke();
     ctx.fillText(labelValue(level), padding.left - 6, lineY);
+  }
+
+  if (!props.bars && props.averageValue != null && Number.isFinite(props.averageValue)) {
+    const averageY = y(props.averageValue);
+    if (averageY >= padding.top && averageY <= bottom) {
+      ctx.save();
+      ctx.strokeStyle = resolveChartColor('#d2993f', dark);
+      ctx.lineWidth = 1;
+      ctx.setLineDash([3, 4]);
+      ctx.beginPath();
+      ctx.moveTo(padding.left, averageY);
+      ctx.lineTo(width - padding.right, averageY);
+      ctx.stroke();
+      ctx.restore();
+    }
   }
 
   const indices = new Set(Array.from({ length: Math.min(5, count) }, (_, index) =>
@@ -171,6 +189,51 @@ function drawTrend({ ctx, width, height }) {
       ctx.restore();
     }
   });
+
+  if (!props.bars && props.highlightIndex >= 0 && props.highlightIndex < count) {
+    const point = props.series[0]?.points?.[props.highlightIndex];
+    const value = point?.value;
+    if (Number.isFinite(value)) {
+      const px = x(props.highlightIndex);
+      const py = y(value);
+      const color = resolveChartColor(props.series[0]?.color ?? '#0f766e', dark);
+      ctx.save();
+      ctx.fillStyle = palette.pointFill;
+      ctx.strokeStyle = color;
+      ctx.lineWidth = 2;
+      ctx.beginPath();
+      ctx.arc(px, py, 4.5, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      if (props.highlightLabel) {
+        ctx.font = `${props.labelFontSize}px sans-serif`;
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        const textWidth = ctx.measureText(props.highlightLabel).width;
+        const bubbleWidth = Math.min(width - padding.left - padding.right, textWidth + 14);
+        const bubbleHeight = 20;
+        const bubbleX = Math.max(padding.left, Math.min(width - padding.right - bubbleWidth, px - bubbleWidth / 2));
+        const bubbleY = Math.max(2, py - 29);
+        const radius = 5;
+        ctx.fillStyle = dark ? '#e7f0ed' : '#103c3e';
+        ctx.beginPath();
+        ctx.moveTo(bubbleX + radius, bubbleY);
+        ctx.lineTo(bubbleX + bubbleWidth - radius, bubbleY);
+        ctx.quadraticCurveTo(bubbleX + bubbleWidth, bubbleY, bubbleX + bubbleWidth, bubbleY + radius);
+        ctx.lineTo(bubbleX + bubbleWidth, bubbleY + bubbleHeight - radius);
+        ctx.quadraticCurveTo(bubbleX + bubbleWidth, bubbleY + bubbleHeight, bubbleX + bubbleWidth - radius, bubbleY + bubbleHeight);
+        ctx.lineTo(bubbleX + radius, bubbleY + bubbleHeight);
+        ctx.quadraticCurveTo(bubbleX, bubbleY + bubbleHeight, bubbleX, bubbleY + bubbleHeight - radius);
+        ctx.lineTo(bubbleX, bubbleY + radius);
+        ctx.quadraticCurveTo(bubbleX, bubbleY, bubbleX + radius, bubbleY);
+        ctx.closePath();
+        ctx.fill();
+        ctx.fillStyle = dark ? '#103c3e' : '#ffffff';
+        ctx.fillText(props.highlightLabel, bubbleX + bubbleWidth / 2, bubbleY + bubbleHeight / 2 + 0.5);
+      }
+      ctx.restore();
+    }
+  }
 }
 
 function drawShare({ ctx, width, height }) {
@@ -237,7 +300,10 @@ onBeforeUnmount(() => {
   uni.offWindowResize(measure);
 });
 
-watch(() => [props.labels, props.series, props.slices, props.bars, props.area, props.selectedIndex, props.labelFontSize, systemTheme.value], render);
+watch(() => [
+  props.labels, props.series, props.slices, props.bars, props.area, props.selectedIndex, props.labelFontSize,
+  props.averageValue, props.highlightIndex, props.highlightLabel, systemTheme.value
+], render);
 </script>
 
 <template>
