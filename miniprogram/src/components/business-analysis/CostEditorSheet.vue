@@ -426,29 +426,29 @@ async function deleteActual(row) {
 <style scoped lang="scss">
 .cost-editor-sheet { box-sizing: border-box; max-height: 86vh; overflow-y: auto; padding: 30rpx 28rpx calc(30rpx + env(safe-area-inset-bottom)); background: var(--app-card); }
 .cost-editor-head { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
-.cost-editor-title { color: var(--app-text); font-size: 36rpx; font-weight: 800; }
-.cost-editor-close { color: var(--app-link); font-size: 27rpx; font-weight: 600; }
+.cost-editor-title { color: var(--app-text); font-size: 21px; font-weight: 800; }
+.cost-editor-close { color: var(--app-link); font-size: 16px; font-weight: 600; }
 .cost-scope-row { display: flex; flex-wrap: wrap; gap: 10rpx; margin-top: 20rpx; }
-.cost-scope-chip { padding: 12rpx 20rpx; border: 1rpx solid var(--app-border); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text-2); font-size: 26rpx; }
+.cost-scope-chip { padding: 12rpx 20rpx; border: 1rpx solid var(--app-border); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text-2); font-size: 16px; }
 .cost-scope-chip--on { border-color: var(--app-brand-border-3); background: var(--app-brand-bg); color: var(--app-brand-strong); font-weight: 700; }
-.cost-current { white-space:pre-line; margin-top: 16rpx; padding: 14rpx 18rpx; border-radius: 12rpx; background: var(--app-surface); color: var(--app-text-muted); font-size: 25rpx; line-height: 1.45; }
+.cost-current { white-space:pre-line; margin-top: 16rpx; padding: 14rpx 18rpx; border-radius: 12rpx; background: var(--app-surface); color: var(--app-text-muted); font-size: 16px; line-height: 1.45; }
 .cost-field { margin-top: 20rpx; }
-.cost-field-label { display: block; margin-bottom: 8rpx; color: var(--app-label); font-size: 26rpx; font-weight: 600; }
+.cost-field-label { display: block; margin-bottom: 8rpx; color: var(--app-label); font-size: 16px; font-weight: 600; }
 .cost-field-label--gap { margin-top: 18rpx; }
-.cost-input { box-sizing: border-box; width: 100%; min-height: 76rpx; padding: 0 18rpx; border: 1rpx solid var(--app-border-input); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text); font-size: 29rpx; }
-.cost-field-hint { display: block; margin-top: 8rpx; color: var(--app-text-muted); font-size: 23rpx; line-height: 1.45; }
-.cost-date { box-sizing: border-box; min-height: 76rpx; padding: 20rpx 18rpx; border: 1rpx solid var(--app-border-input); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text); font-size: 29rpx; }
+.cost-input { box-sizing: border-box; width: 100%; min-height: 76rpx; padding: 0 18rpx; border: 1rpx solid var(--app-border-input); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text); font-size: 17px; }
+.cost-field-hint { display: block; margin-top: 8rpx; color: var(--app-text-muted); font-size: 16px; line-height: 1.45; }
+.cost-date { box-sizing: border-box; min-height: 76rpx; padding: 20rpx 18rpx; border: 1rpx solid var(--app-border-input); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text); font-size: 17px; }
 .cost-actual-list { margin-top: 22rpx; }
 .cost-actual-row { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; margin-top: 10rpx; padding: 16rpx 18rpx; border: 1rpx solid var(--app-border); border-radius: 14rpx; background: var(--app-surface); }
 .cost-actual-row--on { border-color: var(--app-brand-border-3); background: var(--app-brand-bg); }
 .cost-actual-main { display: flex; align-items: center; flex-wrap: wrap; gap: 8rpx 14rpx; min-width: 0; flex: 1; }
-.cost-actual-date { color: var(--app-text); font-size: 26rpx; font-weight: 600; }
-.cost-actual-amount { color: var(--app-text); font-size: 27rpx; font-weight: 700; font-variant-numeric: tabular-nums; }
-.cost-actual-note { color: var(--app-text-muted); font-size: 23rpx; }
-.cost-actual-delete { flex-shrink: 0; color: var(--app-danger); font-size: 25rpx; font-weight: 600; }
-.cost-error { display: block; margin-top: 18rpx; color: var(--app-danger); font-size: 26rpx; line-height: 1.45; }
+.cost-actual-date { color: var(--app-text); font-size: 16px; font-weight: 600; }
+.cost-actual-amount { color: var(--app-text); font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
+.cost-actual-note { color: var(--app-text-muted); font-size: 16px; }
+.cost-actual-delete { flex-shrink: 0; color: var(--app-danger); font-size: 16px; font-weight: 600; }
+.cost-error { display: block; margin-top: 18rpx; color: var(--app-danger); font-size: 16px; line-height: 1.45; }
 .cost-actions { display: grid; grid-template-columns: 1fr 1.6fr; gap: 14rpx; margin-top: 26rpx; }
-.cost-btn { display: flex; align-items: center; justify-content: center; min-height: 82rpx; border-radius: 16rpx; font-size: 28rpx; font-weight: 700; }
+.cost-btn { display: flex; align-items: center; justify-content: center; min-height: 82rpx; border-radius: 16rpx; font-size: 17px; font-weight: 700; }
 .cost-btn--ghost { background: var(--app-surface-2); color: var(--app-text-2); }
 .cost-btn--primary { background: var(--app-brand-btn); color: #fff; }
 .cost-btn--disabled { opacity: .6; }

@@ -24,6 +24,25 @@ const monthPickerRef = ref(null);
 const targetText = ref('0.00');
 const ticketText = ref('');
 
+const simulationHelp = {
+  margin: {
+    title: '能赚多少？',
+    content: '经营收益 = 营业额 × 毛利率 − 经营成本。可按月或按年试算，下面两项也会沿用这个毛利率。\n\n例如毛利率 20%，每月卖 3 万元，扣掉 4,000 元成本，能赚 2,000 元。'
+  },
+  target: {
+    title: '想赚这么多，要卖多少？',
+    content: '目标月营业额 =（月成本 + 目标月收益）÷ 模拟毛利率。按所选月份的营业天数和客单价，还能算出每天需要收多少笔。\n\n例如毛利率 20%，月成本 4,000 元。想赚 2,000 元，每月要卖 3 万元。'
+  },
+  balance: {
+    title: '卖多少能保本？',
+    content: '把目标月收益设为 0，就是盈亏平衡。月保本营业额 = 月成本 ÷ 模拟毛利率。月份和毛利率与「目标收益」一致。\n\n例如毛利率 20%，月成本 4,000 元。每月卖 2 万元就能保本。'
+  }
+};
+
+function showHelp(key) {
+  uni.showModal({ ...simulationHelp[key], showCancel: false, confirmText: '知道了' });
+}
+
 const periodOptions = [
   { value: 'month', label: '按月测算' },
   { value: 'year', label: '按年测算' }
@@ -141,7 +160,9 @@ const targetTicketText = computed(() => {
       <view class="panel simulator-panel">
         <view class="card-head">
           <view>
-            <text class="card-title">毛利率测算</text>
+            <view class="card-title" role="button" aria-label="毛利率测算说明" @tap="showHelp('margin')">
+              <text>毛利率测算</text><text class="help-icon" aria-hidden="true">i</text>
+            </view>
             <text class="card-sub">{{ basisLabel }} · 拖动滑块或输入数字，0–100%，最多两位小数</text>
           </view>
         </view>
@@ -168,6 +189,7 @@ const targetTicketText = computed(() => {
             自定义 {{ formatPercentBps(view.effectiveMarginBps) }}
           </view>
         </view>
+        <text class="scroll-tip">左右滑动查看全部测算结果</text>
         <scroll-view scroll-x class="scenario-scroll">
         <view class="scenario-list">
           <view class="scenario-row scenario-head">
@@ -193,7 +215,9 @@ const targetTicketText = computed(() => {
       <view class="panel simulator-panel">
         <view class="card-head">
           <view>
-            <text class="card-title">目标收益</text>
+            <view class="card-title" role="button" aria-label="目标收益说明" @tap="showHelp('target')">
+              <text>目标收益</text><text class="help-icon" aria-hidden="true">i</text>
+            </view>
             <text class="card-sub">按月反推目标营业额、日均营业额与所需日均笔数</text>
           </view>
         </view>
@@ -245,7 +269,9 @@ const targetTicketText = computed(() => {
       <view class="panel simulator-panel">
         <view class="card-head">
           <view>
-            <text class="card-title">盈亏平衡</text>
+            <view class="card-title" role="button" aria-label="盈亏平衡说明" @tap="showHelp('balance')">
+              <text>盈亏平衡</text><text class="help-icon" aria-hidden="true">i</text>
+            </view>
             <text class="card-sub">按当前月份成本与模拟毛利率测算</text>
           </view>
         </view>
@@ -273,53 +299,55 @@ const targetTicketText = computed(() => {
 
 <style scoped lang="scss">
 .analysis-section { padding: 16rpx 24rpx 28rpx; }
-.simulation-banner { margin-bottom: 16rpx; padding: 16rpx 20rpx; border-radius: 14rpx; background: var(--app-brand-bg); color: var(--app-brand-strong); font-size: 25rpx; font-weight: 600; line-height: 1.45; }
-.state-panel { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 14rpx; margin-top: 20rpx; padding: 44rpx 24rpx; border-radius: 22rpx; background: var(--app-card); color: var(--app-text-muted); font-size: 28rpx; }
+.simulation-banner { margin-bottom: 16rpx; padding: 16rpx 20rpx; border-radius: 14rpx; background: var(--app-brand-bg); color: var(--app-brand-strong); font-size: 16px; font-weight: 600; line-height: 1.45; }
+.state-panel { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 14rpx; margin-top: 20rpx; padding: 44rpx 24rpx; border-radius: 22rpx; background: var(--app-card); color: var(--app-text-muted); font-size: 17px; }
 .state-panel--error { color: var(--app-danger); }
 .retry-link { color: var(--app-link); font-weight: 700; }
-.inline-warn { margin-top: 14rpx; padding: 16rpx 20rpx; border-radius: 14rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: 25rpx; line-height: 1.5; }
+.inline-warn { margin-top: 14rpx; padding: 16rpx 20rpx; border-radius: 14rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: 16px; line-height: 1.5; }
 .panel { margin-top: 16rpx; padding: 24rpx; border: 1rpx solid var(--app-border); border-radius: 24rpx; background: var(--app-card); }
 .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
-.card-title { display: block; color: var(--app-text); font-size: 32rpx; font-weight: 700; }
-.card-sub { display: block; margin-top: 6rpx; color: var(--app-text-muted); font-size: 23rpx; line-height: 1.4; }
+.help-icon { display: inline-flex; align-items: center; justify-content: center; width: 19px; height: 19px; border-radius: 50%; border: 2rpx solid var(--app-border-soft-2); color: var(--app-text-muted); font-size: 15px; line-height: 1; }
+.card-title { display: inline-flex; align-items: center; gap: 10rpx; min-height: 56rpx; color: var(--app-text); font-size: 19px; font-weight: 700; }
+.card-sub { display: block; margin-top: 6rpx; color: var(--app-text-muted); font-size: 16px; line-height: 1.4; }
 .period-mode-row { display: flex; gap: 10rpx; margin-top: 16rpx; }
-.mode-chip { flex: 1; padding: 14rpx 0; border-radius: 14rpx; background: var(--app-surface-2); color: var(--app-text-2); text-align: center; font-size: 27rpx; font-weight: 600; }
+.mode-chip { flex: 1; padding: 14rpx 0; border-radius: 14rpx; background: var(--app-surface-2); color: var(--app-text-2); text-align: center; font-size: 16px; font-weight: 600; }
 .mode-chip--on { background: var(--app-brand-bg); color: var(--app-brand-strong); box-shadow: inset 0 0 0 1rpx var(--app-brand-border); }
 .period-row { display: flex; align-items: center; gap: 12rpx; min-height: 72rpx; margin-top: 14rpx; padding: 8rpx 12rpx; border: 1rpx solid var(--app-border); border-radius: 20rpx; background: var(--app-surface); }
-.period-label { flex: 1; min-width: 0; text-align: center; color: var(--app-text); font-size: 29rpx; font-weight: 700; }
+.period-label { flex: 1; min-width: 0; text-align: center; color: var(--app-text); font-size: 17px; font-weight: 700; }
 .margin-area { margin-top: 18rpx; }
-.margin-default-note { display: block; margin-top: 10rpx; color: var(--app-text-muted); font-size: 23rpx; line-height: 1.45; }
+.margin-default-note { display: block; margin-top: 10rpx; color: var(--app-text-muted); font-size: 16px; line-height: 1.45; }
 .preset-row { display: flex; flex-wrap: wrap; gap: 10rpx; margin-top: 16rpx; }
-.preset-chip { padding: 10rpx 18rpx; border: 1rpx solid var(--app-border); border-radius: 999rpx; background: var(--app-surface); color: var(--app-text-2); font-size: 25rpx; font-weight: 600; }
+.preset-chip { padding: 10rpx 18rpx; border: 1rpx solid var(--app-border); border-radius: 999rpx; background: var(--app-surface); color: var(--app-text-2); font-size: 16px; font-weight: 600; }
 .preset-chip--on { border-color: var(--app-brand-border-3); background: var(--app-brand-bg); color: var(--app-brand-strong); }
 .preset-chip--custom { border-style: dashed; }
-.scenario-scroll { width: 100%; margin-top: 18rpx; white-space: nowrap; }
-.scenario-list { display: inline-block; min-width: 650rpx; vertical-align: top; }
-.scenario-row { display: flex; align-items: center; min-width: 650rpx; min-height: 66rpx; border-bottom: 1rpx solid var(--app-border-light); color: var(--app-text); font-size: 24rpx; font-variant-numeric: tabular-nums; }
-.scenario-head { min-height: 54rpx; color: var(--app-text-muted); font-size: 22rpx; }
+.scroll-tip { display: block; margin-top: 18rpx; font-size: 15px; color: var(--app-text-muted); }
+.scenario-scroll { width: 100%; margin-top: 8rpx; white-space: nowrap; }
+.scenario-list { display: inline-table; border-collapse: collapse; min-width: 100%; vertical-align: top; }
+.scenario-row { display: table-row; height: 36px; border-bottom: 1rpx solid var(--app-border-light); color: var(--app-text); font-size: 16px; font-variant-numeric: tabular-nums; }
+.scenario-head { height: 34px; color: var(--app-text-muted); font-size: 15px; }
 .scenario-row--on { background: var(--app-brand-bg); }
-.scenario-cell { box-sizing: border-box; flex: 1; padding: 6rpx 8rpx; text-align: right; white-space: nowrap; }
-.scenario-margin { flex: 0 0 110rpx; text-align: left; font-weight: 600; }
+.scenario-cell { display: table-cell; vertical-align: middle; padding: 4px 7px; text-align: right; white-space: nowrap; }
+.scenario-margin { padding-left: 0; text-align: left; font-weight: 600; }
 .cell-negative { color: var(--app-danger); }
-.panel-note { display: block; margin-top: 14rpx; color: var(--app-text-muted); font-size: 23rpx; line-height: 1.5; }
+.panel-note { display: block; margin-top: 14rpx; color: var(--app-text-muted); font-size: 16px; line-height: 1.5; }
 .target-month-row { margin-top: 16rpx; }
 .field-row { margin-top: 18rpx; }
-.field-label { display: block; margin-bottom: 8rpx; color: var(--app-label); font-size: 26rpx; font-weight: 600; }
-.sim-input { box-sizing: border-box; width: 100%; min-height: 76rpx; padding: 0 18rpx; border: 1rpx solid var(--app-border-input); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text); font-size: 29rpx; }
-.readonly-value { color: var(--app-text); font-size: 29rpx; font-weight: 700; }
-.readonly-hint { margin-left: 8rpx; color: var(--app-text-muted); font-size: 23rpx; font-weight: 400; }
+.field-label { display: block; margin-bottom: 8rpx; color: var(--app-label); font-size: 16px; font-weight: 600; }
+.sim-input { box-sizing: border-box; width: 100%; min-height: 76rpx; padding: 0 18rpx; border: 1rpx solid var(--app-border-input); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text); font-size: 17px; }
+.readonly-value { color: var(--app-text); font-size: 17px; font-weight: 700; }
+.readonly-hint { margin-left: 8rpx; color: var(--app-text-muted); font-size: 16px; font-weight: 400; }
 .ticket-mode-row { display: flex; gap: 10rpx; }
-.ticket-mode-chip { flex: 1; padding: 12rpx 0; border-radius: 12rpx; background: var(--app-surface-2); color: var(--app-text-2); text-align: center; font-size: 25rpx; }
+.ticket-mode-chip { flex: 1; padding: 12rpx 0; border-radius: 12rpx; background: var(--app-surface-2); color: var(--app-text-2); text-align: center; font-size: 16px; }
 .ticket-mode-chip--on { background: var(--app-brand-bg); color: var(--app-brand-strong); font-weight: 700; }
-.field-hint { margin-top: 10rpx; color: var(--app-text-muted); font-size: 24rpx; }
-.result-unavailable { margin-top: 18rpx; padding: 24rpx; border-radius: 16rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: 27rpx; line-height: 1.5; }
+.field-hint { margin-top: 10rpx; color: var(--app-text-muted); font-size: 16px; }
+.result-unavailable { margin-top: 18rpx; padding: 24rpx; border-radius: 16rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: 16px; line-height: 1.5; }
 .result-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12rpx; margin-top: 18rpx; }
 .result-item { display: flex; flex-direction: column; gap: 6rpx; min-width: 0; padding: 18rpx; border-radius: 16rpx; background: var(--app-surface); }
 .result-item--wide { grid-column: 1 / -1; background: var(--app-profit-bg); }
-.result-label { color: var(--app-text-muted); font-size: 24rpx; line-height: 1.35; }
-.result-value { color: var(--app-text); font-size: 38rpx; font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.result-value--small { font-size: 30rpx; }
-.result-diff { color: var(--app-text-muted); font-size: 24rpx; line-height: 1.45; }
+.result-label { color: var(--app-text-muted); font-size: 16px; line-height: 1.35; }
+.result-value { color: var(--app-text); font-size: 21px; font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.result-value--small { font-size: 18px; }
+.result-diff { color: var(--app-text-muted); font-size: 16px; line-height: 1.45; }
 .result-diff--ok { color: var(--app-success-strong); }
 @media (max-width: 360px) {
   .result-grid { grid-template-columns: 1fr; }

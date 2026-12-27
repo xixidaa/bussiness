@@ -108,9 +108,9 @@ async function submit() {
 </template>
 
 <style scoped>
-.backfill { padding:28rpx; background:var(--app-card); color:var(--app-text); font-size:26rpx; }
+.backfill { padding:28rpx; background:var(--app-card); color:var(--app-text); font-size:16px; }
 .line { display:flex; gap:16rpx; align-items:center; justify-content:space-between; padding:10rpx 0; }
-.title { font-weight:700; font-size:31rpx; }
+.title { font-weight:700; font-size:19px; }
 .link { color:var(--app-link); }
 .notice { padding:14rpx; background:#fff4d6; color:#8a5a00; border-radius:14rpx; }
 .dates { height:40vh; }

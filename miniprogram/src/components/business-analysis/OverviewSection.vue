@@ -153,19 +153,19 @@ const detail = computed(() => {
 
 <style scoped lang="scss">
 .analysis-section { padding: 16rpx 24rpx 28rpx; }
-.state-panel { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 14rpx; margin-top: 20rpx; padding: 44rpx 24rpx; border-radius: 22rpx; background: var(--app-card); color: var(--app-text-muted); font-size: 28rpx; }
+.state-panel { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 14rpx; margin-top: 20rpx; padding: 44rpx 24rpx; border-radius: 22rpx; background: var(--app-card); color: var(--app-text-muted); font-size: 17px; }
 .state-panel--error { color: var(--app-danger); }
 .retry-link { color: var(--app-link); font-weight: 700; }
-.inline-error, .inline-warn { display: flex; justify-content: space-between; gap: 12rpx; margin-top: 16rpx; padding: 16rpx 20rpx; border-radius: 14rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: 24rpx; line-height: 1.5; }
+.inline-error, .inline-warn { display: flex; justify-content: space-between; gap: 12rpx; margin-top: 16rpx; padding: 16rpx 20rpx; border-radius: 14rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: 16px; line-height: 1.5; }
 .caliber-sheet { box-sizing: border-box; max-height: 78vh; overflow-y: auto; padding: 30rpx 28rpx calc(30rpx + env(safe-area-inset-bottom)); background: var(--app-card); }
 .sheet-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 18rpx; }
-.sheet-title { color: var(--app-text); font-size: 36rpx; font-weight: 800; }
+.sheet-title { color: var(--app-text); font-size: 21px; font-weight: 800; }
 .sheet-head-actions { display: flex; align-items: center; gap: 18rpx; }
-.sheet-action { color: var(--app-link); font-size: 25rpx; font-weight: 600; }
-.sheet-close { color: var(--app-link); font-size: 27rpx; font-weight: 600; }
-.caliber-row { display: flex; justify-content: space-between; gap: 18rpx; padding: 15rpx 0; border-bottom: 1rpx solid var(--app-border-light); font-size: 26rpx; line-height: 1.45; }
+.sheet-action { color: var(--app-link); font-size: 16px; font-weight: 600; }
+.sheet-close { color: var(--app-link); font-size: 16px; font-weight: 600; }
+.caliber-row { display: flex; justify-content: space-between; gap: 18rpx; padding: 15rpx 0; border-bottom: 1rpx solid var(--app-border-light); font-size: 16px; line-height: 1.45; }
 .caliber-label { flex: 0 0 45%; color: var(--app-text-muted); }
 .caliber-value { flex: 1; color: var(--app-text); text-align: right; font-weight: 600; overflow-wrap: anywhere; }
-.detail-result { display: block; font-size: 44rpx; font-weight: 800; color: var(--app-brand-strong); overflow-wrap: anywhere; }
-.detail-formula { margin: 16rpx 0; padding: 16rpx 20rpx; border-radius: 14rpx; background: var(--app-surface); color: var(--app-text); font-size: 26rpx; line-height: 1.55; }
+.detail-result { display: block; font-size: 23px; font-weight: 800; color: var(--app-brand-strong); overflow-wrap: anywhere; }
+.detail-formula { margin: 16rpx 0; padding: 16rpx 20rpx; border-radius: 14rpx; background: var(--app-surface); color: var(--app-text); font-size: 16px; line-height: 1.55; }
 </style>

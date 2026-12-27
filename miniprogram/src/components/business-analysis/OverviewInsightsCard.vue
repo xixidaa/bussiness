@@ -56,24 +56,24 @@ watch(() => props.insights, () => {
 <style scoped lang="scss">
 .insights-card { margin-top: 24rpx; padding: 30rpx 32rpx 24rpx; border: 1rpx solid var(--app-border); border-radius: 40rpx; background: var(--app-card); box-shadow: 0 8rpx 24rpx rgba(15, 53, 48, .06); }
 .card-head { display: flex; align-items: flex-end; justify-content: space-between; gap: 16rpx; }
-.card-title { display: block; color: var(--app-text); font-size: 30rpx; font-weight: 700; line-height: 1.3; }
-.card-sub { display: block; margin-top: 8rpx; color: var(--app-text-muted); font-size: 21rpx; line-height: 1.4; }
-.count-label { flex-shrink: 0; color: var(--app-text-muted); font-size: 20rpx; line-height: 1.4; }
+.card-title { display: block; color: var(--app-text); font-size: 18px; font-weight: 700; line-height: 1.3; }
+.card-sub { display: block; margin-top: 8rpx; color: var(--app-text-muted); font-size: 15px; line-height: 1.4; }
+.count-label { flex-shrink: 0; color: var(--app-text-muted); font-size: 15px; line-height: 1.4; }
 .insight-list { margin-top: 12rpx; }
 .insight-item { display: flex; align-items: flex-start; gap: 18rpx; padding: 22rpx 0; border-top: 1rpx solid var(--app-border-light); }
 .insight-item:first-child { border-top: 0; }
-.insight-icon { display: flex; align-items: center; justify-content: center; flex: 0 0 48rpx; width: 48rpx; height: 48rpx; border-radius: 16rpx; background: var(--app-surface); color: var(--app-text-muted); font-size: 24rpx; font-weight: 700; line-height: 1; }
+.insight-icon { display: flex; align-items: center; justify-content: center; flex: 0 0 48rpx; width: 48rpx; height: 48rpx; border-radius: 16rpx; background: var(--app-surface); color: var(--app-text-muted); font-size: 16px; font-weight: 700; line-height: 1; }
 .insight-item--good .insight-icon { background: var(--app-good-bg); color: var(--app-success-strong); }
 .insight-item--warn .insight-icon { background: var(--app-warn-bg); color: var(--app-warn-text); }
 .insight-item--bad .insight-icon { background: var(--app-bad-bg); color: var(--app-danger); }
 .insight-item--info .insight-icon { background: var(--app-brand-bg); color: var(--app-brand-strong); }
 .insight-main { flex: 1; min-width: 0; }
 .insight-title-row { display: flex; align-items: center; flex-wrap: wrap; gap: 10rpx; }
-.insight-title { color: var(--app-text); font-size: 25rpx; font-weight: 700; line-height: 1.4; }
-.insight-tag { padding: 2rpx 10rpx; border-radius: 8rpx; background: var(--app-surface); color: var(--app-text-muted); font-size: 19rpx; line-height: 1.45; }
-.insight-text { display: block; margin-top: 8rpx; color: var(--app-text-2); font-size: 22rpx; line-height: 1.55; overflow-wrap: anywhere; }
-.insights-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8rpx 12rpx; margin-top: 8rpx; padding-top: 18rpx; border-top: 1rpx solid var(--app-border-light); color: var(--app-text-muted); font-size: 20rpx; line-height: 1.45; }
-.toggle-link { padding: 6rpx 0; color: var(--app-link); font-size: 22rpx; font-weight: 600; white-space: nowrap; }
+.insight-title { color: var(--app-text); font-size: 16px; font-weight: 700; line-height: 1.4; }
+.insight-tag { padding: 2rpx 10rpx; border-radius: 8rpx; background: var(--app-surface); color: var(--app-text-muted); font-size: 15px; line-height: 1.45; }
+.insight-text { display: block; margin-top: 8rpx; color: var(--app-text-2); font-size: 15px; line-height: 1.55; overflow-wrap: anywhere; }
+.insights-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8rpx 12rpx; margin-top: 8rpx; padding-top: 18rpx; border-top: 1rpx solid var(--app-border-light); color: var(--app-text-muted); font-size: 15px; line-height: 1.45; }
+.toggle-link { padding: 6rpx 0; color: var(--app-link); font-size: 15px; font-weight: 600; white-space: nowrap; }
 @media (max-width: 360px) {
   .insights-card { padding-left: 24rpx; padding-right: 24rpx; }
   .insight-item { gap: 14rpx; }

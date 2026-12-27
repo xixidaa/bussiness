@@ -97,17 +97,17 @@ function openBackfill(month, channel) {
 .issue-entry { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin-top: 16rpx; padding: 18rpx 22rpx; border: 1rpx solid var(--app-border); border-radius: 18rpx; background: var(--app-card); }
 .issue-copy { min-width: 0; }
 .issue-title, .issue-meta { display: block; }
-.issue-title { color: var(--app-text); font-size: 27rpx; font-weight: 700; }
-.issue-meta { margin-top: 6rpx; color: var(--app-text-muted); font-size: 23rpx; line-height: 1.45; }
-.issue-link { flex-shrink: 0; color: var(--app-brand-strong); font-size: 25rpx; font-weight: 700; }
+.issue-title { color: var(--app-text); font-size: 16px; font-weight: 700; }
+.issue-meta { margin-top: 6rpx; color: var(--app-text-muted); font-size: 16px; line-height: 1.45; }
+.issue-link { flex-shrink: 0; color: var(--app-brand-strong); font-size: 16px; font-weight: 700; }
 .issue-sheet { padding: 24rpx; background: var(--app-card); }
 .sheet-header { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding-bottom: 16rpx; }
-.sheet-title { color: var(--app-text); font-size: 32rpx; font-weight: 700; }
+.sheet-title { color: var(--app-text); font-size: 19px; font-weight: 700; }
 .sheet-scroll { height: 54vh; }
 .issue-group { padding: 16rpx 0; border-top: 1rpx solid var(--app-border-light); }
-.global-action { margin-top: 14rpx; padding: 18rpx; border-radius: 12rpx; background: var(--app-brand-bg); color: var(--app-brand-strong); font-size: 26rpx; font-weight: 700; }
+.global-action { margin-top: 14rpx; padding: 18rpx; border-radius: 12rpx; background: var(--app-brand-bg); color: var(--app-brand-strong); font-size: 16px; font-weight: 700; }
 .sheet-options { display: flex; flex-wrap: wrap; gap: 10rpx; margin: 12rpx 0; }
-.sheet-option { padding: 12rpx 16rpx; border: 1rpx solid var(--app-border); border-radius: 12rpx; background: var(--app-surface); color: var(--app-text); font-size: 25rpx; }
+.sheet-option { padding: 12rpx 16rpx; border: 1rpx solid var(--app-border); border-radius: 12rpx; background: var(--app-surface); color: var(--app-text); font-size: 16px; }
 .sheet-option--on { border-color: var(--app-brand-border-3); background: var(--app-brand-bg); color: var(--app-brand-strong); font-weight: 700; }
 .gap-month { margin-top: 16rpx; }
 </style>

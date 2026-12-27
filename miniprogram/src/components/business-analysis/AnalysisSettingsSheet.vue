@@ -247,30 +247,30 @@ async function clearOverride() {
 <style scoped lang="scss">
 .analysis-settings-sheet { box-sizing: border-box; max-height: 86vh; overflow-y: auto; padding: 30rpx 28rpx calc(30rpx + env(safe-area-inset-bottom)); background: var(--app-card); }
 .settings-head { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
-.settings-title { color: var(--app-text); font-size: 36rpx; font-weight: 800; }
-.settings-close { color: var(--app-link); font-size: 27rpx; font-weight: 600; }
+.settings-title { color: var(--app-text); font-size: 21px; font-weight: 800; }
+.settings-close { color: var(--app-link); font-size: 16px; font-weight: 600; }
 .settings-scope-row { display: flex; gap: 10rpx; margin-top: 20rpx; }
-.settings-scope-chip { flex: 1; padding: 12rpx 0; border: 1rpx solid var(--app-border); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text-2); text-align: center; font-size: 26rpx; }
+.settings-scope-chip { flex: 1; padding: 12rpx 0; border: 1rpx solid var(--app-border); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text-2); text-align: center; font-size: 16px; }
 .settings-scope-chip--on { border-color: var(--app-brand-border-3); background: var(--app-brand-bg); color: var(--app-brand-strong); font-weight: 700; }
-.settings-tip { display: block; margin-top: 14rpx; color: var(--app-text-muted); font-size: 23rpx; line-height: 1.5; }
+.settings-tip { display: block; margin-top: 14rpx; color: var(--app-text-muted); font-size: 16px; line-height: 1.5; }
 .settings-tip--inline { margin-top: 4rpx; }
-.settings-clear { display: block; margin-top: 10rpx; color: var(--app-link); font-size: 24rpx; font-weight: 600; }
+.settings-clear { display: block; margin-top: 10rpx; color: var(--app-link); font-size: 16px; font-weight: 600; }
 .settings-field { margin-top: 20rpx; }
 .settings-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12rpx; }
-.settings-label { color: var(--app-label); font-size: 26rpx; font-weight: 600; }
-.settings-inherit { color: var(--app-text-muted); font-size: 22rpx; }
+.settings-label { color: var(--app-label); font-size: 16px; font-weight: 600; }
+.settings-inherit { color: var(--app-text-muted); font-size: 15px; }
 .settings-input-row { display: flex; align-items: center; gap: 10rpx; margin-top: 8rpx; }
-.settings-input { box-sizing: border-box; flex: 1; min-width: 0; min-height: 74rpx; padding: 0 16rpx; border: 1rpx solid var(--app-border-input); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text); font-size: 29rpx; }
-.settings-unit { color: var(--app-text-muted); font-size: 26rpx; }
-.settings-suggest { flex-shrink: 0; padding: 12rpx 14rpx; border-radius: 10rpx; background: var(--app-brand-bg); color: var(--app-brand-strong); font-size: 23rpx; font-weight: 600; }
+.settings-input { box-sizing: border-box; flex: 1; min-width: 0; min-height: 74rpx; padding: 0 16rpx; border: 1rpx solid var(--app-border-input); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text); font-size: 17px; }
+.settings-unit { color: var(--app-text-muted); font-size: 16px; }
+.settings-suggest { flex-shrink: 0; padding: 12rpx 14rpx; border-radius: 10rpx; background: var(--app-brand-bg); color: var(--app-brand-strong); font-size: 16px; font-weight: 600; }
 .stop-rule { margin-top: 20rpx; padding: 20rpx; border-radius: 16rpx; background: var(--app-surface); }
 .stop-picker { flex: 1.5; min-width: 0; }
 .settings-owner-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin-top: 22rpx; padding-top: 20rpx; border-top: 1rpx solid var(--app-border-light); }
-.settings-owner-switch { flex-shrink: 0; padding: 10rpx 16rpx; border-radius: 999rpx; background: var(--app-surface-2); color: var(--app-text-muted); font-size: 24rpx; font-weight: 700; }
+.settings-owner-switch { flex-shrink: 0; padding: 10rpx 16rpx; border-radius: 999rpx; background: var(--app-surface-2); color: var(--app-text-muted); font-size: 16px; font-weight: 700; }
 .settings-owner-switch--on { background: var(--app-brand-bg); color: var(--app-brand-strong); }
-.settings-error { display: block; margin-top: 16rpx; color: var(--app-danger); font-size: 25rpx; line-height: 1.45; }
+.settings-error { display: block; margin-top: 16rpx; color: var(--app-danger); font-size: 16px; line-height: 1.45; }
 .settings-actions { display: grid; grid-template-columns: 1fr 1.6fr; gap: 14rpx; margin-top: 26rpx; }
-.settings-btn { display: flex; align-items: center; justify-content: center; min-height: 82rpx; border-radius: 16rpx; font-size: 28rpx; font-weight: 700; }
+.settings-btn { display: flex; align-items: center; justify-content: center; min-height: 82rpx; border-radius: 16rpx; font-size: 17px; font-weight: 700; }
 .settings-btn--ghost { background: var(--app-surface-2); color: var(--app-text-2); }
 .settings-btn--primary { background: var(--app-brand-btn); color: #fff; }
 </style>

@@ -41,7 +41,7 @@ function draw({ ctx, width, height, setLineDash }) {
   const topValue = Math.ceil(maxValue / step) * step;
   const bottomValue = Math.floor(minValue / step) * step;
   const divisions = Math.max(2, Math.round((topValue - bottomValue) / step));
-  const padding = { left: 44, right: 10, top: 20, bottom: 34 };
+  const padding = { left: 52, right: 10, top: 20, bottom: 34 };
   const plotWidth = width - padding.left - padding.right;
   const plotHeight = height - padding.top - padding.bottom;
   const bottom = height - padding.bottom;
@@ -51,7 +51,7 @@ function draw({ ctx, width, height, setLineDash }) {
   const group = plotWidth / bars.length;
   const barWidth = Math.min(54, group * 0.5);
   const xCenter = (index) => padding.left + group * (index + 0.5);
-  ctx.font = '10px sans-serif';
+  ctx.font = '13px sans-serif';
   ctx.textBaseline = 'middle';
   ctx.strokeStyle = palette.grid;
   ctx.fillStyle = palette.axis;
@@ -77,12 +77,10 @@ function draw({ ctx, width, height, setLineDash }) {
     ctx.fillStyle = palette.axis;
     ctx.fillText(bar.label, xCenter(index), bottom + 16, group - 2);
     ctx.fillStyle = bar.kind === 'delta' ? color : palette.axis;
-    ctx.font = '9px sans-serif';
     const change = bar.end - bar.start;
     const text = bar.kind === 'delta' && ctx.measureText(bar.text).width > group - 2
       ? (change > 0 ? '+' : '') + formatCompactMoney(change) : bar.text;
     ctx.fillText(text, xCenter(index), Math.max(10, top - 10), group - 2);
-    ctx.font = '10px sans-serif';
     if (index < bars.length - 1) {
       ctx.strokeStyle = palette.guide;
       setLineDash([3, 3]);

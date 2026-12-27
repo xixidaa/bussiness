@@ -20,6 +20,13 @@ import { useNetworkRecovery } from '../../services/use-network-recovery.js';
 const networkMessage = useNetworkRecovery(load);
 
 const today = ref(todayPeriod());
+// Remix Icon 4.6.0，支付标识、人民币和更多图标本地着色后导出。
+const channelIcons = {
+  wechat: '/static/channels/wechat.png',
+  alipay: '/static/channels/alipay.png',
+  cash: '/static/channels/cash.png',
+  other: '/static/channels/other.png'
+};
 const tagColors = computed(() => systemTheme.value === 'dark'
   ? {
     wechat: { text: '#7fe3a8', background: '#183a2a' },
@@ -693,8 +700,8 @@ onPullDownRefresh(async () => {
             <view class="day-receipts">
               <text class="day-sub-count">{{ group.people }} 笔收款</text>
               <view v-if="group.channels.length" class="mini-tags">
-                <text v-for="ch in group.channels" :key="ch" class="mini-tag"
-                  :style="{ color: tagColors[ch].text, backgroundColor: tagColors[ch].background }">{{ channelLabel[ch].slice(0, 1) }}</text>
+                <image v-for="ch in group.channels" :key="ch" class="mini-tag" mode="aspectFit"
+                  :src="channelIcons[ch]" :aria-label="channelLabel[ch]" :alt="channelLabel[ch]" />
               </view>
             </view>
             <view class="day-profit-chip" :class="{ 'day-profit-chip--empty': group.profitCents == null }">
@@ -1063,7 +1070,7 @@ onPullDownRefresh(async () => {
   .day-profit-value { color: inherit; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .day-profit-partial { flex-shrink: 0; padding: 2rpx 7rpx; border-radius: 6rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: 22rpx; font-weight: 600; }
   .mini-tags { display: inline-flex; align-items: center; gap: 6rpx; }
-  .mini-tag { font-size: 24rpx; padding: 3rpx 8rpx; border-radius: 8rpx; font-weight: 600; }
+  .mini-tag { display: block; width: 34rpx; height: 34rpx; border-radius: 8rpx; }
 
   .channel-list { border-top: 1rpx solid var(--app-border-light); padding: 0 20rpx; }
   .ch-swipe { display: block; }

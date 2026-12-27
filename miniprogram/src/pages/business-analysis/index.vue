@@ -144,10 +144,10 @@ onPullDownRefresh(async () => {
 .business-analysis-page { min-height: 100vh; background: var(--app-dash-page-bg, var(--app-bg)); padding-bottom: calc(20rpx + env(safe-area-inset-bottom)); }
 .analysis-tabs-wrap { position: sticky; top: var(--window-top, 0px); z-index: 30; padding: 14rpx 24rpx 16rpx; background: var(--app-hero-top, #10243a); border-bottom: 1rpx solid rgba(255, 255, 255, .12); }
 .analysis-tabs { display: flex; gap: 10rpx; padding: 8rpx; border-radius: 22rpx; background: rgba(255, 255, 255, .12); border: 1rpx solid rgba(255, 255, 255, .18); }
-.analysis-tab { flex: 1; min-width: 0; padding: 15rpx 0; border-radius: 14rpx; color: #d2e8e3; font-size: 27rpx; font-weight: 600; text-align: center; white-space: nowrap; }
+.analysis-tab { flex: 1; min-width: 0; padding: 15rpx 0; border-radius: 14rpx; color: #d2e8e3; font-size: 16px; font-weight: 600; text-align: center; white-space: nowrap; }
 .analysis-tab--on { background: #fff; color: #0f625a; font-weight: 700; box-shadow: 0 4rpx 12rpx rgba(0, 0, 0, .12); }
 .analysis-content { padding-top: 16rpx; }
-.config-banner { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin: 12rpx 24rpx 0; padding: 18rpx 22rpx; border-radius: 16rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: 25rpx; }
+.config-banner { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin: 12rpx 24rpx 0; padding: 18rpx 22rpx; border-radius: 16rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: 16px; }
 .config-retry { flex-shrink: 0; color: var(--app-link); font-weight: 700; }
 .page-safe-bottom { height: 16rpx; }
 @media (max-width: 350px) {

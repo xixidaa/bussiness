@@ -56,17 +56,17 @@ const effects = computed(() => {
 </template>
 
 <style scoped>
-.breakdown { margin-top: 18rpx; color: var(--app-text); font-size: 25rpx; line-height: 1.45; font-variant-numeric: tabular-nums; }
+.breakdown { margin-top: 18rpx; color: var(--app-text); font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; }
 .total, .recorded, .effect { padding: 16rpx 18rpx; }
-.total { border-radius: 16rpx; background: var(--app-brand-bg); font-size: 28rpx; font-weight: 700; }
-.total-value { font-size: 32rpx; color: var(--app-brand-strong); }
+.total { border-radius: 16rpx; background: var(--app-brand-bg); font-size: 17px; font-weight: 700; }
+.total-value { font-size: 19px; color: var(--app-brand-strong); }
 .negative { color: var(--app-danger); }
 .recorded { font-weight: 600; }
 .effect { border-top: 1rpx solid var(--app-border-light); }
 .effect-value { font-weight: 600; }
 .estimated { border-top: 0; border-radius: 14rpx; background: var(--app-warn-bg); color: var(--app-warn-text); }
 .line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4rpx 12rpx; }
-.amounts, .formula { display: block; margin-top: 6rpx; color: var(--app-text-muted); font-size: 24rpx; font-weight: 400; overflow-wrap: anywhere; }
+.amounts, .formula { display: block; margin-top: 6rpx; color: var(--app-text-muted); font-size: 16px; font-weight: 400; overflow-wrap: anywhere; }
 .estimated .amounts { color: inherit; }
-.formula { font-size: 23rpx; line-height: 1.55; }
+.formula { font-size: 16px; line-height: 1.55; }
 </style>

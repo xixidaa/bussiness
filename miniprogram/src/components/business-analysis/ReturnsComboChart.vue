@@ -18,7 +18,7 @@ const hasProfit = computed(() => props.profit.some(Number.isFinite));
 const hasRate = computed(() => props.rate.some(Number.isFinite));
 
 function plotPadding() {
-  return { left: 44, right: hasRate.value ? 42 : 12, top: 22, bottom: 24 };
+  return { left: 52, right: hasRate.value ? 54 : 12, top: 22, bottom: 24 };
 }
 function selectYear(event) {
   const frame = getFrame();
@@ -70,7 +70,7 @@ function draw({ ctx, width, height, setLineDash }) {
   const group = plotWidth / count;
   const xCenter = (index) => padding.left + group * (index + 0.5);
 
-  ctx.font = '10px sans-serif';
+  ctx.font = '13px sans-serif';
   ctx.lineWidth = 1;
   ctx.fillStyle = palette.axis;
   ctx.strokeStyle = palette.grid;
@@ -132,9 +132,7 @@ function draw({ ctx, width, height, setLineDash }) {
     if (forecast) {
       ctx.fillStyle = palette.axis;
       ctx.textAlign = 'center';
-      ctx.font = '9px sans-serif';
       ctx.fillText('预测', xCenter(index), Math.max(10, padding.top - 10));
-      ctx.font = '10px sans-serif';
     }
   });
 
@@ -186,7 +184,7 @@ watch(() => [props.labels, props.revenue, props.estimatedRevenue, props.profit, 
 
 <style scoped>
 .combo-chart { width: 100%; }
-.combo-legend { display: flex; flex-wrap: wrap; gap: 10rpx 18rpx; margin-top: 12rpx; color: var(--app-text-muted); font-size: 22rpx; }
+.combo-legend { display: flex; flex-wrap: wrap; gap: 10rpx 18rpx; margin-top: 12rpx; color: var(--app-text-muted); font-size: 15px; }
 .legend-item { display: inline-flex; align-items: center; gap: 6rpx; }
 .legend-swatch { width: 16rpx; height: 16rpx; border-radius: 4rpx; display: inline-block; }
 .legend-revenue { background: #0f766e; }
