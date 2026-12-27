@@ -1,5 +1,6 @@
 <script setup>
-import { computed, getCurrentInstance, nextTick, onBeforeUnmount, onMounted, watch } from 'vue';
+import { computed, watch } from 'vue';
+import { useChartCanvas } from '../../services/use-chart-canvas.js';
 import { chartPalette, resolveChartColor, systemTheme } from '../../services/theme.js';
 import { formatCompactMoney } from '../../services/business-analysis/money.js';
 
@@ -20,6 +21,7 @@ function plotPadding() {
   return { left: 44, right: hasRate.value ? 42 : 12, top: 22, bottom: 24 };
 }
 function selectYear(event) {
+  const frame = getFrame();
   if (!frame || !props.labels.length) return;
   const touch = event.changedTouches?.[0];
   const x = touch?.clientX != null ? touch.clientX - frame.left : (touch?.x ?? event.detail?.x);
@@ -28,9 +30,6 @@ function selectYear(event) {
   const index = Math.floor((x - left) * props.labels.length / (frame.width - left - right));
   if (index >= 0 && index < props.labels.length) emit('select', index);
 }
-const instance = getCurrentInstance().proxy;
-let frame;
-let disposed = false;
 
 function niceStep(span) {
   if (!(span > 0)) return 1;
@@ -39,10 +38,7 @@ function niceStep(span) {
   return ([1, 2, 2.5, 5, 10].find((candidate) => candidate >= target / scale) || 10) * scale;
 }
 
-function draw() {
-  if (!frame) return;
-  const { ctx, width, height } = frame;
-  ctx.clearRect(0, 0, width, height);
+function draw({ ctx, width, height, setLineDash }) {
   const count = props.labels.length;
   if (!count) return;
   const padding = plotPadding();
@@ -127,7 +123,7 @@ function draw() {
       }
       if (forecast) {
         ctx.globalAlpha = 1;
-        ctx.setLineDash([3, 2]);
+        setLineDash([3, 2]);
         ctx.strokeStyle = color;
         ctx.strokeRect(xCenter(index) + offset - barWidth / 2, Math.min(top, zero), barWidth, Math.abs(zero - top));
       }
@@ -171,33 +167,8 @@ function draw() {
   });
 }
 
-async function measure() {
-  await nextTick();
-  if (disposed) return;
-  uni.createSelectorQuery().in(instance).select('#returns-combo-plot').fields({ node: true, size: true, rect: true }, (result) => {
-    if (disposed) return;
-    if (!result?.node || !result.width || !result.height) return;
-    const ratio = uni.getWindowInfo().pixelRatio;
-    const { node, width, height } = result;
-    node.width = Math.round(width * ratio);
-    node.height = Math.round(height * ratio);
-    const ctx = node.getContext('2d');
-    ctx.scale(ratio, ratio);
-    frame = { ctx, width, height, left: result.left || 0 };
-    draw();
-  }).exec();
-}
-
-onMounted(() => {
-  measure();
-  uni.onWindowResize(measure);
-});
-onBeforeUnmount(() => {
-  disposed = true;
-  frame = null;
-  uni.offWindowResize(measure);
-});
-watch(() => [props.labels, props.revenue, props.estimatedRevenue, props.profit, props.rate, props.forecast, systemTheme.value], draw);
+const { redraw, getFrame } = useChartCanvas('#returns-combo-plot', draw);
+watch(() => [props.labels, props.revenue, props.estimatedRevenue, props.profit, props.rate, props.forecast, systemTheme.value], redraw);
 </script>
 
 <template>

@@ -152,6 +152,5 @@ onPullDownRefresh(async () => {
 .page-safe-bottom { height: 16rpx; }
 @media (max-width: 350px) {
   .analysis-tabs-wrap { padding-left: 16rpx; padding-right: 16rpx; }
-  .analysis-tab { font-size: 25rpx; }
 }
 </style>

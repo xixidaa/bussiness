@@ -272,7 +272,7 @@ const chart = computed(() => {
   if (metric.value === 'profit' && !isYearComparison.value) {
     return {
       title: '毛利趋势',
-      labels: profitTrendPeriods.value.map((period) => period.length === 7 ? period.slice(5) : period.slice(2)),
+      labels: profitTrendPeriods.value.map(period => period.length === 7 ? Number(period.slice(5)) + '月' : period.slice(5)),
       series: [{ key: 'profit', label: '毛利', color: '#0f766e', points: profitTrendPoints.value }],
       bars: profitTrendPeriods.value.length === 1,
       preferredIndex: profitTrendPoints.value.map(({ isToday }) => isToday).lastIndexOf(true)

@@ -71,7 +71,5 @@ const emit = defineEmits(['open-settings']);
 @media (max-width: 360px) {
   .channel-card { padding-left: 24rpx; padding-right: 24rpx; }
   .channel-row { grid-template-columns: minmax(0, 1fr) auto 76rpx; gap: 10rpx; }
-  .channel-amount { font-size: 22rpx; }
-  .channel-share { font-size: 20rpx; }
 }
 </style>

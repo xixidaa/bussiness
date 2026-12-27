@@ -77,6 +77,5 @@ watch(() => props.insights, () => {
 @media (max-width: 360px) {
   .insights-card { padding-left: 24rpx; padding-right: 24rpx; }
   .insight-item { gap: 14rpx; }
-  .insight-text { font-size: 21rpx; }
 }
 </style>

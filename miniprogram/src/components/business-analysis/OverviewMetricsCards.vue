@@ -94,10 +94,7 @@ const emit = defineEmits(['open-metric', 'open-costs']);
 .change-arrow { font-size: 20rpx; font-weight: 700; }
 @media (max-width: 360px) {
   .composition-card, .operations-card { padding-left: 24rpx; padding-right: 24rpx; }
-  .revenue-value { font-size: 42rpx; }
-  .cell-value { font-size: 34rpx; }
-  .operation-value { font-size: 38rpx; }
-  .revenue-note { flex-basis: 46%; font-size: 19rpx; }
+  .revenue-note { flex-basis: 46%; }
   .composition-cell--right { padding-left: 16rpx; }
   .operation-item:nth-child(even) { padding-left: 16rpx; }
 }

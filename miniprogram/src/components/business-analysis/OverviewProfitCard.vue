@@ -119,11 +119,7 @@ const extraReasons = computed(() => (props.view.reasons || []).filter((reason) =
 .settings-link { display: inline-block; margin-top: 14rpx; padding: 6rpx 0; color: var(--app-link); font-size: 23rpx; font-weight: 600; }
 @media (max-width: 360px) {
   .profit-card { padding: 28rpx 24rpx 24rpx; }
-  .profit-value { font-size: 80rpx; }
-  .yield-value { font-size: 34rpx; }
-  .range-text { display: none; }
+  .profit-head { flex-wrap: wrap; gap: 8rpx 16rpx; }
   .coverage-grid { gap: 16rpx; }
-  .coverage-note { font-size: 18rpx; }
-  .ref-chip { font-size: 18rpx; }
 }
 </style>

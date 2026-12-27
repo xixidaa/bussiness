@@ -1,5 +1,6 @@
 <script setup>
-import { getCurrentInstance, nextTick, onBeforeUnmount, onMounted, watch } from 'vue';
+import { watch } from 'vue';
+import { useChartCanvas } from '../../services/use-chart-canvas.js';
 import { chartPalette, resolveChartColor, systemTheme } from '../../services/theme.js';
 import { formatCompactMoney, formatSignedMoneyCents } from '../../services/business-analysis/money.js';
 
@@ -10,9 +11,6 @@ const props = defineProps({
   estimateEffectCents: { type: Number, default: null },
   currentCents: { type: Number, default: null }
 });
-const instance = getCurrentInstance().proxy;
-let frame;
-let disposed = false;
 
 function niceStep(span) {
   if (!(span > 0)) return 1;
@@ -21,10 +19,7 @@ function niceStep(span) {
   return ([1, 2, 2.5, 5, 10].find((candidate) => candidate >= target / scale) || 10) * scale;
 }
 
-function draw() {
-  if (!frame) return;
-  const { ctx, width, height } = frame;
-  ctx.clearRect(0, 0, width, height);
+function draw({ ctx, width, height, setLineDash }) {
   const baseline = props.baselineCents;
   const count = props.countEffectCents;
   const ticket = props.ticketEffectCents;
@@ -90,43 +85,18 @@ function draw() {
     ctx.font = '10px sans-serif';
     if (index < bars.length - 1) {
       ctx.strokeStyle = palette.guide;
-      ctx.setLineDash([3, 3]);
+      setLineDash([3, 3]);
       ctx.beginPath();
       ctx.moveTo(xCenter(index) + barWidth / 2, y(bar.end));
       ctx.lineTo(xCenter(index + 1) - barWidth / 2, y(bar.end));
       ctx.stroke();
-      ctx.setLineDash([]);
+      setLineDash([]);
     }
   });
 }
 
-async function measure() {
-  await nextTick();
-  if (disposed) return;
-  uni.createSelectorQuery().in(instance).select('#revenue-waterfall-plot').fields({ node: true, size: true }, (result) => {
-    if (disposed) return;
-    if (!result?.node || !result.width || !result.height) return;
-    const ratio = uni.getWindowInfo().pixelRatio;
-    const { node, width, height } = result;
-    node.width = Math.round(width * ratio);
-    node.height = Math.round(height * ratio);
-    const ctx = node.getContext('2d');
-    ctx.scale(ratio, ratio);
-    frame = { ctx, width, height };
-    draw();
-  }).exec();
-}
-
-onMounted(() => {
-  measure();
-  uni.onWindowResize(measure);
-});
-onBeforeUnmount(() => {
-  disposed = true;
-  frame = null;
-  uni.offWindowResize(measure);
-});
-watch(() => [props.baselineCents, props.countEffectCents, props.ticketEffectCents, props.estimateEffectCents, props.currentCents, systemTheme.value], draw);
+const { redraw } = useChartCanvas('#revenue-waterfall-plot', draw);
+watch(() => [props.baselineCents, props.countEffectCents, props.ticketEffectCents, props.estimateEffectCents, props.currentCents, systemTheme.value], redraw);
 </script>
 
 <template>

@@ -1,5 +1,6 @@
 <script setup>
-import { getCurrentInstance, nextTick, onBeforeUnmount, onMounted, watch } from 'vue';
+import { computed, watch } from 'vue';
+import { useChartCanvas } from '../services/use-chart-canvas.js';
 import { chartPalette, resolveChartColor, systemTheme } from '../services/theme.js';
 
 const props = defineProps({
@@ -17,10 +18,10 @@ const props = defineProps({
   highlightLabel: { type: String, default: '' }
 });
 const emit = defineEmits(['select']);
-const instance = getCurrentInstance().proxy;
 const defaultPadding = { left: 41, right: 9, top: 12, bottom: 26 };
-let frame;
-let disposed = false;
+const plotPadding = computed(() => props.labelFontSize >= 12
+  ? { ...defaultPadding, left: 48, bottom: 30 }
+  : defaultPadding);
 
 function labelValue(value) {
   if (value < 0) return '−' + labelValue(-value);
@@ -29,10 +30,8 @@ function labelValue(value) {
   return String(Number(value.toFixed(2)));
 }
 
-function drawTrend({ ctx, width, height }) {
-  const padding = props.labelFontSize >= 12
-    ? { ...defaultPadding, left: 48, bottom: 30 }
-    : defaultPadding;
+function drawTrend({ ctx, width, height, setLineDash }) {
+  const padding = plotPadding.value;
   const count = props.labels.length;
   if (!count) return;
   const plotWidth = width - padding.left - padding.right;
@@ -75,7 +74,7 @@ function drawTrend({ ctx, width, height }) {
       ctx.save();
       ctx.strokeStyle = resolveChartColor('#d2993f', dark);
       ctx.lineWidth = 1;
-      ctx.setLineDash([3, 4]);
+      setLineDash([3, 4]);
       ctx.beginPath();
       ctx.moveTo(padding.left, averageY);
       ctx.lineTo(width - padding.right, averageY);
@@ -87,16 +86,21 @@ function drawTrend({ ctx, width, height }) {
   const indices = new Set(Array.from({ length: Math.min(5, count) }, (_, index) =>
     count === 1 ? 0 : Math.round(index * (count - 1) / (Math.min(5, count) - 1))));
   ctx.textAlign = 'center';
-  for (const index of indices) ctx.fillText(props.labels[index], x(index), bottom + 15);
+  for (const index of indices) {
+    const label = props.labels[index];
+    const margin = ctx.measureText(label).width / 2 + 2;
+    const labelX = Math.max(margin, Math.min(x(index), width - margin));
+    ctx.fillText(label, labelX, bottom + 15);
+  }
 
   if (props.selectedIndex >= 0 && props.selectedIndex < count) {
     ctx.strokeStyle = palette.guide;
-    ctx.setLineDash([3, 3]);
+    setLineDash([3, 3]);
     ctx.beginPath();
     ctx.moveTo(x(props.selectedIndex), padding.top);
     ctx.lineTo(x(props.selectedIndex), bottom);
     ctx.stroke();
-    ctx.setLineDash([]);
+    setLineDash([]);
   }
 
   props.series.forEach(({ points, color, dashed = false }, seriesIndex) => {
@@ -120,7 +124,7 @@ function drawTrend({ ctx, width, height }) {
     if (dashed) {
       // 去年同期对比线：整段虚线绘制，跳过空值点断连，不画数据点圆点。
       ctx.save();
-      ctx.setLineDash([4, 3]);
+      setLineDash([4, 3]);
       ctx.lineWidth = 1.7;
       ctx.beginPath();
       for (let index = 0; index < count; index += 1) {
@@ -180,7 +184,7 @@ function drawTrend({ ctx, width, height }) {
 
     if (todayIndex > 0 && Number.isFinite(points[todayIndex]?.value) && Number.isFinite(points[todayIndex - 1]?.value)) {
       ctx.save();
-      ctx.setLineDash([4, 4]);
+      setLineDash([4, 4]);
       ctx.lineWidth = baseWidth;
       ctx.beginPath();
       ctx.moveTo(x(todayIndex - 1), y(points[todayIndex - 1].value));
@@ -262,54 +266,22 @@ function drawShare({ ctx, width, height }) {
   }
 }
 
-function render() {
-  if (!frame) return;
-  frame.ctx.clearRect(0, 0, frame.width, frame.height);
+const { redraw } = useChartCanvas('#receipt-plot', (frame) => {
   if (props.mode === 'share') drawShare(frame);
   else drawTrend(frame);
-}
-
-async function measure() {
-  await nextTick();
-  if (disposed) return;
-  uni.createSelectorQuery().in(instance).select('#receipt-plot').fields({ node: true, size: true }, (result) => {
-    if (disposed) return;
-    if (!result?.node || !result.width || !result.height) {
-      console.error('初始化看板图表失败', props.mode);
-      return;
-    }
-    const { node, width, height } = result;
-    const ratio = uni.getWindowInfo().pixelRatio;
-    node.width = Math.round(width * ratio);
-    node.height = Math.round(height * ratio);
-    const ctx = node.getContext('2d');
-    ctx.scale(ratio, ratio);
-    frame = { ctx, width, height };
-    render();
-  }).exec();
-}
-
-onMounted(() => {
-  measure();
-  uni.onWindowResize(measure);
-});
-
-onBeforeUnmount(() => {
-  disposed = true;
-  frame = null;
-  uni.offWindowResize(measure);
 });
 
 watch(() => [
-  props.labels, props.series, props.slices, props.bars, props.area, props.selectedIndex, props.labelFontSize,
+  props.mode, props.labels, props.series, props.slices, props.bars, props.area, props.selectedIndex, props.labelFontSize,
   props.averageValue, props.highlightIndex, props.highlightLabel, systemTheme.value
-], render);
+], redraw);
 </script>
 
 <template>
   <view class="receipt-chart" :class="{ 'receipt-chart--share': mode === 'share' }">
     <canvas id="receipt-plot" type="2d" class="receipt-chart__canvas" />
-    <view v-if="mode === 'trend' && selectable" class="receipt-chart__targets">
+    <view v-if="mode === 'trend' && selectable" class="receipt-chart__targets"
+      :style="{ left: plotPadding.left + 'px', right: plotPadding.right + 'px' }">
       <view v-for="(label, index) in labels" :key="index" class="receipt-chart__target" :aria-label="label" @tap="emit('select', index)" />
     </view>
   </view>
@@ -323,9 +295,7 @@ watch(() => [
   position: absolute;
   z-index: 1;
   top: 0;
-  right: 9px;
   bottom: 0;
-  left: 41px;
   display: flex;
 }
 .receipt-chart__target { flex: 1; }

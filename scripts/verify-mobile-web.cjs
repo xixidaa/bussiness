@@ -9,8 +9,29 @@ if (process.env.QA_ISOLATED_ENV !== '1' || !['127.0.0.1', 'localhost'].includes(
 
 async function verify(browser) {
   const ctx = await browser.newContext({
-    baseURL: base.origin, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true,
+    baseURL: base.origin, viewport: { width: 390, height: 844 }, deviceScaleFactor: 4,
+    isMobile: true, hasTouch: true,
     userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 Mobile/15E148 Safari/604.1'
+  });
+  // Capture the browser's drawing coordinates after uni-app has applied its DPI scaling.
+  await ctx.addInitScript(() => {
+    const { clearRect, fillText } = CanvasRenderingContext2D.prototype;
+    CanvasRenderingContext2D.prototype.clearRect = function (...args) {
+      delete this.canvas.dataset.dateLabelFits;
+      return clearRect.apply(this, args);
+    };
+    CanvasRenderingContext2D.prototype.fillText = function (text, x, y, ...rest) {
+      if (/^\d{2}-\d{2}$/.test(text)) {
+        const { a, d, e, f } = this.getTransform();
+        const center = a * x + e;
+        const halfText = a * this.measureText(text).width / 2;
+        const baseline = d * y + f;
+        const { width, height, dataset } = this.canvas;
+        dataset.dateLabelFits = String(center - halfText >= 0 && center + halfText <= width
+          && baseline > height * 0.8 && baseline < height);
+      }
+      return fillText.call(this, text, x, y, ...rest);
+    };
   });
   await ctx.route('**/*', route => new URL(route.request().url()).origin === base.origin ? route.continue() : route.abort());
   const name = 'qa-' + randomUUID().slice(0, 12);
@@ -107,6 +128,16 @@ async function verify(browser) {
   assert.equal(updated.status(), 200);
   await tap('台账');
   await page.getByText('109.65', { exact: false }).first().waitFor();
+  const savedProfit = await ctx.request.post('/api/daily-profits', {
+    headers, maxRedirects: 0,
+    data: { action: 'save', period, profit: '12.50', expectedUpdatedAt: null, requestId: randomUUID() }
+  });
+  assert.equal(savedProfit.status(), 200);
+  await page.goto('/m/#/pages/dashboard/index');
+  await page.reload();
+  await tap('毛利');
+  await visibleText('毛利趋势').waitFor();
+  await page.locator('.receipt-chart__canvas canvas[data-date-label-fits="true"]').first().waitFor();
   await page.goto('/#import');
   await visibleText('切换手机版').waitFor();
   assert.equal(new URL(page.url()).hash, '#import');
@@ -120,7 +151,7 @@ async function verify(browser) {
   const miniLogout = await ctx.request.post('/api/users/logout', { headers, maxRedirects: 0 });
   assert.equal(miniLogout.status(), 200);
   assert.deepEqual(errors, []);
-  console.log('手机与电脑共享登录、今日筛选、日期选择、草稿、同编号重试、实际入账、微信接口回写、跨页退出及会话独立性通过');
+  console.log('手机与电脑共享登录、今日筛选、日期选择、草稿、同编号重试、实际入账、微信接口回写、高分屏毛利轴标签、跨页退出及会话独立性通过');
 }
 
 async function main() {

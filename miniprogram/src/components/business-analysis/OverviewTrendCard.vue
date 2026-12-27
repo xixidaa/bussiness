@@ -111,7 +111,5 @@ watch(() => [props.month, props.mode], () => {
 @media (max-width: 360px) {
   .trend-card { padding-left: 24rpx; padding-right: 24rpx; }
   .switch-option { padding-left: 14rpx; padding-right: 14rpx; }
-  .trend-stat { font-size: 20rpx; }
-  .stat-value { font-size: 22rpx; }
 }
 </style>

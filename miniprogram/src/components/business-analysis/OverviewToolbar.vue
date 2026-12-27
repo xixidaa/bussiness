@@ -88,10 +88,7 @@ function setMode(mode) {
 .dot { color: var(--app-border-soft-2); font-size: 22rpx; }
 @media (max-width: 360px) {
   .overview-toolbar { padding-left: 14rpx; padding-right: 14rpx; }
-  .period-label { min-width: 132rpx; font-size: 26rpx; }
-  .mode-option { font-size: 22rpx; }
+  .period-label { min-width: 132rpx; }
   .toolbar-sub { gap: 6rpx; }
-  .cutoff { font-size: 21rpx; }
-  .link, .reset-link { font-size: 21rpx; }
 }
 </style>
