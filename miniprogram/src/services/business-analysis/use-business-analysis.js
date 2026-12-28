@@ -334,9 +334,9 @@ export function useBusinessAnalysis() {
       summary,
       comparison: decompositionValue?.available ? {
         peopleDelta: summary.N - baseline.N,
-        ticketDelta: currentTicket == null || baselineTicket == null ? null : currentTicket - baselineTicket,
-        countEffect: decompositionValue.countEffect,
-        ticketEffect: decompositionValue.ticketEffect
+        ticketDelta: comparison.ticket.delta,
+        label: comparison.label,
+        grossMarginDelta: comparison.grossMarginDelta
       } : null
     });
     return {

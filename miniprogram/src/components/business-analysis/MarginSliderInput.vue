@@ -61,6 +61,6 @@ function blur() {
 .margin-slider { flex: 1; min-width: 0; margin: 0; }
 .margin-number { display: flex; align-items: center; flex: 0 0 90px; height: 72rpx; padding: 0 14rpx; border: 1rpx solid var(--app-border-input); border-radius: 14rpx; background: var(--app-surface); }
 .margin-number-input { flex: 1; min-width: 0; height: 64rpx; color: var(--app-text); font-size: 18px; font-weight: 700; text-align: right; font-variant-numeric: tabular-nums; }
-.margin-number-unit { color: var(--app-text-muted); font-size: 16px; margin-left: 4rpx; }
-.margin-scale { display: flex; justify-content: space-between; margin: 4rpx 110px 0 12rpx; color: var(--app-text-muted); font-size: 15px; }
+.margin-number-unit { color: var(--app-text-muted); font-size: var(--analysis-body); margin-left: 4rpx; }
+.margin-scale { display: flex; justify-content: space-between; margin: 4rpx 110px 0 12rpx; color: var(--app-text-muted); font-size: var(--analysis-note); }
 </style>

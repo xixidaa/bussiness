@@ -955,7 +955,7 @@ onPullDownRefresh(async () => {
           <view class="profit-grid">
             <view v-for="item in profitSummaries" :key="item.title" class="profit-box">
               <text class="profit-k">{{ item.title }}</text>
-              <text class="profit-v">{{ item.hasData ? formatMoney(item.profitCents / 100) : '—' }}</text>
+              <text class="profit-v" :class="{ loss: item.profitCents < 0 }">{{ item.hasData ? formatMoney(item.profitCents / 100) : '—' }}</text>
               <text class="profit-s">毛利率 {{ item.rate }}</text>
               <text v-if="item.people" class="profit-s" :class="{ 'receipt-hint': item.missingPeople > 0 }">
                 {{ item.missingPeople > 0 ? item.missingPeople + ' 笔未填' : '已覆盖 ' + item.covered + '/' + item.people + ' 笔' }}
@@ -965,7 +965,7 @@ onPullDownRefresh(async () => {
           <view v-if="annualProfitRows.length" class="annual-list">
             <view v-for="row in annualProfitRows" :key="row.year" class="annual-row">
               <text>{{ row.year }} 年<text v-if="row.end && row.year === today.slice(0, 4)" class="muted">（截至 {{ row.end.slice(5) }}）</text></text>
-              <text class="annual-value">
+              <text class="annual-value" :class="{ loss: row.profitCents < 0 }">
                 {{ !row.end ? '暂无已结束日期' : row.hasData ? formatMoney(row.profitCents / 100) : '—' }}
                 <text v-if="row.end" :class="row.percent > 0 ? 'txt-up' : row.percent < 0 ? 'txt-down' : 'muted'">{{ row.percent == null ? '暂无可比数据' : '同比 ' + changeText(row.percent) }}</text>
               </text>
@@ -990,7 +990,7 @@ onPullDownRefresh(async () => {
 
 <style scoped lang="scss">
 .dashboard-page { min-height: 100vh; background: var(--app-dash-page-bg, var(--app-bg)); padding-bottom: calc(32rpx + env(safe-area-inset-bottom)); font-size: 32rpx; }
-.sec-title { color: var(--app-text); font-size: 34rpx; font-weight: 700; }
+.sec-title { color: var(--app-text); font-size: var(--ui-title); font-weight: var(--ui-weight-bold); }
 
 /* Hero：融于页面全局绿白渐变，文字固定浅色；顺序为 今昨实时 → 维度筛选 → 所选周期概览 */
 .hero {
@@ -1024,13 +1024,14 @@ onPullDownRefresh(async () => {
 .hero-amount--mode { font-size: 52rpx; }
 .hero-badges { display: flex; align-items: center; flex-wrap: wrap; gap: 14rpx; margin-top: 18rpx; }
 .hero-badge { padding: 4rpx 12rpx; border-radius: 10rpx; font-size: 25rpx; font-weight: 600; }
-.hero-badge--up { background: #fdeef0; color: #b42336; }
-.hero-badge--down { background: #e5f5ea; color: #15803d; }
+.hero-badge--up { background: var(--ui-up-bg); color: var(--ui-up); }
+.hero-badge--down { background: var(--ui-down-bg); color: var(--ui-down); }
 .hero-badge--neutral { background: #eef2f4; color: #526473; }
-.hero-prev, .hero-sub { color: #d2e8e3; font-size: 25rpx; }
+.hero-prev { color: #d2e8e3; font-size: 25rpx; }
+.hero-sub { color: var(--app-warn-light); font-size: var(--ui-note); }
 
 /* Hero 自带 28rpx 底部留白，与筛选条到标题的 28rpx 间距一致，下方不再叠加顶部内边距 */
-.dash-body { padding: 0 24rpx; }
+.dash-body { padding: 0 var(--ui-gutter); }
 /* 今昨实时卡：方案 A 深色半透明玻璃感，融入 Hero 渐变，不依赖 backdrop-filter，兼容安卓与暗色 */
 .overlay-card { position: relative; z-index: 2; margin-top: 24rpx; padding: 30rpx 26rpx 22rpx; background: linear-gradient(135deg, rgba(255,255,255,.14) 0%, rgba(255,255,255,.08) 100%); border: 1rpx solid rgba(255,255,255,.22); border-radius: 32rpx; box-shadow: inset 0 1rpx 0 rgba(255,255,255,.16), 0 16rpx 40rpx rgba(6,26,32,.12); }
 .dual-grid { display: grid; grid-template-columns: 1.1fr 1fr; gap: 22rpx; }
@@ -1065,7 +1066,7 @@ onPullDownRefresh(async () => {
 .kpi-value { color: var(--app-text); font-size: 30rpx; line-height: 1.3; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; white-space: nowrap; }
 .kpi-value--brand { color: var(--app-brand-strong); }
 
-.trend-panel { padding: 24rpx; }
+.trend-panel { padding: var(--receipt-panel-padding); }
 .trend-head, .chart-toolbar, .profit-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; flex-wrap: wrap; }
 .seg-tabs { display: inline-flex; padding: 4rpx; border-radius: 14rpx; background: var(--app-surface-2); gap: 4rpx; }
 .seg-tab { padding: 8rpx 14rpx; border-radius: 10rpx; color: var(--app-text-2); font-size: 26rpx; }
@@ -1094,11 +1095,11 @@ onPullDownRefresh(async () => {
 .annual-row { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; padding: 14rpx 0; border-top: 1rpx solid var(--app-border-light); color: var(--app-text); font-size: 28rpx; }
 .annual-value { font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; line-height: 1.4; }
 
-.txt-up { color: var(--app-danger); }
-.txt-down { color: var(--app-success); }
+.txt-up { color: var(--ui-up); }
+.txt-down { color: var(--ui-down); }
 .txt-neutral, .txt-muted { color: var(--app-text-muted); }
 
-.profit-panel { padding: 24rpx; }
+.profit-panel { padding: var(--receipt-panel-padding); }
 .profit-fail { display: flex; align-items: center; justify-content: space-between; margin-top: 16rpx; font-size: 28rpx; }
 .profit-loading { margin-top: 16rpx; font-size: 28rpx; }
 .profit-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18rpx; margin-top: 20rpx; }
@@ -1115,6 +1116,7 @@ onPullDownRefresh(async () => {
 .projection-tip { position: absolute; left: 32rpx; right: 32rpx; box-sizing: border-box; padding: 28rpx 30rpx; background: var(--app-overlay-bg); border: 1rpx solid var(--app-overlay-border); border-radius: 20rpx; box-shadow: var(--app-overlay-shadow); }
 .projection-tip-head { display: flex; align-items: center; gap: 12rpx; margin-bottom: 14rpx; }
 .projection-tip-icon { flex: 0 0 38rpx; width: 38rpx; height: 38rpx; line-height: 38rpx; text-align: center; border-radius: 50%; background: var(--app-tip-icon-bg); color: var(--app-on-brand); font-size: 26rpx; font-weight: 700; }
-.projection-tip-title { font-size: 34rpx; font-weight: 700; color: var(--app-text); }
+.projection-tip-title { font-size: var(--ui-title); font-weight: var(--ui-weight-bold); color: var(--app-text); }
 .projection-tip-body { display: block; font-size: 30rpx; line-height: 1.45; color: var(--receipt-hint-color); }
+.annual-value.loss, .profit-v.loss { color: var(--ui-risk); }
 </style>

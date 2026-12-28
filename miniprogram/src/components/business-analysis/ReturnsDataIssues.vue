@@ -97,9 +97,9 @@ function openBackfill(month, channel) {
 .issue-entry { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin-top: 16rpx; padding: 18rpx 22rpx; border: 1rpx solid var(--app-border); border-radius: 18rpx; background: var(--app-card); }
 .issue-copy { min-width: 0; }
 .issue-title, .issue-meta { display: block; }
-.issue-title { color: var(--app-text); font-size: 16px; font-weight: 700; }
-.issue-meta { margin-top: 6rpx; color: var(--app-text-muted); font-size: 16px; line-height: 1.45; }
-.issue-link { flex-shrink: 0; color: var(--app-brand-strong); font-size: 16px; font-weight: 700; }
+.issue-title { color: var(--app-text); font-size: var(--analysis-body, var(--ui-body)); font-weight: 700; }
+.issue-meta { margin-top: 6rpx; color: var(--ui-explain); font-size: var(--analysis-body, var(--ui-body)); line-height: 1.45; }
+.issue-link { flex-shrink: 0; color: var(--app-brand-strong); font-size: var(--analysis-body, var(--ui-body)); font-weight: 700; }
 .issue-sheet { padding: 24rpx; background: var(--app-card); }
 .sheet-header { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; padding-bottom: 16rpx; }
 .sheet-title { color: var(--app-text); font-size: 19px; font-weight: 700; }

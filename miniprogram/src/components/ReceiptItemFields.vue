@@ -91,7 +91,7 @@ function selectChannel(channel) {
   <view class="quick-actions">
     <view v-if="showRate" class="quick-rate">
       <text class="quick-rate-label">毛利率</text>
-      <text class="quick-rate-value">{{ rate }}</text>
+      <text class="quick-rate-value" :class="{ loss: profit < 0 }">{{ rate }}</text>
     </view>
     <view class="quick-submit-wrap">
       <wd-button custom-class="quick-submit" custom-style="height: 78rpx; border-radius: 16rpx; font-size: 32rpx; font-weight: 700;"
@@ -126,4 +126,5 @@ function selectChannel(channel) {
 .quick-rate-label { color: var(--app-text); font-size: 28rpx; font-weight: 600; line-height: 1.2; }
 .quick-rate-value { margin-top: 8rpx; color: var(--app-text-green); font-size: 36rpx; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
 .quick-submit-wrap { flex: 1; min-width: 0; }
+.quick-rate-value.loss { color: var(--ui-risk); }
 </style>

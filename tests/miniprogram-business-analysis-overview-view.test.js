@@ -138,19 +138,42 @@ test('渠道汇总的已记录比例排除未记录收入，宽度钳制在 0–
   assert.deepEqual(summary.stackRows.map((row) => row.width), [68.2, 14.8, 5, 0]);
 });
 
-test('经营要点默认优先净收益/成本/覆盖/量价，保留全部文本和兼容字段', () => {
+test('经营建议优先展示可行动的量价变化，并保留成本与覆盖提醒', () => {
   const insights = buildInsights({
     summary: makeSummary({ costComplete: false, cost: { missingCategories: ['rent'] } }),
     comparison: {
       peopleDelta: 75, ticketDelta: -438, countEffect: 275990, ticketEffect: -201193
     }
   });
-  assert.ok(insights.every((item) => item.key && item.tag && item.title && item.priority));
+  assert.ok(insights.every((item) => item.key && item.tag && item.title && item.priority && item.action));
   assert.ok(insights.some((item) => item.text.includes('成本未完整配置')));
   const ordered = orderOverviewInsights(insights);
-  assert.deepEqual(ordered.slice(0, 3).map((item) => item.key), ['net', 'costIncomplete', 'coverage']);
+  assert.deepEqual(ordered.slice(0, 3).map((item) => item.key), ['priceVolume', 'net', 'costIncomplete']);
   assert.equal(ordered.length, 5);
-  assert.equal(ordered[0].tag, '盈利');
-  assert.equal(ordered[0].title, '已覆盖经营成本');
+  assert.match(ordered[0].action, /搭配.*460 笔.*¥460.00/);
+  assert.match(ordered[1].action, /提高 1 个百分点.*¥157.00/);
+  assert.match(ordered[2].action, /房租/);
+  assert.ok(ordered.some(item => item.key === 'coverage'));
   assert.equal(orderOverviewInsights([]).length, 0);
+});
+
+test('笔数持平仍提示客单价下降，试算不超过恢复上期客单价所需的差额', () => {
+  const comparison = { label: '较上月同期', peopleDelta: 0, ticketDelta: -35 };
+  const items = buildInsights({ summary: makeSummary(), comparison });
+  const sales = items.find(item => item.key === 'priceVolume');
+  assert.match(sales.text, /较上月同期，客单价下降 ¥0\.35，笔数持平/);
+  assert.match(sales.action, /提高 ¥0\.35，可多收 ¥161\.00/);
+});
+
+test('笔数下降和毛利率下滑给出不同做法，缺少可比数据时不推断变化', () => {
+  const comparison = { peopleDelta: -10, ticketDelta: 0, grossMarginDelta: -1.2 };
+  const items = buildInsights({ summary: makeSummary(), comparison });
+  assert.match(items.find(item => item.key === 'priceVolume').action, /缺货/);
+  assert.match(items.find(item => item.key === 'margin').action, /进价和折扣/);
+  for (const overrides of [{ isForecast: true }, { dailyIncomplete: true }]) {
+    const result = buildInsights({ summary: makeSummary(overrides), comparison });
+    assert.ok(!result.some(item => ['priceVolume', 'margin'].includes(item.key)));
+  }
+  const empty = buildInsights({ summary: makeSummary({ N: 0, R: 0, S: 0, P: 0, U: 0 }) });
+  assert.equal(empty[0].key, 'records');
 });

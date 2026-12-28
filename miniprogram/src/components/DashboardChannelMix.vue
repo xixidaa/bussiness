@@ -82,7 +82,7 @@ function deltaClass(row) {
 <style scoped>
 .mix-panel { padding: 24rpx; }
 .mix-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
-.sec-title { color: var(--app-text); font-size: 34rpx; font-weight: 700; }
+.sec-title { color: var(--app-text); font-size: var(--ui-title); font-weight: var(--ui-weight-bold); }
 .mix-caption { font-size: 24rpx; }
 .mix-year { width: 196rpx; }
 .mix-fallback { margin-top: 12rpx; font-size: 25rpx; }
@@ -96,8 +96,8 @@ function deltaClass(row) {
 .cell-pct { color: var(--app-brand-strong); font-size: 30rpx; font-weight: 700; font-variant-numeric: tabular-nums; }
 .cell-amount { display: block; margin-top: 10rpx; color: var(--app-text); font-size: 32rpx; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .cell-delta { display: block; margin-top: 6rpx; font-size: 24rpx; line-height: 1.4; overflow-wrap: anywhere; }
-.delta-up { color: var(--app-danger); }
-.delta-down { color: var(--app-success); }
+.delta-up { color: var(--ui-up); }
+.delta-down { color: var(--ui-down); }
 .delta-muted { color: var(--app-text-muted); }
 .mix-empty { margin-top: 20rpx; padding: 24rpx 0 8rpx; font-size: 28rpx; text-align: center; }
 </style>

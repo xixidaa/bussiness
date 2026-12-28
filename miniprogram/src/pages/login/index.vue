@@ -3,14 +3,15 @@
 import WebViewLinks from '../../components/WebViewLinks.vue';
 // #endif
 import { ref } from 'vue';
+import { loginPrefill } from '../../services/login-prefill.js';
 import { onLoad } from '@dcloudio/uni-app';
 import { createTripleTap, openDebugLog } from '../../services/debug-log.js';
 import { hasSessionToken, restoreSession, signIn } from '../../services/merchant.js';
 import { useNetworkRecovery } from '../../services/use-network-recovery.js';
 
 const onTitleTap = createTripleTap(openDebugLog);
-const account = ref('');
-const password = ref('');
+const account = ref(loginPrefill.account);
+const password = ref(loginPrefill.password);
 const error = ref('');
 const loading = ref(false);
 // 冷启动先遮住登录表单，避免有会话时表单一闪而过
@@ -102,5 +103,5 @@ async function submit() {
   font-size: 26rpx;
 }
 .login-title { margin-bottom: 36rpx; }
-.login-field { margin-bottom: 24rpx; }
+.login-field { margin-bottom: var(--ui-gap); }
 </style>

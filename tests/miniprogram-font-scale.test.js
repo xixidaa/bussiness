@@ -14,7 +14,7 @@ function fontSizeOf(style, selector) {
   const escaped = selector.replace(/[.*]/g, '\\$&');
   const match = style.match(new RegExp(escaped + '\\s*\\{([^}]*)\\}'));
   assert.ok(match, `未找到选择器 ${selector}`);
-  const size = match[1].match(/font-size:\s*([0-9.]+rpx)/);
+  const size = match[1].match(/font-size:\s*([^;]+)/);
   return size ? size[1] : null;
 }
 
@@ -23,7 +23,7 @@ test('台账页与首页共用同一套区块标题与链接按钮字阶', () =>
   const ledgerStyle = styleOf(ledger);
   assert.equal(fontSizeOf(ledgerStyle, '.sec-title'), fontSizeOf(dashStyle, '.sec-title'));
   assert.equal(fontSizeOf(ledgerStyle, '.link-btn'), fontSizeOf(dashStyle, '.link-btn'));
-  assert.equal(fontSizeOf(ledgerStyle, '.sec-title'), '34rpx');
+  assert.equal(fontSizeOf(ledgerStyle, '.sec-title'), 'var(--ui-title)');
   assert.equal(fontSizeOf(ledgerStyle, '.link-btn'), '28rpx');
 });
 

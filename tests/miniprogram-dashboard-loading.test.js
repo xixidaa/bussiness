@@ -348,7 +348,7 @@ test('首页 Hero 概览上下留白一致，下方内容区不再叠加顶部�
   const heroBottom = Number(rule('.hero').match(/padding:\s*20rpx 24rpx (\d+)rpx/)[1]);
   const filterToTitle = Number(rule('.hero-label').match(/margin-top:\s*(\d+)rpx/)[1]);
   assert.equal(filterToTitle, heroBottom, '筛选条到标题与概览到底部的留白一致');
-  assert.match(rule('.dash-body'), /padding:\s*0\s+24rpx/, '内容区不额外叠加顶部内边距');
+  assert.match(rule('.dash-body'), /padding:\s*0\s+var\(--ui-gutter\)/, '内容区不额外叠加顶部内边距');
 });
 
 test('查看毛利趋势切换为毛利指标并把趋势卡滚动到视口居中位置', async () => {

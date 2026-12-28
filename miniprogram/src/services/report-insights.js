@@ -26,9 +26,10 @@ function hasMissingPeriods(report) {
   return Array.isArray(points) && points.length > 0 && report.trend.recorded < points.length;
 }
 
-function makeInsight({ key, tag, tone = 'info', headline, meaning = '', action = '', priority }) {
+function makeInsight({ key, tag, direction = '', tone = 'info', headline, meaning = '', action = '', priority }) {
   return {
     key,
+    direction,
     tag,
     tone,
     headline,
@@ -117,6 +118,7 @@ function summaryInsight(report, thresholds) {
   }
   return makeInsight({
     key: 'summary',
+    direction: growth ? 'up' : decline ? 'down' : '',
     tag: '总评',
     tone,
     headline,
@@ -280,6 +282,7 @@ function profitInsight(report, profit, thresholds) {
   }
   return makeInsight({
     key: 'profit',
+    direction: notGrowingProfit || current.profitCents < 0 ? '' : difference > 0 ? 'up' : difference < 0 ? 'down' : '',
     tag: '毛利',
     tone,
     headline,

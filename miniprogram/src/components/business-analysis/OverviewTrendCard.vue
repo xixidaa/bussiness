@@ -91,23 +91,23 @@ watch(() => [props.month, props.mode], () => {
 </template>
 
 <style scoped lang="scss">
-.trend-card { margin-top: 24rpx; padding: 30rpx 32rpx 24rpx; border: 1rpx solid var(--app-border); border-radius: 40rpx; background: var(--app-card); box-shadow: 0 8rpx 24rpx rgba(15, 53, 48, .06); }
+.trend-card { margin-top: var(--ui-gap); padding: 30rpx 32rpx 24rpx; border: 1rpx solid var(--app-border); border-radius: 40rpx; background: var(--app-card); box-shadow: 0 8rpx 24rpx rgba(15, 53, 48, .06); }
 .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
 .trend-heading { flex: 1; min-width: 0; }
-.card-title { display: inline; color: var(--app-text); font-size: 18px; font-weight: 700; line-height: 1.3; }
+.card-title { display: inline; color: var(--app-text); font-size: var(--analysis-title); font-weight: 700; line-height: 1.3; }
 .info { display: inline-flex; align-items: center; justify-content: center; width: 19px; height: 19px; margin-left: 6rpx; border: 1rpx solid var(--app-border-soft-2); border-radius: 50%; color: var(--app-text-muted); font-size: 15px; font-style: normal; font-weight: 700; line-height: 1; vertical-align: 2rpx; }
-.card-sub { display: block; margin-top: 8rpx; color: var(--app-text-muted); font-size: 15px; line-height: 1.4; }
+.card-sub { display: block; margin-top: 8rpx; color: var(--ui-explain); font-size: var(--analysis-note); line-height: 1.4; }
 .trend-switch { display: inline-flex; flex-shrink: 0; gap: 4rpx; padding: 4rpx; border-radius: 18rpx; background: var(--app-surface-2); }
-.switch-option { padding: 8rpx 20rpx; border-radius: 14rpx; color: var(--app-text-2); font-size: 15px; white-space: nowrap; }
+.switch-option { padding: 8rpx 20rpx; border-radius: 14rpx; color: var(--app-text-2); font-size: var(--analysis-note); white-space: nowrap; }
 .switch-option--on { background: var(--app-card); color: var(--app-brand-strong); font-weight: 700; box-shadow: 0 2rpx 8rpx rgba(20, 73, 65, .12); }
 .chart-area { margin-top: 12rpx; }
-.trend-detail { margin-top: 10rpx; padding: 14rpx 18rpx; border-radius: 14rpx; background: var(--app-surface); color: var(--app-text); font-size: 16px; line-height: 1.5; }
-.trend-hint { margin-top: 10rpx; color: var(--app-text-muted); font-size: 15px; line-height: 1.4; text-align: center; }
+.trend-detail { margin-top: 10rpx; padding: 14rpx 18rpx; border-radius: 14rpx; background: var(--app-surface); color: var(--app-text); font-size: var(--analysis-body); line-height: 1.5; }
+.trend-hint { margin-top: 10rpx; color: var(--ui-explain); font-size: var(--analysis-note); line-height: 1.4; text-align: center; }
 .trend-foot { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; margin-top: 10rpx; padding-top: 16rpx; border-top: 1rpx solid var(--app-border-light); }
-.trend-stat { display: flex; align-items: baseline; gap: 8rpx; color: var(--app-text-muted); font-size: 15px; }
-.stat-value { color: var(--app-text-2); font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; }
-.inline-warn { margin-top: 16rpx; padding: 16rpx 18rpx; border-radius: 14rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: 15px; line-height: 1.5; }
-.empty-inline { padding: 48rpx 0 28rpx; color: var(--app-text-muted); font-size: 16px; line-height: 1.5; text-align: center; }
+.trend-stat { display: flex; align-items: baseline; gap: 8rpx; color: var(--app-text-muted); font-size: var(--analysis-note); }
+.stat-value { color: var(--app-text-2); font-size: var(--analysis-body); font-weight: 700; font-variant-numeric: tabular-nums; }
+.inline-warn { margin-top: 16rpx; padding: 16rpx 18rpx; border-radius: 14rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: var(--analysis-note); line-height: 1.5; }
+.empty-inline { padding: 48rpx 0 28rpx; color: var(--app-text-muted); font-size: var(--analysis-body); line-height: 1.5; text-align: center; }
 @media (max-width: 360px) {
   .trend-card { padding-left: 24rpx; padding-right: 24rpx; }
   .switch-option { padding-left: 14rpx; padding-right: 14rpx; }

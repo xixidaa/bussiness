@@ -35,6 +35,7 @@ test('收款增长用笔数增加解释原因，不再展示贡献拆解', () =>
   const summary = buildReportInsights({ type: 'month', report: report() })
     .insights.find((item) => item.key === 'summary');
   assert.equal(summary.tone, 'good');
+  assert.equal(summary.direction, 'up');
   assert.equal(summary.headline, '收款较上期增长 100.0%，多收 ¥100.00');
   assert.equal(summary.meaning, '笔数多 4 笔（+100.0%），是收款增长的主要原因。');
   assert.equal(summary.action, '');
@@ -55,6 +56,7 @@ test('收款下降用笔数和客单价变化解释原因，并给出核对建�
     })
   }).insights.find((item) => item.key === 'summary');
   assert.equal(summary.tone, 'bad');
+  assert.equal(summary.direction, 'down');
   assert.equal(summary.headline, '收款较上期下降 20.0%，少收 ¥40.00');
   assert.equal(summary.meaning, '笔数少 4 笔（−40.0%），客单价虽提高 33.3%，但没能抵消单量下滑。');
   assert.equal(summary.action, '建议重点看笔数减少的原因（日期或渠道）。');
@@ -121,6 +123,7 @@ test('小幅变化表述为基本持平，上期无记录不编造环比', () =>
     report: report({ change: { amount: 0.5, people: 0.5, average: 0 } })
   }).insights.find((item) => item.key === 'summary');
   assert.equal(flat.tone, 'info');
+  assert.equal(flat.direction, '');
   assert.equal(flat.headline, '收款较上期基本持平');
   assert.match(flat.meaning, /^本期收款 ¥200\.00，笔数 8 笔（\+0\.5%），客单价 ¥25\.00（持平）。$/);
   assert.equal(flat.action, '');
@@ -321,6 +324,7 @@ test('毛利降幅大于收款降幅时指出盈利效率变差，上期为负�
     }
   }).insights.find((entry) => entry.key === 'profit');
   assert.equal(losing.tone, 'bad');
+  assert.equal(losing.direction, 'down');
   assert.equal(losing.headline, '毛利较上期少赚 ¥3.00');
   assert.match(losing.meaning, /毛利降幅大于收款降幅，盈利效率变差/);
   assert.equal(losing.action, '建议关注成本或让利变化，核对高毛利商品销售。');
@@ -335,6 +339,7 @@ test('毛利降幅大于收款降幅时指出盈利效率变差，上期为负�
     }
   }).insights.find((entry) => entry.key === 'profit');
   assert.equal(recovered.tone, 'good');
+  assert.equal(recovered.direction, 'up');
   assert.equal(recovered.headline, '毛利较上期多赚 ¥6.00');
   assert.match(recovered.meaning, /毛利率提升 6\.3 个百分点/);
   assert.match(recovered.meaning, /毛利率提升，盈利效率改善/);

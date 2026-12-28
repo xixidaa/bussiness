@@ -706,7 +706,7 @@ onPullDownRefresh(async () => {
             </view>
             <view class="day-profit-chip" :class="{ 'day-profit-chip--empty': group.profitCents == null }">
               <text class="day-profit-label">当日毛利</text>
-              <text class="day-profit-value">{{ group.profitCents == null ? '—' : formatMoney(group.profitCents / 100) }}</text>
+              <text class="day-profit-value" :class="{ loss: group.profitCents < 0 }">{{ group.profitCents == null ? '—' : formatMoney(group.profitCents / 100) }}</text>
               <text v-if="group.profitPartial" class="day-profit-partial">部分已录</text>
             </view>
           </view>
@@ -792,7 +792,7 @@ onPullDownRefresh(async () => {
           <view class="sel-day-total">当天合计 <text>{{ formatMoney(selectedDayGroup.amount) }}</text></view>
           <view class="sel-day-profit-row">
             <text class="sel-day-profit-label">当日毛利</text>
-            <text class="sel-day-profit-value" :class="{ 'sel-day-profit-value--empty': selectedDayGroup.profitCents == null }">
+            <text class="sel-day-profit-value" :class="{ 'sel-day-profit-value--empty': selectedDayGroup.profitCents == null, loss: selectedDayGroup.profitCents < 0 }">
               {{ selectedDayGroup.profitCents == null ? '—' : formatMoney(selectedDayGroup.profitCents / 100) }}
             </text>
             <text v-if="selectedDayGroup.profitPartial" class="sel-day-profit-partial">部分已录</text>
@@ -869,7 +869,7 @@ onPullDownRefresh(async () => {
                 </view>
                 <view class="record-details muted">收款笔数 {{ recordPeople(row) }} 笔</view>
                 <view v-if="row.itemProfitCents !== undefined && row.itemProfitCents !== null" class="record-details muted">
-                  渠道毛利 <text class="record-profit">{{ formatMoney(row.itemProfitCents / 100) }}</text>
+                  渠道毛利 <text class="record-profit" :class="{ loss: row.itemProfitCents < 0 }">{{ formatMoney(row.itemProfitCents / 100) }}</text>
                 </view>
               </view>
               <text class="amount" :class="{ 'amount-long': recordAmount(row) >= 100000, 'amount-extra-long': recordAmount(row) >= 10000000 }">
@@ -979,7 +979,7 @@ onPullDownRefresh(async () => {
   color: var(--app-text);
 }
 .fs-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8rpx; }
-.fs-title { font-size: 34rpx; font-weight: 700; color: var(--app-text); line-height: 1.3; }
+.fs-title { font-size: var(--ui-title); font-weight: var(--ui-weight-bold); color: var(--app-text); line-height: 1.3; }
 .fs-close { display: flex; align-items: center; justify-content: center; padding: 10rpx 24rpx; border-radius: 14rpx; background: var(--app-field-bg); color: var(--app-link); font-size: 28rpx; font-weight: 600; }
 .fs-block { margin-top: 20rpx; }
 .fs-label-row { display: flex; align-items: center; justify-content: space-between; }
@@ -990,7 +990,7 @@ onPullDownRefresh(async () => {
 .fs-grid2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 16rpx; width: 100%; }
 .fs-grid-cell { min-width: 0; }
 .fs-sub-label { display: block; margin-bottom: 8rpx; font-size: 26rpx; color: var(--app-label); font-weight: 600; }
-.fs-tip { margin-top: 22rpx; font-size: 26rpx; line-height: 1.5; color: var(--app-text-muted); }
+.fs-tip { margin-top: 22rpx; font-size: 26rpx; line-height: 1.5; color: var(--ui-explain); }
 .fs-error { display: block; margin-top: 14rpx; font-size: 26rpx; }
 .fs-actions { display: flex; align-items: center; gap: 20rpx; margin-top: 28rpx; padding-top: 20rpx; border-top: 1rpx solid var(--app-border); }
 .fs-reset { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 200rpx; height: 76rpx; border-radius: 999rpx; background: var(--app-field-bg); color: var(--app-text); font-size: 28rpx; font-weight: 600; }
@@ -1048,13 +1048,13 @@ onPullDownRefresh(async () => {
   .sum-label { font-size: 26rpx; color: var(--app-text-3); font-weight: 600; }
   .sum-amount { font-size: 32rpx; font-weight: 700; color: var(--app-text-green); font-variant-numeric: tabular-nums; }
   .sum-side { margin-left: auto; font-size: 26rpx; color: var(--app-text-3); font-variant-numeric: tabular-nums; }
-  .filter-note { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4rpx 12rpx; margin-top: 10rpx; padding: 0 4rpx; font-size: 26rpx; color: var(--app-text-muted); }
+  .filter-note { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4rpx 12rpx; margin-top: 10rpx; padding: 0 4rpx; font-size: 26rpx; color: var(--ui-explain); }
 
   .list-sec-head { display: flex; align-items: center; justify-content: space-between; margin: 20rpx 4rpx 14rpx; }
-  .sec-title { font-size: 34rpx; font-weight: 700; color: var(--app-label); }
-  .sec-sub { font-size: 26rpx; color: var(--app-text-muted); }
+  .sec-title { font-size: var(--ui-title); font-weight: var(--ui-weight-bold); color: var(--app-label); }
+  .sec-sub { font-size: 26rpx; color: var(--ui-explain); }
 
-  .day-card { margin-bottom: 20rpx; border: 1rpx solid var(--app-border); border-radius: 24rpx; background: var(--app-card); overflow: hidden; }
+  .day-card { margin-bottom: var(--ui-gap); border: 1rpx solid var(--app-border); border-radius: var(--ui-radius); background: var(--app-card); overflow: hidden; }
   .day-card.open { border-color: var(--app-primary-3); }
   .day-head { padding: 20rpx 24rpx 16rpx; }
   .day-card.open .day-head { background: linear-gradient(90deg, var(--app-tint-bg) 0%, var(--app-card) 100%); border-left: 6rpx solid var(--app-brand); padding-left: 22rpx; }
@@ -1085,7 +1085,7 @@ onPullDownRefresh(async () => {
   .ch-amount.amount-long { font-size: 28rpx; }
   .ch-link { font-size: 26rpx; color: var(--app-link); font-weight: 600; padding-left: 16rpx; border-left: 1rpx solid var(--app-border-light); white-space: nowrap; }
 
-  .cal-card { margin-top: 20rpx; background: var(--app-card); border: 1rpx solid var(--app-border); border-radius: 24rpx; padding: 22rpx 24rpx 20rpx; }
+  .cal-card { margin-top: 20rpx; background: var(--app-card); border: 1rpx solid var(--app-border); border-radius: var(--ui-radius); padding: 22rpx 24rpx 20rpx; }
   .cal-top { display: flex; align-items: center; justify-content: space-between; }
   .cal-title { font-size: 30rpx; font-weight: 700; color: var(--app-text); }
   .legend { display: flex; align-items: center; gap: 6rpx; font-size: 24rpx; color: var(--app-text-muted); }
@@ -1101,14 +1101,14 @@ onPullDownRefresh(async () => {
   .cal-foot { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8rpx 16rpx; margin-top: 16rpx; padding-top: 16rpx; border-top: 1rpx solid var(--app-border-light); }
   .cal-sum { font-size: 26rpx; color: var(--app-text-3); }
   .cal-sum-num { color: var(--app-text-green); font-size: 28rpx; font-weight: 700; margin-left: 6rpx; font-variant-numeric: tabular-nums; }
-  .cal-tip { font-size: 24rpx; color: var(--app-text-muted); }
+  .cal-tip { font-size: 24rpx; color: var(--ui-explain); }
 
   .sel-head { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin: 24rpx 4rpx 16rpx; }
   .sel-title { display: flex; align-items: center; flex-wrap: wrap; gap: 10rpx; min-width: 0; flex: 1; font-size: 32rpx; font-weight: 700; color: var(--app-text); }
   .filter-pill { background: var(--app-warn-bg); color: var(--receipt-hint-color); font-size: 24rpx; font-weight: 600; padding: 4rpx 12rpx; border-radius: 10rpx; }
   .month-pill { background: var(--app-brand-bg); color: var(--app-brand-strong); font-size: 24rpx; font-weight: 600; padding: 4rpx 12rpx; border-radius: 10rpx; }
   .restore-month-btn { display: flex; align-items: center; justify-content: center; flex-shrink: 0; height: 60rpx; padding: 0 28rpx; border-radius: 999rpx; background: var(--app-brand-btn); color: #ffffff; font-size: 28rpx; font-weight: 700; box-shadow: 0 4rpx 12rpx rgba(15, 118, 110, .18); }
-  .month-state-hint { flex-shrink: 0; font-size: 26rpx; color: var(--app-text-muted); }
+  .month-state-hint { flex-shrink: 0; font-size: 26rpx; color: var(--ui-explain); }
   .sel-day-total { display: flex; align-items: center; justify-content: space-between; padding: 14rpx 4rpx 12rpx; border-bottom: 1rpx solid var(--app-border-light); font-size: 28rpx; color: var(--app-text-2); }
   .sel-day-total text { font-size: 32rpx; font-weight: 700; color: var(--app-text-green); font-variant-numeric: tabular-nums; }
   .sel-day-profit-row { display: flex; align-items: center; flex-wrap: wrap; gap: 8rpx 10rpx; padding: 12rpx 4rpx; border-bottom: 1rpx solid var(--app-border-light); color: var(--app-text-muted); font-size: 26rpx; }
@@ -1116,10 +1116,10 @@ onPullDownRefresh(async () => {
   .sel-day-profit-value { color: var(--app-brand-strong); font-size: 30rpx; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
   .sel-day-profit-value--empty { color: var(--app-text-muted); font-weight: 500; }
   .sel-day-profit-partial { padding: 2rpx 8rpx; border-radius: 6rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: 22rpx; font-weight: 600; }
-  .month-tip { padding: 16rpx 0 8rpx; text-align: center; font-size: 26rpx; color: var(--app-text-muted); }
+  .month-tip { padding: 16rpx 0 8rpx; text-align: center; font-size: 26rpx; color: var(--ui-explain); }
 
   .sel-card { background: var(--app-card); border: 1rpx solid var(--app-border); border-radius: 24rpx; padding: 0 24rpx 8rpx; overflow: hidden; }
-  .hidden-note { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8rpx; padding: 16rpx 0 10rpx; border-top: 1rpx dashed var(--app-border); font-size: 26rpx; color: var(--app-text-muted); }
+  .hidden-note { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8rpx; padding: 16rpx 0 10rpx; border-top: 1rpx dashed var(--app-border); font-size: 26rpx; color: var(--ui-explain); }
 
   .record { margin-bottom: 20rpx; overflow: hidden; border: 1rpx solid var(--app-border); border-radius: var(--wot-card-radius); background: var(--wot-card-bg); }
   .record-body { padding: var(--receipt-panel-padding); line-height: 1.5; }
@@ -1136,4 +1136,5 @@ onPullDownRefresh(async () => {
   .record-actions { display: flex; align-items: stretch; height: 100%; }
   .record-action { display: flex; align-items: center; justify-content: center; width: 136rpx; font-size: 28rpx; color: var(--app-white); font-weight: 600; &.edit, &.detail { background: var(--app-brand-btn); } &.delete { background: var(--app-delete); } &.pressed { opacity: .8; } }
 }
+.day-profit-value.loss, .sel-day-profit-value.loss, .record-profit.loss { color: var(--ui-risk); }
 </style>

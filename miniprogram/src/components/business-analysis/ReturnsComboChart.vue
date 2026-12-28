@@ -176,7 +176,7 @@ watch(() => [props.labels, props.revenue, props.estimatedRevenue, props.profit, 
       <text v-if="hasEstimates" class="legend-item"><text class="legend-swatch legend-estimate" />含未记录收入估算</text>
       <text v-if="hasProfit" class="legend-item"><text class="legend-swatch legend-profit" />经营收益</text>
       <text v-if="hasRate" class="legend-item"><text class="legend-swatch legend-rate" />收益率（右轴）</text>
-      <text v-if="forecast.some(Boolean)" class="legend-item muted">虚线柱为预测</text>
+      <text v-if="forecast.some(Boolean)" class="legend-item receipt-hint">虚线柱为预测</text>
     </view>
     <canvas id="returns-combo-plot" type="2d" class="combo-canvas" @tap="selectYear" />
   </view>
@@ -184,7 +184,7 @@ watch(() => [props.labels, props.revenue, props.estimatedRevenue, props.profit, 
 
 <style scoped>
 .combo-chart { width: 100%; }
-.combo-legend { display: flex; flex-wrap: wrap; gap: 10rpx 18rpx; margin-top: 12rpx; color: var(--app-text-muted); font-size: 15px; }
+.combo-legend { display: flex; flex-wrap: wrap; gap: 10rpx 18rpx; margin-top: 12rpx; color: var(--app-text-muted); font-size: var(--analysis-note); }
 .legend-item { display: inline-flex; align-items: center; gap: 6rpx; }
 .legend-swatch { width: 16rpx; height: 16rpx; border-radius: 4rpx; display: inline-block; }
 .legend-revenue { background: #0f766e; }

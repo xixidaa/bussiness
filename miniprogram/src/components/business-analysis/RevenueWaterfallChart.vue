@@ -69,7 +69,7 @@ function draw({ ctx, width, height, setLineDash }) {
   bars.forEach((bar, index) => {
     const color = bar.kind === 'total'
       ? resolveChartColor('#0f766e', dark)
-      : resolveChartColor(bar.end >= bar.start ? '#15803d' : '#b42336', dark);
+      : bar.end > bar.start ? palette.up : bar.end < bar.start ? palette.down : palette.axis;
     ctx.fillStyle = color;
     const top = Math.min(y(bar.start), y(bar.end));
     const barHeight = Math.max(2, Math.abs(y(bar.end) - y(bar.start)));

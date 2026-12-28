@@ -431,12 +431,12 @@ async function deleteActual(row) {
 .cost-scope-row { display: flex; flex-wrap: wrap; gap: 10rpx; margin-top: 20rpx; }
 .cost-scope-chip { padding: 12rpx 20rpx; border: 1rpx solid var(--app-border); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text-2); font-size: 16px; }
 .cost-scope-chip--on { border-color: var(--app-brand-border-3); background: var(--app-brand-bg); color: var(--app-brand-strong); font-weight: 700; }
-.cost-current { white-space:pre-line; margin-top: 16rpx; padding: 14rpx 18rpx; border-radius: 12rpx; background: var(--app-surface); color: var(--app-text-muted); font-size: 16px; line-height: 1.45; }
+.cost-current { white-space:pre-line; margin-top: 16rpx; padding: 14rpx 18rpx; border-radius: 12rpx; background: var(--app-surface); color: var(--ui-explain); font-size: 16px; line-height: 1.45; }
 .cost-field { margin-top: 20rpx; }
 .cost-field-label { display: block; margin-bottom: 8rpx; color: var(--app-label); font-size: 16px; font-weight: 600; }
 .cost-field-label--gap { margin-top: 18rpx; }
 .cost-input { box-sizing: border-box; width: 100%; min-height: 76rpx; padding: 0 18rpx; border: 1rpx solid var(--app-border-input); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text); font-size: 17px; }
-.cost-field-hint { display: block; margin-top: 8rpx; color: var(--app-text-muted); font-size: 16px; line-height: 1.45; }
+.cost-field-hint { display: block; margin-top: 8rpx; color: var(--ui-explain); font-size: 16px; line-height: 1.45; }
 .cost-date { box-sizing: border-box; min-height: 76rpx; padding: 20rpx 18rpx; border: 1rpx solid var(--app-border-input); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text); font-size: 17px; }
 .cost-actual-list { margin-top: 22rpx; }
 .cost-actual-row { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; margin-top: 10rpx; padding: 16rpx 18rpx; border: 1rpx solid var(--app-border); border-radius: 14rpx; background: var(--app-surface); }

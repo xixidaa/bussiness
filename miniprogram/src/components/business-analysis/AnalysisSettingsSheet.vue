@@ -252,13 +252,13 @@ async function clearOverride() {
 .settings-scope-row { display: flex; gap: 10rpx; margin-top: 20rpx; }
 .settings-scope-chip { flex: 1; padding: 12rpx 0; border: 1rpx solid var(--app-border); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text-2); text-align: center; font-size: 16px; }
 .settings-scope-chip--on { border-color: var(--app-brand-border-3); background: var(--app-brand-bg); color: var(--app-brand-strong); font-weight: 700; }
-.settings-tip { display: block; margin-top: 14rpx; color: var(--app-text-muted); font-size: 16px; line-height: 1.5; }
+.settings-tip { display: block; margin-top: 14rpx; color: var(--ui-explain); font-size: 16px; line-height: 1.5; }
 .settings-tip--inline { margin-top: 4rpx; }
 .settings-clear { display: block; margin-top: 10rpx; color: var(--app-link); font-size: 16px; font-weight: 600; }
 .settings-field { margin-top: 20rpx; }
 .settings-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12rpx; }
 .settings-label { color: var(--app-label); font-size: 16px; font-weight: 600; }
-.settings-inherit { color: var(--app-text-muted); font-size: 15px; }
+.settings-inherit { color: var(--ui-explain); font-size: 15px; }
 .settings-input-row { display: flex; align-items: center; gap: 10rpx; margin-top: 8rpx; }
 .settings-input { box-sizing: border-box; flex: 1; min-width: 0; min-height: 74rpx; padding: 0 16rpx; border: 1rpx solid var(--app-border-input); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text); font-size: 17px; }
 .settings-unit { color: var(--app-text-muted); font-size: 16px; }

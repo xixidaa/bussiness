@@ -104,7 +104,7 @@ test('手机版和电脑版同时录入时，旧标签页不能覆盖或清掉�
   assert.equal(pc.hasConflict(), false);
 });
 
-test('两个网页入口和微信登录页不预填凭据，保留旧导入列名', () => {
+test('电脑与移动登录页不硬编码凭据，保留旧导入列名', () => {
   const read = path => readFileSync(new URL('../' + path, import.meta.url), 'utf8');
   for (const page of ['client/src/App.vue', 'miniprogram/src/pages/login/index.vue']) {
     assert.doesNotMatch(read(page), /DEFAULT_(LOGIN_)?(ACCOUNT|PASSWORD)/);

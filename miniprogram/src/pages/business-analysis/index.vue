@@ -8,7 +8,7 @@ import OverviewSection from '../../components/business-analysis/OverviewSection.
 import ReturnsSection from '../../components/business-analysis/ReturnsSection.vue';
 import CostsSection from '../../components/business-analysis/CostsSection.vue';
 import SimulationSection from '../../components/business-analysis/SimulationSection.vue';
-import { getMutationCount } from '../../services/merchant.js';
+import { getMutationCount, storage } from '../../services/merchant.js';
 import { todayPeriod } from '../../services/period.js';
 import { useBusinessAnalysis } from '../../services/business-analysis/use-business-analysis.js';
 
@@ -19,6 +19,15 @@ const tabs = [
   { value: 'simulation', label: '模拟测算' }
 ];
 const activeTab = ref('overview');
+const textSizeKey = 'business-analysis-text-size';
+const largeText = ref(storage.getItem(textSizeKey) === 'large');
+
+function toggleTextSize() {
+  largeText.value = !largeText.value;
+  if (!storage.setItem(textSizeKey, largeText.value ? 'large' : 'standard')) {
+    uni.showToast({ title: '字号仅本次生效', icon: 'none' });
+  }
+}
 
 const {
   today, facts, loading, error, monthLoading, monthError, configError,
@@ -91,7 +100,7 @@ onPullDownRefresh(async () => {
 </script>
 
 <template>
-  <view class="business-analysis-page">
+  <view class="business-analysis-page" :class="{ 'analysis-large': largeText }">
     <view v-if="configError" class="config-banner" role="status">
       <text>{{ configError }}</text>
       <text class="config-retry" role="button" @tap="refresh({ force: true })">重试</text>
@@ -108,6 +117,7 @@ onPullDownRefresh(async () => {
     <view class="analysis-content">
       <overview-section v-if="activeTab === 'overview'" :data="overview" :today="today" :loading="loading"
         :error="error" :month-loading="monthLoading" :month-error="monthError" :filters="filters.overview"
+        :large-text="largeText" @toggle-text-size="toggleTextSize"
         @backfill="openBackfill" :missing-channels="facts ? monthlyOnlyChannels(facts, filters.overview.month) : []"
         :current-month="currentMonth" :earliest-month="overview?.earliestMonth || '2020-01'"
         :settings="facts?.settings || []" :save-settings="saveSettings"
@@ -141,13 +151,37 @@ onPullDownRefresh(async () => {
 </template>
 
 <style scoped lang="scss">
-.business-analysis-page { min-height: 100vh; background: var(--app-dash-page-bg, var(--app-bg)); padding-bottom: calc(20rpx + env(safe-area-inset-bottom)); }
+.business-analysis-page {
+  --analysis-note: var(--ui-note);
+  --analysis-body: var(--ui-body);
+  --analysis-label: var(--ui-label);
+  --analysis-title: 16px;
+  --analysis-heading: var(--ui-title);
+  --analysis-amount: 19px;
+  --analysis-metric: var(--ui-metric);
+  --analysis-profit: 80rpx;
+  --analysis-total: 56rpx;
+  --analysis-revenue: 44rpx;
+  min-height: 100vh; background: var(--app-dash-page-bg, var(--app-bg)); padding-bottom: calc(20rpx + env(safe-area-inset-bottom));
+}
+.analysis-large {
+  --analysis-note: 15px;
+  --analysis-body: 16px;
+  --analysis-label: 17px;
+  --analysis-title: 18px;
+  --analysis-heading: 19px;
+  --analysis-amount: 21px;
+  --analysis-metric: 23px;
+  --analysis-profit: 94rpx;
+  --analysis-total: 64rpx;
+  --analysis-revenue: 48rpx;
+}
 .analysis-tabs-wrap { position: sticky; top: var(--window-top, 0px); z-index: 30; padding: 14rpx 24rpx 16rpx; background: var(--app-hero-top, #10243a); border-bottom: 1rpx solid rgba(255, 255, 255, .12); }
 .analysis-tabs { display: flex; gap: 10rpx; padding: 8rpx; border-radius: 22rpx; background: rgba(255, 255, 255, .12); border: 1rpx solid rgba(255, 255, 255, .18); }
-.analysis-tab { flex: 1; min-width: 0; padding: 15rpx 0; border-radius: 14rpx; color: #d2e8e3; font-size: 16px; font-weight: 600; text-align: center; white-space: nowrap; }
+.analysis-tab { flex: 1; min-width: 0; padding: 15rpx 0; border-radius: 14rpx; color: #d2e8e3; font-size: var(--analysis-body); font-weight: 600; text-align: center; white-space: nowrap; }
 .analysis-tab--on { background: #fff; color: #0f625a; font-weight: 700; box-shadow: 0 4rpx 12rpx rgba(0, 0, 0, .12); }
 .analysis-content { padding-top: 16rpx; }
-.config-banner { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin: 12rpx 24rpx 0; padding: 18rpx 22rpx; border-radius: 16rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: 16px; }
+.config-banner { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin: 12rpx 24rpx 0; padding: 18rpx 22rpx; border-radius: 16rpx; background: var(--app-danger-bg); color: var(--ui-risk); font-size: var(--analysis-body); }
 .config-retry { flex-shrink: 0; color: var(--app-link); font-weight: 700; }
 .page-safe-bottom { height: 16rpx; }
 @media (max-width: 350px) {

@@ -152,6 +152,7 @@ export function buildComposition(summary, fullCost, isCurrent) {
         : summary.isForecast ? '按预计收款计算' : '按已记录收款计算'
     },
     goods: {
+      loss: summary.G < 0,
       key: 'profit',
       label: '商品毛利估算',
       value: summary.G == null ? '待配置' : formatMoneyCents(summary.G),
@@ -167,6 +168,7 @@ export function buildComposition(summary, fullCost, isCurrent) {
       fullCostText: isCurrent && !summary.isForecast && fullCost != null ? formatMoneyCents(fullCost) : null
     },
     formula: {
+      loss: summary.P < 0,
       left: '商品毛利 − 经营成本',
       right: `= 经营收益 ${summary.P == null ? '待配置' : formatMoneyCents(summary.P)}`
     }

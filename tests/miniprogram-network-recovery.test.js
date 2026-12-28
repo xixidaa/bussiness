@@ -75,6 +75,7 @@ test('冷启动网络失败保留重新连接入口，重连成功进入看板�
   const script = file.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .+;\s*$/gm, '');
   let result = { status: 0, error: '网络连接失败' }, recover, onLoad, navigated = 0;
   const deps = {
+    loginPrefill: { account: '', password: '' },
     ref: shallowRef,
     onLoad: (fn) => onLoad = fn,
     createTripleTap: () => () => {}, openDebugLog() {},
@@ -96,10 +97,11 @@ test('冷启动网络失败保留重新连接入口，重连成功进入看板�
   assert.equal(page.recoveryError.value, '');
 });
 
-test('登录页不包含默认账号和口令', async () => {
+test('手机登录页读取私人构建的预填配置，未配置时留空', async () => {
   const file = await readFile(new URL('../miniprogram/src/pages/login/index.vue', import.meta.url), 'utf8');
   const script = file.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .+;\s*$/gm, '');
   const deps = {
+    loginPrefill: { account: '', password: '' },
     ref: shallowRef, onLoad() {},
     createTripleTap: () => () => {}, openDebugLog() {},
     hasSessionToken: () => false,
@@ -110,4 +112,9 @@ test('登录页不包含默认账号和口令', async () => {
   const page = new Function(...Object.keys(deps), script + '\nreturn { account, password };')(...Object.values(deps));
   assert.equal(page.account.value, '');
   assert.equal(page.password.value, '');
+  const fixture = { account: 'demo-user', password: 'test-only' };
+  const configured = { ...deps, loginPrefill: fixture };
+  const filled = new Function(...Object.keys(configured), script + '\nreturn { account, password };')(...Object.values(configured));
+  assert.equal(filled.account.value, fixture.account);
+  assert.equal(filled.password.value, fixture.password);
 });

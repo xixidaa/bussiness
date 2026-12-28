@@ -112,7 +112,7 @@ async function submit() {
 .line { display:flex; gap:16rpx; align-items:center; justify-content:space-between; padding:10rpx 0; }
 .title { font-weight:700; font-size:19px; }
 .link { color:var(--app-link); }
-.notice { padding:14rpx; background:#fff4d6; color:#8a5a00; border-radius:14rpx; }
+.notice { padding:14rpx; background:var(--app-warn-bg); color:var(--ui-warning); border-radius:14rpx; }
 .dates { height:40vh; }
 .line input { width:35%; border-radius:10rpx; background:var(--app-surface-2); padding:14rpx; }
 .error { color:var(--app-danger); }

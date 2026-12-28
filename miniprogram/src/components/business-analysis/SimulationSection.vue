@@ -1,5 +1,5 @@
 <script setup>
-import { computed, ref, watch } from 'vue';
+import { computed, ref } from 'vue';
 import ReceiptPeriodPicker from '../ReceiptPeriodPicker.vue';
 import MarginSliderInput from './MarginSliderInput.vue';
 import {
@@ -21,8 +21,31 @@ const props = defineProps({
 const emit = defineEmits(['retry']);
 const marginPickerRef = ref(null);
 const monthPickerRef = ref(null);
-const targetText = ref('0.00');
-const ticketText = ref('');
+// 编辑时保留原始字符串（包括末尾的小数点），只在结束编辑后格式化。
+function useMoneyField(key, emptyValue) {
+  const draft = ref(null);
+  const text = computed(() => {
+    if (draft.value !== null) return draft.value;
+    const cents = props.filters[key];
+    return cents == null || cents === emptyValue ? '' : (cents / 100).toFixed(2);
+  });
+  function input(event) {
+    const value = event.detail.value;
+    draft.value = value;
+    if (value === '') {
+      props.setPeriod('simulation', key, emptyValue);
+      return;
+    }
+    const cents = parseMoneyInput(value.replace(/\.$/, ''));
+    if (cents != null) props.setPeriod('simulation', key, cents);
+  }
+  function blur() {
+    draft.value = null;
+  }
+  return { text, input, blur };
+}
+const { text: targetText, input: onTargetInput, blur: blurTarget } = useMoneyField('targetProfitCents', 0);
+const { text: ticketText, input: onTicketInput, blur: blurTicket } = useMoneyField('manualTicketCents', null);
 
 const simulationHelp = {
   margin: {
@@ -68,13 +91,6 @@ const defaultMarginNote = computed(() => {
 const costIncomplete = computed(() => props.view?.monthSummary?.costComplete === false
   || props.view?.marginBase?.costComplete === false);
 
-watch(() => props.filters.targetProfitCents, (cents) => {
-  targetText.value = (Number(cents || 0) / 100).toFixed(2);
-}, { immediate: true });
-watch(() => props.filters.manualTicketCents, (cents) => {
-  if (cents != null) ticketText.value = (Number(cents) / 100).toFixed(2);
-}, { immediate: true });
-
 function setMarginPeriod(value) {
   props.setPeriod('simulation', 'periodType', periodType.value);
   if (periodType.value === 'year') props.setPeriod('simulation', 'year', value);
@@ -101,28 +117,6 @@ function setTicketMode(value) {
   props.setPeriod('simulation', 'ticketMode', value);
   if (value === 'manual' && props.filters.manualTicketCents == null && props.view?.recordedTicket != null) {
     props.setPeriod('simulation', 'manualTicketCents', props.view.recordedTicket);
-  }
-}
-function onTargetInput(event) {
-  const value = event?.detail?.value ?? '';
-  targetText.value = value;
-  const cents = parseMoneyInput(value);
-  if (cents != null) props.setPeriod('simulation', 'targetProfitCents', cents);
-}
-function blurTarget() {
-  targetText.value = (Number(props.filters.targetProfitCents || 0) / 100).toFixed(2);
-}
-function onTicketInput(event) {
-  const value = event?.detail?.value ?? '';
-  ticketText.value = value;
-  const cents = parseMoneyInput(value);
-  if (cents != null) props.setPeriod('simulation', 'manualTicketCents', cents);
-}
-function blurTicket() {
-  if (props.filters.manualTicketCents != null) {
-    ticketText.value = (Number(props.filters.manualTicketCents) / 100).toFixed(2);
-  } else {
-    ticketText.value = '';
   }
 }
 function selectPreset(bps) {
@@ -204,8 +198,8 @@ const targetTicketText = computed(() => {
             <text class="scenario-cell scenario-margin">{{ formatPercentBps(row.marginBps) }}</text>
             <text class="scenario-cell">{{ formatMoneyCents(row.goodsProfitCents) }}</text>
             <text class="scenario-cell" :class="{ 'cell-negative': row.profitCents < 0 }">{{ formatMoneyCents(row.profitCents) }}</text>
-            <text class="scenario-cell">{{ formatMoneyCents(row.monthlyAverageProfitCents) }}</text>
-            <text class="scenario-cell">{{ formatPercentValue(row.profitRate) }}</text>
+            <text class="scenario-cell" :class="{ 'cell-negative': row.monthlyAverageProfitCents < 0 }">{{ formatMoneyCents(row.monthlyAverageProfitCents) }}</text>
+            <text class="scenario-cell" :class="{ 'cell-negative': row.profitRate < 0 }">{{ formatPercentValue(row.profitRate) }}</text>
           </view>
         </view>
         </scroll-view>
@@ -228,7 +222,7 @@ const targetTicketText = computed(() => {
           :earliest="'2020-01-01'" title="选择目标月份" :trigger="false" @update:model-value="setMonth" />
         <view class="field-row">
           <text class="field-label">目标月收益（元）</text>
-          <input class="sim-input" type="digit" :value="targetText" @input="onTargetInput" @blur="blurTarget" />
+          <input class="sim-input" type="digit" :value="targetText" placeholder="0.00" @input="onTargetInput" @blur="blurTarget" />
         </view>
         <view class="field-row">
           <text class="field-label">模拟毛利率</text>
@@ -298,56 +292,56 @@ const targetTicketText = computed(() => {
 </template>
 
 <style scoped lang="scss">
-.analysis-section { padding: 16rpx 24rpx 28rpx; }
-.simulation-banner { margin-bottom: 16rpx; padding: 16rpx 20rpx; border-radius: 14rpx; background: var(--app-brand-bg); color: var(--app-brand-strong); font-size: 16px; font-weight: 600; line-height: 1.45; }
-.state-panel { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 14rpx; margin-top: 20rpx; padding: 44rpx 24rpx; border-radius: 22rpx; background: var(--app-card); color: var(--app-text-muted); font-size: 17px; }
+.analysis-section { padding: var(--ui-gap-sm) var(--ui-gutter) var(--ui-gap); }
+.simulation-banner { margin-bottom: 16rpx; padding: 16rpx 20rpx; border-radius: 14rpx; background: var(--app-warn-bg); color: var(--ui-warning); font-size: var(--analysis-body); font-weight: 600; line-height: 1.45; }
+.state-panel { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 14rpx; margin-top: 20rpx; padding: 44rpx 24rpx; border-radius: 22rpx; background: var(--app-card); color: var(--app-text-muted); font-size: var(--analysis-label); }
 .state-panel--error { color: var(--app-danger); }
 .retry-link { color: var(--app-link); font-weight: 700; }
-.inline-warn { margin-top: 14rpx; padding: 16rpx 20rpx; border-radius: 14rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: 16px; line-height: 1.5; }
-.panel { margin-top: 16rpx; padding: 24rpx; border: 1rpx solid var(--app-border); border-radius: 24rpx; background: var(--app-card); }
+.inline-warn { margin-top: 14rpx; padding: 16rpx 20rpx; border-radius: 14rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: var(--analysis-body); line-height: 1.5; }
+.panel { margin-top: 16rpx; padding: var(--receipt-panel-padding); border: 1rpx solid var(--app-border); border-radius: var(--ui-radius); background: var(--app-card); }
 .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
 .help-icon { display: inline-flex; align-items: center; justify-content: center; width: 19px; height: 19px; border-radius: 50%; border: 2rpx solid var(--app-border-soft-2); color: var(--app-text-muted); font-size: 15px; line-height: 1; }
-.card-title { display: inline-flex; align-items: center; gap: 10rpx; min-height: 56rpx; color: var(--app-text); font-size: 19px; font-weight: 700; }
-.card-sub { display: block; margin-top: 6rpx; color: var(--app-text-muted); font-size: 16px; line-height: 1.4; }
+.card-title { display: inline-flex; align-items: center; gap: 10rpx; min-height: 56rpx; color: var(--app-text); font-size: var(--analysis-heading); font-weight: 700; }
+.card-sub { display: block; margin-top: 6rpx; color: var(--ui-explain); font-size: var(--analysis-body); line-height: 1.4; }
 .period-mode-row { display: flex; gap: 10rpx; margin-top: 16rpx; }
-.mode-chip { flex: 1; padding: 14rpx 0; border-radius: 14rpx; background: var(--app-surface-2); color: var(--app-text-2); text-align: center; font-size: 16px; font-weight: 600; }
+.mode-chip { flex: 1; padding: 14rpx 0; border-radius: 14rpx; background: var(--app-surface-2); color: var(--app-text-2); text-align: center; font-size: var(--analysis-body); font-weight: 600; }
 .mode-chip--on { background: var(--app-brand-bg); color: var(--app-brand-strong); box-shadow: inset 0 0 0 1rpx var(--app-brand-border); }
 .period-row { display: flex; align-items: center; gap: 12rpx; min-height: 72rpx; margin-top: 14rpx; padding: 8rpx 12rpx; border: 1rpx solid var(--app-border); border-radius: 20rpx; background: var(--app-surface); }
-.period-label { flex: 1; min-width: 0; text-align: center; color: var(--app-text); font-size: 17px; font-weight: 700; }
+.period-label { flex: 1; min-width: 0; text-align: center; color: var(--app-text); font-size: var(--analysis-label); font-weight: 700; }
 .margin-area { margin-top: 18rpx; }
-.margin-default-note { display: block; margin-top: 10rpx; color: var(--app-text-muted); font-size: 16px; line-height: 1.45; }
+.margin-default-note { display: block; margin-top: 10rpx; color: var(--ui-explain); font-size: var(--analysis-body); line-height: 1.45; }
 .preset-row { display: flex; flex-wrap: wrap; gap: 10rpx; margin-top: 16rpx; }
-.preset-chip { padding: 10rpx 18rpx; border: 1rpx solid var(--app-border); border-radius: 999rpx; background: var(--app-surface); color: var(--app-text-2); font-size: 16px; font-weight: 600; }
+.preset-chip { padding: 10rpx 18rpx; border: 1rpx solid var(--app-border); border-radius: 999rpx; background: var(--app-surface); color: var(--app-text-2); font-size: var(--analysis-body); font-weight: 600; }
 .preset-chip--on { border-color: var(--app-brand-border-3); background: var(--app-brand-bg); color: var(--app-brand-strong); }
 .preset-chip--custom { border-style: dashed; }
-.scroll-tip { display: block; margin-top: 18rpx; font-size: 15px; color: var(--app-text-muted); }
+.scroll-tip { display: block; margin-top: 18rpx; font-size: var(--analysis-note); color: var(--ui-explain); }
 .scenario-scroll { width: 100%; margin-top: 8rpx; white-space: nowrap; }
 .scenario-list { display: inline-table; border-collapse: collapse; min-width: 100%; vertical-align: top; }
-.scenario-row { display: table-row; height: 36px; border-bottom: 1rpx solid var(--app-border-light); color: var(--app-text); font-size: 16px; font-variant-numeric: tabular-nums; }
-.scenario-head { height: 34px; color: var(--app-text-muted); font-size: 15px; }
+.scenario-row { display: table-row; height: 36px; border-bottom: 1rpx solid var(--app-border-light); color: var(--app-text); font-size: var(--analysis-body); font-variant-numeric: tabular-nums; }
+.scenario-head { height: 34px; color: var(--app-text-muted); font-size: var(--analysis-note); }
 .scenario-row--on { background: var(--app-brand-bg); }
 .scenario-cell { display: table-cell; vertical-align: middle; padding: 4px 7px; text-align: right; white-space: nowrap; }
 .scenario-margin { padding-left: 0; text-align: left; font-weight: 600; }
 .cell-negative { color: var(--app-danger); }
-.panel-note { display: block; margin-top: 14rpx; color: var(--app-text-muted); font-size: 16px; line-height: 1.5; }
+.panel-note { display: block; margin-top: 14rpx; color: var(--ui-explain); font-size: var(--analysis-body); line-height: 1.5; }
 .target-month-row { margin-top: 16rpx; }
 .field-row { margin-top: 18rpx; }
-.field-label { display: block; margin-bottom: 8rpx; color: var(--app-label); font-size: 16px; font-weight: 600; }
+.field-label { display: block; margin-bottom: 8rpx; color: var(--app-label); font-size: var(--analysis-body); font-weight: 600; }
 .sim-input { box-sizing: border-box; width: 100%; min-height: 76rpx; padding: 0 18rpx; border: 1rpx solid var(--app-border-input); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text); font-size: 17px; }
-.readonly-value { color: var(--app-text); font-size: 17px; font-weight: 700; }
-.readonly-hint { margin-left: 8rpx; color: var(--app-text-muted); font-size: 16px; font-weight: 400; }
+.readonly-value { color: var(--app-text); font-size: var(--analysis-label); font-weight: 700; }
+.readonly-hint { margin-left: 8rpx; color: var(--ui-explain); font-size: var(--analysis-body); font-weight: 400; }
 .ticket-mode-row { display: flex; gap: 10rpx; }
-.ticket-mode-chip { flex: 1; padding: 12rpx 0; border-radius: 12rpx; background: var(--app-surface-2); color: var(--app-text-2); text-align: center; font-size: 16px; }
+.ticket-mode-chip { flex: 1; padding: 12rpx 0; border-radius: 12rpx; background: var(--app-surface-2); color: var(--app-text-2); text-align: center; font-size: var(--analysis-body); }
 .ticket-mode-chip--on { background: var(--app-brand-bg); color: var(--app-brand-strong); font-weight: 700; }
-.field-hint { margin-top: 10rpx; color: var(--app-text-muted); font-size: 16px; }
-.result-unavailable { margin-top: 18rpx; padding: 24rpx; border-radius: 16rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: 16px; line-height: 1.5; }
+.field-hint { margin-top: 10rpx; color: var(--ui-explain); font-size: var(--analysis-body); }
+.result-unavailable { margin-top: 18rpx; padding: 24rpx; border-radius: 16rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: var(--analysis-body); line-height: 1.5; }
 .result-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12rpx; margin-top: 18rpx; }
 .result-item { display: flex; flex-direction: column; gap: 6rpx; min-width: 0; padding: 18rpx; border-radius: 16rpx; background: var(--app-surface); }
 .result-item--wide { grid-column: 1 / -1; background: var(--app-profit-bg); }
-.result-label { color: var(--app-text-muted); font-size: 16px; line-height: 1.35; }
-.result-value { color: var(--app-text); font-size: 21px; font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.result-value--small { font-size: 18px; }
-.result-diff { color: var(--app-text-muted); font-size: 16px; line-height: 1.45; }
+.result-label { color: var(--app-text-muted); font-size: var(--analysis-body); line-height: 1.35; }
+.result-value { color: var(--app-text); font-size: var(--analysis-amount); font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.result-value--small { font-size: var(--analysis-title); }
+.result-diff { color: var(--app-text-muted); font-size: var(--analysis-body); line-height: 1.45; }
 .result-diff--ok { color: var(--app-success-strong); }
 @media (max-width: 360px) {
   .result-grid { grid-template-columns: 1fr; }

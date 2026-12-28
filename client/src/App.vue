@@ -241,7 +241,7 @@
           <el-alert
             v-if="analyticsFallbackNotice"
             class="context-alert"
-            type="info"
+            type="warning"
             :closable="false"
             show-icon
             :title="analyticsFallbackNotice"
@@ -255,10 +255,10 @@
           </details>
 
           <section class="metric-grid">
-            <article v-for="item in metricCards" :key="item.key" class="metric-card" :class="item.className">
+            <article v-for="item in metricCards" :key="item.key" class="metric-card">
               <span>{{ item.label }}</span>
               <strong>{{ item.value }}</strong>
-              <small :class="{ 'comparison-up': item.changePercent > 0, 'comparison-down': item.changePercent < 0 }">{{ item.note }}</small>
+              <small :class="{ 'comparison-up': item.changePercent > 0, 'comparison-down': item.changePercent < 0, 'comparison-flat': item.changePercent === 0 }">{{ item.note }}</small>
             </article>
           </section>
 
@@ -450,7 +450,7 @@
           <el-alert
             v-if="recordFallbackNotice"
             class="context-alert"
-            type="info"
+            type="warning"
             :closable="false"
             show-icon
             :title="recordFallbackNotice"
@@ -719,11 +719,11 @@
             </div>
             <ImportReconciliation v-if="importPlan" :plan="importPlan" />
             <p v-if="importChecking" class="action-hint" role="status">正在核对现有台账，尚未写入任何记录。</p>
-            <p v-if="importPlan && importPlan.blocked" class="action-hint">存在无法导入的记录，请按核对结果处理后重试。</p>
+            <p v-if="importPlan && importPlan.blocked" class="action-hint is-risk">存在无法导入的记录，请按核对结果处理后重试。</p>
             <el-checkbox v-if="importPlan && importPlan.needsConfirmation && !importPlan.blocked" v-model="importConfirmed" class="import-confirmation">
               我已核对金额差额，确认替换 {{ importPlan.counts.conflict }} 行冲突数据及相关月汇总口径变化
             </el-checkbox>
-            <p v-if="invalidImportRows.length" class="action-hint">{{ invalidImportRows.length }} 行校验异常，不会导入；文件内同日期/周期同渠道重复的所有行均须先修正。</p>
+            <p v-if="invalidImportRows.length" class="action-hint is-risk">{{ invalidImportRows.length }} 行校验异常，不会导入；文件内同日期/周期同渠道重复的所有行均须先修正。</p>
             <div class="form-actions">
               <el-button @click="exportRecords">导出当前筛选结果</el-button>
               <el-button @click="exportDashboard">导出看板汇总报表</el-button>
@@ -1296,10 +1296,10 @@ const metricCards = computed(() => {
   const current = visibleSummary.value;
   const year = filterSummaryByChannel(coreSummary.year, analytics.channel);
   return [
-    { key: 'period-amount', label: '当前范围收款金额', value: money(current.total.amount), note: buildDeltaNote(current.total.amount, visibleCompareSummary.value.total.amount), changePercent: dashboardChange(current.total.amount, visibleCompareSummary.value.total.amount).percent, className: 'card-green' },
-    { key: 'period-people', label: '当前范围收款笔数', value: `${current.total.people} 笔`, note: '收款笔数求和', className: 'card-blue' },
-    { key: 'period-average', label: '客单价', value: current.total.people ? formatAverage(averageFromSummary(current)) : '—', note: '当前范围收款金额 ÷ 收款笔数', className: 'card-amber' },
-    { key: 'year', label: `本年收款金额（${getCurrentPeriod('year')}）`, value: money(year.total.amount), note: `独立展示本年；渠道：${analytics.channel === 'all' ? '全部' : channelText(analytics.channel)}`, className: 'card-rose' }
+    { key: 'period-amount', label: '当前范围收款金额', value: money(current.total.amount), note: buildDeltaNote(current.total.amount, visibleCompareSummary.value.total.amount), changePercent: dashboardChange(current.total.amount, visibleCompareSummary.value.total.amount).percent },
+    { key: 'period-people', label: '当前范围收款笔数', value: `${current.total.people} 笔`, note: '收款笔数求和' },
+    { key: 'period-average', label: '客单价', value: current.total.people ? formatAverage(averageFromSummary(current)) : '—', note: '当前范围收款金额 ÷ 收款笔数' },
+    { key: 'year', label: `本年收款金额（${getCurrentPeriod('year')}）`, value: money(year.total.amount), note: `独立展示本年；渠道：${analytics.channel === 'all' ? '全部' : channelText(analytics.channel)}` }
   ];
 });
 

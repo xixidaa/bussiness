@@ -19,7 +19,7 @@ defineProps({
         <text>{{ month ? '整月毛利' : '合计毛利' }}</text>
         <text v-if="profit.profitPartial" class="partial">部分已录</text>
       </view>
-      <text class="total-value" :class="{ missing: profit.profitCents == null }">
+      <text class="total-value" :class="{ missing: profit.profitCents == null, loss: profit.profitCents < 0 }">
         {{ profit.profitCents == null ? '—' : formatMoney(profit.profitCents / 100) }}
       </text>
     </view>
@@ -33,5 +33,6 @@ defineProps({
 .profit-label { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 8rpx; }
 .partial { padding: 2rpx 8rpx; border-radius: 6rpx; font-size: 22rpx; background: var(--app-warn-bg); color: var(--app-warn-text); }
 .total-value { max-width: 100%; overflow-wrap: anywhere; color: var(--app-text-green); font-size: 32rpx; font-weight: 700; font-variant-numeric: tabular-nums; }
+.total-value.loss { color: var(--ui-risk); }
 .missing { color: var(--app-text-muted); }
 </style>

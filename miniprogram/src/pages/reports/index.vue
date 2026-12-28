@@ -315,7 +315,7 @@ onPullDownRefresh(async () => {
 .line, .changes, .name { display: flex; align-items: center; gap: 8rpx; }
 .line { justify-content: space-between; }
 .line, .changes { flex-wrap: wrap; }
-.heading { font-size: 31rpx; font-weight: 700; }
+.heading { font-size: var(--ui-title); font-weight: var(--ui-weight-bold); }
 .summary {
   background: var(--app-hero-2-bg);
   border-color: transparent;
@@ -328,8 +328,8 @@ onPullDownRefresh(async () => {
 .metric-title, .empty { margin-top: 28rpx; }
 .total { font-size: 58rpx; font-weight: 700; line-height: 1.25; margin: 4rpx 0 12rpx; }
 .badge { display: inline-block; font-size: 23rpx; padding: 4rpx 12rpx; border-radius: 9rpx; background: var(--app-chip-bg); color: var(--app-chip-text); }
-.badge.up { color: var(--app-danger); background: var(--app-danger-bg); }
-.badge.down { color: var(--app-success); background: var(--app-success-bg); }
+.badge.up { color: var(--ui-up); background: var(--ui-up-bg); }
+.badge.down { color: var(--ui-down); background: var(--ui-down-bg); }
 .badge.neutral { color: var(--app-text-muted); background: var(--app-surface-4); }
 .changes { gap: 16rpx; }
 .metrics, .prior { border-top: 1rpx solid var(--app-hero-border); margin-top: 22rpx; padding-top: 16rpx; }
@@ -345,7 +345,7 @@ onPullDownRefresh(async () => {
 .name { white-space: nowrap; }
 .dot { width: 13rpx; height: 13rpx; border-radius: 50%; }
 .amount { margin-left: auto; font-weight: 600; }
-.positive { color: var(--app-danger); }
-.negative { color: var(--app-success); }
+.positive { color: var(--ui-up); }
+.negative { color: var(--ui-down); }
 .insight { margin-top: 12rpx; padding: 14rpx 16rpx; background: var(--app-insight-bg); border-radius: 12rpx; color: var(--app-insight-text); }
 </style>

@@ -7,6 +7,10 @@ const props = defineProps({
   decomposition: { type: Object, required: true }
 });
 
+function changeClass(value) {
+  return value > 0 ? 'change-up' : value < 0 ? 'change-down' : 'change-flat';
+}
+
 const effects = computed(() => {
   const d = props.decomposition;
   const rows = [
@@ -28,21 +32,21 @@ const effects = computed(() => {
     <view class="total">
       <view class="line">
         <text>营业额变化</text>
-        <text class="total-value" :class="{ negative: decomposition.revenueDelta < 0 }">{{ signed(decomposition.revenueDelta) }}</text>
+        <text class="total-value" :class="changeClass(decomposition.revenueDelta)">{{ signed(decomposition.revenueDelta) }}</text>
       </view>
       <text class="amounts">{{ money(decomposition.baseline.S) }} → {{ money(decomposition.current.S) }}</text>
     </view>
     <view v-if="decomposition.hasEstimates" class="recorded">
       <view class="line">
         <text>已记录收款变化</text>
-        <text>{{ signed(decomposition.delta) }}</text>
+        <text :class="changeClass(decomposition.delta)">{{ signed(decomposition.delta) }}</text>
       </view>
       <text class="amounts">{{ money(decomposition.baselineR) }} → {{ money(decomposition.currentR) }}</text>
     </view>
     <view v-for="row in effects" :key="row.label" class="effect" :class="{ estimated: row.estimated }">
       <view class="line">
         <text>{{ row.label }}</text>
-        <text class="effect-value">影响 {{ signed(row.effect) }}</text>
+        <text class="effect-value" :class="changeClass(row.effect)">影响 {{ signed(row.effect) }}</text>
       </view>
       <text class="amounts">{{ row.before }} → {{ row.after }}</text>
     </view>
@@ -56,17 +60,19 @@ const effects = computed(() => {
 </template>
 
 <style scoped>
-.breakdown { margin-top: 18rpx; color: var(--app-text); font-size: 16px; line-height: 1.45; font-variant-numeric: tabular-nums; }
+.breakdown { margin-top: 18rpx; color: var(--app-text); font-size: var(--analysis-body); line-height: 1.45; font-variant-numeric: tabular-nums; }
 .total, .recorded, .effect { padding: 16rpx 18rpx; }
-.total { border-radius: 16rpx; background: var(--app-brand-bg); font-size: 17px; font-weight: 700; }
-.total-value { font-size: 19px; color: var(--app-brand-strong); }
-.negative { color: var(--app-danger); }
+.total { border-radius: var(--ui-radius-sm); background: var(--app-surface); font-size: var(--analysis-label); font-weight: 700; }
+.total-value { font-size: var(--analysis-heading); color: var(--app-brand-strong); }
+.change-up { color: var(--ui-up); }
+.change-down { color: var(--ui-down); }
+.change-flat { color: var(--app-text-muted-2); }
 .recorded { font-weight: 600; }
 .effect { border-top: 1rpx solid var(--app-border-light); }
 .effect-value { font-weight: 600; }
 .estimated { border-top: 0; border-radius: 14rpx; background: var(--app-warn-bg); color: var(--app-warn-text); }
 .line { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 4rpx 12rpx; }
-.amounts, .formula { display: block; margin-top: 6rpx; color: var(--app-text-muted); font-size: 16px; font-weight: 400; overflow-wrap: anywhere; }
+.amounts, .formula { display: block; margin-top: 6rpx; color: var(--app-text-muted); font-size: var(--analysis-body); font-weight: 400; overflow-wrap: anywhere; }
 .estimated .amounts { color: inherit; }
-.formula { font-size: 16px; line-height: 1.55; }
+.formula { color: var(--ui-explain); font-size: var(--analysis-body); line-height: 1.55; }
 </style>

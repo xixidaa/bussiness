@@ -237,62 +237,62 @@ function rowNote(row) {
 </template>
 
 <style scoped lang="scss">
-.analysis-section { padding: 16rpx 24rpx 28rpx; }
+.analysis-section { padding: var(--ui-gap-sm) var(--ui-gutter) var(--ui-gap); }
 .period-mode-row { display: flex; gap: 10rpx; margin-bottom: 14rpx; }
-.mode-chip { flex: 1; padding: 14rpx 0; border-radius: 14rpx; background: var(--app-surface-2); color: var(--app-text-2); text-align: center; font-size: 16px; font-weight: 600; }
+.mode-chip { flex: 1; padding: 14rpx 0; border-radius: 14rpx; background: var(--app-surface-2); color: var(--app-text-2); text-align: center; font-size: var(--analysis-body); font-weight: 600; }
 .mode-chip--on { background: var(--app-brand-bg); color: var(--app-brand-strong); box-shadow: inset 0 0 0 1rpx var(--app-brand-border); }
 .period-row { display: flex; align-items: center; gap: 12rpx; min-height: 72rpx; padding: 8rpx 12rpx; border: 1rpx solid var(--app-border); border-radius: 20rpx; background: var(--app-card); }
 .period-btn { display: flex; align-items: center; justify-content: center; flex: 0 0 56rpx; height: 56rpx; border-radius: 14rpx; background: var(--app-surface-2); color: var(--app-text); font-size: 19px; line-height: 1; }
 .period-btn--disabled { opacity: .35; }
-.period-label { flex: 1; min-width: 0; text-align: center; color: var(--app-text); font-size: 18px; font-weight: 700; }
-.inline-warn { margin-top: 14rpx; padding: 16rpx 20rpx; border-radius: 14rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: 16px; line-height: 1.5; }
-.state-panel { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 14rpx; margin-top: 20rpx; padding: 44rpx 24rpx; border-radius: 22rpx; background: var(--app-card); color: var(--app-text-muted); font-size: 17px; }
+.period-label { flex: 1; min-width: 0; text-align: center; color: var(--app-text); font-size: var(--analysis-title); font-weight: 700; }
+.inline-warn { margin-top: 14rpx; padding: 16rpx 20rpx; border-radius: 14rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: var(--analysis-body); line-height: 1.5; }
+.state-panel { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 14rpx; margin-top: 20rpx; padding: 44rpx 24rpx; border-radius: 22rpx; background: var(--app-card); color: var(--app-text-muted); font-size: var(--analysis-label); }
 .state-panel--error { color: var(--app-danger); }
 .retry-link { color: var(--app-link); font-weight: 700; }
 .cost-summary { margin-top: 18rpx; padding: 28rpx 26rpx 22rpx; border-radius: 28rpx; background: var(--app-profit-bg); border: 1rpx solid var(--app-border-soft); }
 .cost-summary-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; }
-.cost-summary-label { color: var(--app-text-2); font-size: 16px; font-weight: 600; }
-.cost-complete { color: var(--app-success-strong); font-size: 16px; font-weight: 600; }
+.cost-summary-label { color: var(--app-text-2); font-size: var(--analysis-body); font-weight: 600; }
+.cost-complete { color: var(--app-success-strong); font-size: var(--analysis-body); font-weight: 600; }
 .cost-complete--warn { color: var(--app-warn-text); }
-.cost-total { margin-top: 8rpx; color: var(--app-text); font-size: 64rpx; line-height: 1.2; font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.cost-summary-meta { display: flex; flex-wrap: wrap; gap: 8rpx 18rpx; margin-top: 12rpx; color: var(--app-text-muted); font-size: 16px; line-height: 1.45; }
-.cost-warning { margin-top: 14rpx; padding: 12rpx 16rpx; border-radius: 12rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: 16px; line-height: 1.5; }
-.panel { margin-top: 16rpx; padding: 24rpx; border: 1rpx solid var(--app-border); border-radius: 24rpx; background: var(--app-card); }
+.cost-total { margin-top: 8rpx; color: var(--app-text); font-size: var(--analysis-total); line-height: 1.2; font-weight: 800; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.cost-summary-meta { display: flex; flex-wrap: wrap; gap: 8rpx 18rpx; margin-top: 12rpx; color: var(--app-text-muted); font-size: var(--analysis-body); line-height: 1.45; }
+.cost-warning { margin-top: 14rpx; padding: 12rpx 16rpx; border-radius: 12rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: var(--analysis-body); line-height: 1.5; }
+.panel { margin-top: 16rpx; padding: var(--receipt-panel-padding); border: 1rpx solid var(--app-border); border-radius: var(--ui-radius); background: var(--app-card); }
 .card-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16rpx; }
-.card-title { display: block; color: var(--app-text); font-size: 19px; font-weight: 700; }
-.card-sub { display: block; margin-top: 6rpx; color: var(--app-text-muted); font-size: 16px; line-height: 1.4; }
+.card-title { display: block; color: var(--app-text); font-size: var(--analysis-heading); font-weight: 700; }
+.card-sub { display: block; margin-top: 6rpx; color: var(--ui-explain); font-size: var(--analysis-body); line-height: 1.4; }
 .donut-wrap { display: flex; align-items: center; gap: 14rpx; margin-top: 16rpx; }
 .donut-chart { flex: 0 0 240rpx; width: 240rpx; height: 240rpx; }
 .donut-legend { flex: 1; min-width: 0; }
-.donut-legend-row { display: flex; align-items: center; gap: 8rpx; padding: 6rpx 0; color: var(--app-text); font-size: 16px; }
+.donut-legend-row { display: flex; align-items: center; gap: 8rpx; padding: 6rpx 0; color: var(--app-text); font-size: var(--analysis-body); }
 .legend-dot { width: 12rpx; height: 12rpx; border-radius: 50%; flex-shrink: 0; }
 .donut-legend-label { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .donut-legend-share { color: var(--app-text-muted); font-variant-numeric: tabular-nums; }
 .empty-cost { text-align: center; }
-.empty-title { display: block; color: var(--app-text); font-size: 18px; font-weight: 700; }
-.empty-sub { display: block; margin-top: 8rpx; color: var(--app-text-muted); font-size: 16px; line-height: 1.5; }
+.empty-title { display: block; color: var(--app-text); font-size: var(--analysis-title); font-weight: 700; }
+.empty-sub { display: block; margin-top: 8rpx; color: var(--ui-explain); font-size: var(--analysis-body); line-height: 1.5; }
 .owner-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin-top: 16rpx; padding: 20rpx 22rpx; border: 1rpx solid var(--app-border); border-radius: 20rpx; background: var(--app-card); }
-.owner-title { display: block; color: var(--app-text); font-size: 16px; font-weight: 700; }
-.owner-sub { display: block; margin-top: 6rpx; color: var(--app-text-muted); font-size: 15px; line-height: 1.45; }
-.owner-switch { flex-shrink: 0; padding: 10rpx 16rpx; border-radius: 999rpx; background: var(--app-surface-2); color: var(--app-text-muted); font-size: 16px; font-weight: 700; }
+.owner-title { display: block; color: var(--app-text); font-size: var(--analysis-body); font-weight: 700; }
+.owner-sub { display: block; margin-top: 6rpx; color: var(--ui-explain); font-size: var(--analysis-note); line-height: 1.45; }
+.owner-switch { flex-shrink: 0; padding: 10rpx 16rpx; border-radius: 999rpx; background: var(--app-surface-2); color: var(--app-text-muted); font-size: var(--analysis-body); font-weight: 700; }
 .owner-switch--on { background: var(--app-brand-bg); color: var(--app-brand-strong); }
-.owner-year-note { margin-top: 16rpx; padding: 18rpx 22rpx; border: 1rpx solid var(--app-border); border-radius: 20rpx; background: var(--app-card); color: var(--app-text-muted); font-size: 16px; line-height: 1.5; }
+.owner-year-note { margin-top: 16rpx; padding: 18rpx 22rpx; border: 1rpx solid var(--app-border); border-radius: 20rpx; background: var(--app-card); color: var(--ui-explain); font-size: var(--analysis-body); line-height: 1.5; }
 .category-row { display: flex; align-items: center; justify-content: space-between; gap: 14rpx; padding: 20rpx 0; border-bottom: 1rpx solid var(--app-border-light); }
 .category-row:last-child { border-bottom: 0; }
 .category-main { flex: 1; min-width: 0; }
-.category-name { display: flex; align-items: center; gap: 10rpx; color: var(--app-text); font-size: 17px; font-weight: 600; }
+.category-name { display: flex; align-items: center; gap: 10rpx; color: var(--app-text); font-size: var(--analysis-label); font-weight: 600; }
 .category-dot { width: 14rpx; height: 14rpx; border-radius: 50%; }
-.category-note { display: block; margin-top: 6rpx; color: var(--app-text-muted); font-size: 16px; line-height: 1.4; }
+.category-note { display: block; margin-top: 6rpx; color: var(--ui-explain); font-size: var(--analysis-body); line-height: 1.4; }
 .category-side { display: flex; flex-wrap:wrap; max-width: 60%; justify-content:flex-end; align-items:center; gap:10rpx; }
-.category-amount { white-space:nowrap; max-width:100%; overflow-x:auto; color: var(--app-text); font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
+.category-amount { white-space:nowrap; max-width:100%; overflow-x:auto; color: var(--app-text); font-size: var(--analysis-body); font-weight: 700; font-variant-numeric: tabular-nums; text-align: right; }
 .category-amount--muted { color: var(--app-text-muted); font-weight: 400; }
-.category-share { color: var(--app-text-muted); font-size: 15px; font-variant-numeric: tabular-nums; }
-.category-edit { color: var(--app-link); font-size: 16px; font-weight: 600; }
+.category-share { color: var(--app-text-muted); font-size: var(--analysis-note); font-variant-numeric: tabular-nums; }
+.category-edit { color: var(--app-link); font-size: var(--analysis-body); font-weight: 600; }
 .months-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 10rpx; margin-top: 16rpx; }
 .month-cost { display: flex; flex-direction: column; gap: 4rpx; min-width: 0; padding: 14rpx 10rpx; border-radius: 14rpx; background: var(--app-surface); }
-.month-cost-name { color: var(--app-text-muted); font-size: 16px; }
-.month-cost-value { color: var(--app-text); font-size: 16px; font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
-.month-cost-status { color: var(--app-success-strong); font-size: 15px; }
+.month-cost-name { color: var(--app-text-muted); font-size: var(--analysis-body); }
+.month-cost-value { color: var(--app-text); font-size: var(--analysis-body); font-weight: 700; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.month-cost-status { color: var(--app-success-strong); font-size: var(--analysis-note); }
 .month-cost-status--warn { color: var(--app-warn-text); }
 @media (max-width: 360px) {
   .donut-wrap { gap: 8rpx; }

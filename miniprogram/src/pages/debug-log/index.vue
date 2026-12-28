@@ -109,14 +109,14 @@ onShow(load);
 <style scoped>
 .debug-heading { display: flex; justify-content: space-between; align-items: baseline; }
 .debug-actions { display: flex; gap: 16rpx; margin-top: 20rpx; }
-.log-item { padding: 18rpx; }
+.log-item { padding: var(--ui-gap-sm); }
 .log-row { display: flex; justify-content: space-between; align-items: center; gap: 12rpx; }
-.log-level { padding: 2rpx 12rpx; border-radius: 8rpx; font-size: 22rpx; background: var(--app-surface-2); color: var(--app-text-green); }
-.log-level.level-error { background: var(--app-log-error-bg); color: var(--app-log-error-text); }
-.log-level.level-warn { background: var(--app-log-warn-bg); color: var(--app-log-warn-text); }
-.log-time { font-size: 22rpx; }
+.log-level { padding: 2rpx 12rpx; border-radius: 8rpx; font-size: 12px; background: var(--app-surface-2); color: var(--app-text-green); }
+.log-level.level-error { background: var(--app-log-error-bg); color: var(--ui-risk); }
+.log-level.level-warn { background: var(--app-log-warn-bg); color: var(--ui-warning); }
+.log-time { font-size: 12px; }
 .log-event { display: block; margin-top: 10rpx; font-size: 28rpx; font-weight: 600; }
 .log-summary { display: block; margin-top: 6rpx; font-size: 23rpx; }
 .log-message { display: block; margin-top: 8rpx; font-size: 23rpx; overflow-wrap: anywhere; }
-.log-detail { display: block; margin-top: 12rpx; padding-top: 12rpx; border-top: 1rpx solid var(--app-border); font-size: 22rpx; white-space: pre-wrap; }
+.log-detail { display: block; margin-top: 12rpx; padding-top: 12rpx; border-top: 1rpx solid var(--app-border); font-size: 12px; white-space: pre-wrap; }
 </style>

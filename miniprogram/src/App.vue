@@ -14,12 +14,34 @@ export default {
 
 page,
 .wd-root-portal.wot-theme-light {
+  /* 与电脑端 styles.css 和 README 的基础层级同步。 */
+  --ui-note: 13px;
+  --ui-body: 14px;
+  --ui-label: 15px;
+  --ui-title: 17px;
+  --ui-metric: 20px;
+  --ui-weight-medium: 600;
+  --ui-weight-bold: 700;
+  --ui-leading: 1.55;
+  --ui-gap-xs: 8rpx;
+  --ui-gap-sm: 16rpx;
+  --ui-gap: 24rpx;
+  --ui-gutter: 24rpx;
+  --ui-radius: 24rpx;
+  --ui-radius-sm: 16rpx;
+  --ui-up: #b42336;
+  --ui-up-bg: #fbe9ec;
+  --ui-down: #14753a;
+  --ui-down-bg: #e7f4eb;
+  --ui-explain: #795500;
+  --ui-warning: #875000;
+  --ui-risk: #b42336;
   --receipt-control-height: 44px;
-  --receipt-control-font-size: 14px;
+  --receipt-control-font-size: var(--ui-body);
   --receipt-control-padding: 10px;
   --receipt-control-radius: 14rpx;
   --receipt-control-gap: 14rpx;
-  --receipt-panel-padding: 24rpx;
+  --receipt-panel-padding: var(--ui-gap);
 
   /* 页面语义色：浅色为默认值，暗色在下方媒体查询中覆盖 */
   --app-bg: #eef3f1;
@@ -46,7 +68,7 @@ page,
   --app-text-2: #33475a;
   --app-text-3: #40655d;
   --app-label: #263a49;
-  --app-text-muted: #667789;
+  --app-text-muted: #5c6c7d;
   --app-text-muted-2: #526473;
   --app-text-soft: #435b63;
   --app-text-green: #0f625a;
@@ -71,7 +93,7 @@ page,
   --app-primary-8: #145650;
   --app-primary-9: #154943;
   --app-primary-10: #103d37;
-  --app-danger: #b42336;
+  --app-danger: var(--ui-risk);
   --app-danger-strong: #8f1d28;
   --app-danger-bg: #fbe9ec;
   --app-danger-bg-2: #fdf0f1;
@@ -84,7 +106,7 @@ page,
   --app-success-bg: #e7f4eb;
   --app-success-bg-2: #edf7f1;
   --app-success-border: #d3ebdc;
-  --app-warn-text: #8a5a00;
+  --app-warn-text: var(--ui-warning);
   --app-warn-text-2: #7a4c00;
   --app-warn-text-3: #6e4a00;
   --app-warn-bg: #fff4d6;
@@ -147,7 +169,7 @@ page,
   --app-hero-error: #ffd1d8;
 
   --receipt-control-placeholder: var(--app-text-muted);
-  --receipt-hint-color: var(--app-warn-text);
+  --receipt-hint-color: var(--ui-explain);
   --receipt-hint-light-color: var(--app-warn-light);
   --wot-dialog-content-color: var(--receipt-hint-color);
   --wot-primary-1: var(--app-primary-1);
@@ -162,12 +184,12 @@ page,
   --wot-primary-10: var(--app-primary-10);
   --wot-card-bg: var(--app-card);
   --wot-popup-bg: var(--app-card);
-  --wot-card-radius: 24rpx;
+  --wot-card-radius: var(--ui-radius);
   --wot-card-shadow: none;
   --wot-card-margin-horizontal: 0;
   --wot-card-margin-bottom: 20rpx;
   --wot-card-content-color: var(--app-text);
-  --wot-card-content-font-size: 28rpx;
+  --wot-card-content-font-size: var(--ui-body);
   --wot-card-content-padding: var(--receipt-panel-padding);
   --wot-cell-bg: var(--app-surface);
   --wot-cell-value-color: var(--app-text);
@@ -239,7 +261,14 @@ page,
     --app-primary-8: #6ad6c8;
     --app-primary-9: #9be4da;
     --app-primary-10: #c8f1eb;
-    --app-danger: #ff7d8c;
+    --ui-up: #ff7d8c;
+    --ui-up-bg: #3a1d24;
+    --ui-down: #4cc97a;
+    --ui-down-bg: #163323;
+    --ui-explain: #f5c96a;
+    --ui-warning: #f2b84b;
+    --ui-risk: #ff7d8c;
+    --app-danger: var(--ui-risk);
     --app-danger-strong: #ff9aa5;
     --app-danger-bg: #3a1d24;
     --app-danger-bg-2: #352027;
@@ -252,7 +281,7 @@ page,
     --app-success-bg: #163323;
     --app-success-bg-2: #163024;
     --app-success-border: #274a35;
-    --app-warn-text: #f2b84b;
+    --app-warn-text: var(--ui-warning);
     --app-warn-text-2: #f5c463;
     --app-warn-text-3: #e8b64f;
     --app-warn-bg: #3b2f15;
@@ -344,7 +373,7 @@ page,
 page {
   background: var(--app-bg);
   color: var(--app-text);
-  font-size: 28rpx;
+  font-size: var(--ui-body);
 }
 
 /* root-portal 弹窗脱离 page 继承链，统一继承主题文字色，避免暗色下出现默认黑字 */
@@ -353,16 +382,16 @@ page {
 }
 
 .screen {
-  padding: 28rpx;
-  padding-bottom: calc(28rpx + env(safe-area-inset-bottom));
+  padding: var(--ui-gutter);
+  padding-bottom: calc(var(--ui-gutter) + env(safe-area-inset-bottom));
 }
 
 .panel {
   background: var(--app-card);
   border: 1rpx solid var(--app-border);
-  border-radius: 24rpx;
+  border-radius: var(--ui-radius);
   padding: var(--receipt-panel-padding);
-  margin-bottom: 20rpx;
+  margin-bottom: var(--ui-gap);
 }
 
 .wot-panel {
@@ -381,9 +410,10 @@ page {
   padding: 12rpx 18rpx;
   border-radius: 12rpx;
   background: var(--app-warn-bg);
-  font-size: 25rpx;
-  font-weight: 600;
-  line-height: 1.5;
+  color: var(--ui-warning);
+  font-size: var(--ui-note);
+  font-weight: var(--ui-weight-medium);
+  line-height: var(--ui-leading);
 }
 .error { color: var(--app-danger); }
 .notice { padding: 18rpx 0; line-height: 1.5; }
@@ -401,8 +431,8 @@ page {
   display: block;
   margin-bottom: 8rpx;
   color: var(--app-label);
-  font-size: 26rpx;
-  font-weight: 600;
+  font-size: var(--ui-note);
+  font-weight: var(--ui-weight-medium);
 }
 
 .receipt-control-grid {

@@ -33,6 +33,7 @@ export function startThemeMonitor() {
 export function chartPalette(dark) {
   if (dark) {
     return {
+      up: '#ff7d8c', down: '#4cc97a',
       axis: '#8ea3ab',
       grid: '#26363e',
       guide: '#4a6069',
@@ -42,7 +43,8 @@ export function chartPalette(dark) {
     };
   }
   return {
-    axis: '#667789',
+    up: '#b42336', down: '#14753a',
+    axis: '#5c6c7d',
     grid: '#e3ebe8',
     guide: '#a3b8b3',
     areaTop: 'rgba(15,118,110,0.19)',
