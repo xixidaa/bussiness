@@ -154,10 +154,10 @@ test('ReceiptChart 新增均线和峰值标注 props，默认不影响旧调用'
   assert.match(chart, /labelFontSize:\s*\{\s*type:\s*Number,\s*default:\s*10\s*\}/);
 });
 
-test('README 版本号已递增并说明经营概览方案 A', () => {
-  assert.match(readme, /当前版本号 \*\*`1\.8\.0`\*\*/);
-  assert.equal(manifest.versionName, '1.8.0');
-  assert.equal(manifest.versionCode, '180');
+test('README 版本号与 manifest 一致并说明经营概览方案 A', () => {
+  assert.match(readme, /当前版本号 \*\*`1\.9\.0`\*\*/);
+  assert.equal(manifest.versionName, '1.9.0');
+  assert.equal(manifest.versionCode, '190');
   assert.match(readme, /经营概览按方案 A 重构/);
   assert.match(readme, /经营分析页改为顶部四个 Tab 切换/);
   assert.match(readme, /经营报表」「经营分析/);
