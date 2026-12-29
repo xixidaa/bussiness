@@ -25,13 +25,16 @@ test('商品管理注册为独立页面，内置图标本地资源同时复制�
   assert.equal(route.style.navigationBarTitleText, '商品管理');
   assert.equal(pages.tabBar.list.some((item) => item.pagePath === 'pages/categories/index'), false);
   assert.ok(CATEGORY_ICONS.length >= 20 && CATEGORY_ICONS.length <= 30);
+  let iconTotalBytes = 0;
   for (const { key } of CATEGORY_ICONS) {
     for (const base of ['miniprogram/src/static/category-icons', 'client/public/category-icons']) {
       const file = new URL(`../${base}/${key}.png`, import.meta.url);
       assert.equal(existsSync(file), true, `${base}/${key}.png 应存在`);
-      assert.ok(statSync(file).size > 1000, `${key}.png 应为有效图片`);
+      assert.ok(statSync(file).size > 500 && statSync(file).size < 5000, `${key}.png 应为压缩后的有效小图标`);
+      if (base.startsWith('miniprogram')) iconTotalBytes += statSync(file).size;
     }
   }
+  assert.ok(iconTotalBytes < 120 * 1024, `30 张品类图标总大小应远低于 200KB，当前 ${(iconTotalBytes / 1024).toFixed(1)}KB`);
   const picker = read('miniprogram/src/components/CategoryIconPickerSheet.vue');
   assert.match(picker, /CATEGORY_ICONS/);
   assert.match(picker, /内置 \{\{ CATEGORY_ICONS\.length \}\} 个零售品类图标/);

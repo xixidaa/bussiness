@@ -1,7 +1,7 @@
 <script setup>
 import { computed, onMounted, ref } from 'vue';
 import { channels } from '../services/period.js';
-import { parseProfitCents, profitRate } from '../services/receipt-profit.js';
+import { profitRateText } from '../services/receipt-profit.js';
 import { resolveQuickCategories } from '../../../shared/product-categories.js';
 import CategoryIcon from './CategoryIcon.vue';
 import CategoryPickerSheet from './CategoryPickerSheet.vue';
@@ -15,6 +15,7 @@ const props = defineProps({
   productName: { type: String, default: '' },
   profit: { type: [String, Number], default: '' },
   categoryId: { type: String, default: '' },
+  hideActions: { type: Boolean, default: false },
   disabled: Boolean,
   amountFocus: Boolean,
   showRate: Boolean,
@@ -32,14 +33,7 @@ const visibleRecentCategories = computed(() => {
   const selected = productCategories.value.find((category) => category.id === props.categoryId);
   return selected ? [selected, ...quick.slice(0, 2)] : quick;
 });
-const rate = computed(() => {
-  const amountCents = parseProfitCents(props.amount, false);
-  const text = String(props.profit ?? '').trim();
-  if (!amountCents || !text) return '—';
-  const loss = text.startsWith('-');
-  const profitCents = parseProfitCents(loss ? text.slice(1) : text, loss);
-  return profitCents === null ? '—' : profitRate(profitCents, amountCents);
-});
+const rate = computed(() => profitRateText(props.amount, props.profit));
 
 function onFieldFocus(field) {
   activeField.value = field;
@@ -148,7 +142,7 @@ onMounted(() => { loadProductCategories(); });
 
   <slot />
 
-  <view class="quick-actions">
+  <view v-if="!hideActions" class="quick-actions">
     <view v-if="showRate" class="quick-rate">
       <text class="quick-rate-label">毛利率</text>
       <text class="quick-rate-value" :class="{ loss: profit < 0 }">{{ rate }}</text>

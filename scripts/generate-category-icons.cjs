@@ -2,8 +2,13 @@ const fs = require('fs');
 const path = require('path');
 const os = require('os');
 const { execFileSync } = require('child_process');
+const { createRequire } = require('module');
+const zlib = require('zlib');
 
 const root = path.resolve(__dirname, '..');
+const mpRequire = createRequire(path.join(root, 'miniprogram/package.json'));
+const { PNG } = mpRequire('pngjs');
+const Jimp = mpRequire('jimp');
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const svgDir = path.join(root, 'shared/category-icons');
 const outputs = [
@@ -280,42 +285,146 @@ for (const key of keys) {
   fs.writeFileSync(path.join(svgDir, `${key}.svg`), ICONS[key]);
 }
 
-const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'category-icons-'));
-const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'category-icons-chrome-'));
-try {
-  for (const key of keys) {
-    const scaled = ICONS[key].replace('width="96" height="96"', 'width="384" height="384"');
-    const html = `<!doctype html><html><head><style>html,body{margin:0;padding:0;background:transparent;width:384px;height:384px;overflow:hidden}svg{display:block}</style></head><body>${scaled}</body></html>`;
-    const htmlPath = path.join(tmp, `${key}.html`);
-    fs.writeFileSync(htmlPath, html);
-    const png = path.join(tmp, `${key}.png`);
-    execFileSync(chrome, [
-      '--headless', '--disable-gpu', '--no-sandbox', `--user-data-dir=${profile}`,
-      '--hide-scrollbars', '--force-device-scale-factor=1', '--window-size=384,384',
-      '--default-background-color=00000000', `--screenshot=${png}`, `file://${htmlPath}`
-    ], { stdio: ['ignore', 'pipe', 'ignore'] });
-    execFileSync('sips', ['-z', '192', '192', png], { stdio: ['ignore', 'pipe', 'ignore'] });
-    for (const dir of outputs) fs.copyFileSync(png, path.join(dir, `${key}.png`));
+// ===== 将高清 PNG 缩放至 96x96 并编码为带透明通道的 PNG-8 调色板格式 =====
+const CRC_TABLE = (() => {
+  const table = new Uint32Array(256);
+  for (let n = 0; n < 256; n++) {
+    let c = n;
+    for (let k = 0; k < 8; k++) c = c & 1 ? 0xedb88320 ^ (c >>> 1) : c >>> 1;
+    table[n] = c >>> 0;
+  }
+  return table;
+})();
+function crc32(buf) {
+  let c = 0xffffffff;
+  for (let i = 0; i < buf.length; i++) c = CRC_TABLE[(c ^ buf[i]) & 0xff] ^ (c >>> 8);
+  return (c ^ 0xffffffff) >>> 0;
+}
+function pngChunk(type, data) {
+  const length = Buffer.alloc(4);
+  length.writeUInt32BE(data.length, 0);
+  const typeBuf = Buffer.from(type, 'ascii');
+  const crcBuf = Buffer.alloc(4);
+  crcBuf.writeUInt32BE(crc32(Buffer.concat([typeBuf, data])), 0);
+  return Buffer.concat([length, typeBuf, data, crcBuf]);
+}
+function rgbaKey(r, g, b, a) { return (a << 24 | r << 16 | g << 8 | b) >>> 0; }
+function colorDist(a, b) {
+  const aa = a.a / 255, ba = b.a / 255;
+  const dr = a.r * aa - b.r * ba, dg = a.g * aa - b.g * ba, db = a.b * aa - b.b * ba, da = a.a - b.a;
+  return dr * dr + dg * dg + db * db + da * da * 1.5;
+}
+async function toPalettePng(rawPngPath, size = 96) {
+  const raw = PNG.sync.read(fs.readFileSync(rawPngPath));
+  const image = await Jimp.read(PNG.sync.write(raw));
+  image.resize(size, size, Jimp.RESIZE_BICUBIC);
+  const rgba = image.bitmap.data;
+  const palette = [{ r: 0, g: 0, b: 0, a: 0 }];
+  const counts = new Map();
+  for (let i = 0; i < rgba.length; i += 4) {
+    const a0 = rgba[i + 3];
+    if (a0 < 12) continue;
+    const a = a0 > 242 ? 255 : Math.round(a0 / 8) * 8;
+    const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+    const key = rgbaKey(r, g, b, a);
+    counts.set(key, (counts.get(key) || 0) + 1);
+  }
+  const sortedKeys = [...counts.entries()].sort((x, y) => y[1] - x[1]).slice(0, 255).map(([key]) => key);
+  for (const key of sortedKeys) {
+    palette.push({ r: (key >>> 16) & 255, g: (key >>> 8) & 255, b: key & 255, a: key >>> 24 });
+  }
+  const keyToIndex = new Map(sortedKeys.map((key, index) => [key, index + 1]));
+  const exact = counts.size <= 255;
+  const indices = new Uint8Array(size * size);
+  for (let p = 0, i = 0; i < rgba.length; i += 4, p++) {
+    const a0 = rgba[i + 3];
+    if (a0 < 12) { indices[p] = 0; continue; }
+    const a = a0 > 242 ? 255 : Math.round(a0 / 8) * 8;
+    const r = rgba[i], g = rgba[i + 1], b = rgba[i + 2];
+    const found = keyToIndex.get(rgbaKey(r, g, b, a));
+    if (found !== undefined) { indices[p] = found; continue; }
+    const target = { r, g, b, a };
+    let best = 1, bestDist = Infinity;
+    for (let k = 1; k < palette.length; k++) {
+      const d = colorDist(target, palette[k]);
+      if (d < bestDist) { bestDist = d; best = k; }
+    }
+    indices[p] = best;
   }
 
-  const sheet = `<!doctype html><html><head><meta charset="utf-8"><style>
-    body{margin:0;padding:24px;background:#f3f7f5;font-family:"PingFang SC",sans-serif;width:1120px}
-    .grid{display:grid;grid-template-columns:repeat(6,1fr);gap:18px}
-    .cell{background:#fffdf8;border:1px solid #dce5e2;border-radius:16px;padding:14px 10px;text-align:center}
-    img{width:72px;height:72px;display:block;margin:0 auto 6px}
-    b{display:block;font-size:13px;color:#142334}
-    span{display:block;margin-top:3px;font-size:10px;color:#6a7e8a}
-  </style></head><body><div class="grid">${keys.map((key) => `<div class="cell"><img src="file://${path.join(outputs[1], `${key}.png`)}"><b>${LABELS[key] || key}</b><span>${key}</span></div>`).join('')}</div></body></html>`;
-  const sheetPath = path.join(tmp, 'sheet.html');
-  fs.writeFileSync(sheetPath, sheet);
-  execFileSync(chrome, [
-    '--headless', '--disable-gpu', '--no-sandbox', `--user-data-dir=${profile}`,
-    '--hide-scrollbars', '--force-device-scale-factor=2', '--window-size=1168,860',
-    `--screenshot=${path.join(tmp, 'sheet.png')}`, `file://${sheetPath}`
-  ], { stdio: ['ignore', 'pipe', 'ignore'] });
-  fs.copyFileSync(path.join(tmp, 'sheet.png'), path.join(root, 'miniprogram/docs/category-icons-sheet.png'));
-  console.log(`generated ${keys.length} category icons`);
-} finally {
-  fs.rmSync(tmp, { recursive: true, force: true });
-  fs.rmSync(profile, { recursive: true, force: true });
+  const ihdr = Buffer.alloc(13);
+  ihdr.writeUInt32BE(size, 0);
+  ihdr.writeUInt32BE(size, 4);
+  ihdr[8] = 8; // bit depth
+  ihdr[9] = 3; // color type: indexed palette
+  const plte = Buffer.alloc(palette.length * 3);
+  const trns = Buffer.alloc(palette.length);
+  palette.forEach((c, index) => {
+    plte[index * 3] = c.r; plte[index * 3 + 1] = c.g; plte[index * 3 + 2] = c.b;
+    trns[index] = c.a;
+  });
+  const rawScan = Buffer.alloc((size + 1) * size);
+  for (let y = 0; y < size; y++) {
+    rawScan[y * (size + 1)] = 0; // filter: none
+    Buffer.from(indices.buffer, y * size, size).copy(rawScan, y * (size + 1) + 1);
+  }
+  const compressed = zlib.deflateSync(rawScan, { level: 9 });
+  const chunks = [
+    Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]),
+    pngChunk('IHDR', ihdr),
+    pngChunk('PLTE', plte)
+  ];
+  if (palette.some((c) => c.a < 255)) chunks.push(pngChunk('tRNS', trns));
+  chunks.push(pngChunk('IDAT', compressed), pngChunk('IEND', Buffer.alloc(0)));
+  return { buffer: Buffer.concat(chunks), paletteSize: palette.length, exact };
 }
+
+async function main() {
+  const tmp = fs.mkdtempSync(path.join(os.tmpdir(), 'category-icons-'));
+  const profile = fs.mkdtempSync(path.join(os.tmpdir(), 'category-icons-chrome-'));
+  try {
+    let totalBytes = 0;
+    let maxBytes = 0;
+    for (const key of keys) {
+      const scaled = ICONS[key].replace('width="96" height="96"', 'width="384" height="384"');
+      const html = `<!doctype html><html><head><style>html,body{margin:0;padding:0;background:transparent;width:384px;height:384px;overflow:hidden}svg{display:block}</style></head><body>${scaled}</body></html>`;
+      const htmlPath = path.join(tmp, `${key}.html`);
+      fs.writeFileSync(htmlPath, html);
+      const png = path.join(tmp, `${key}.png`);
+      execFileSync(chrome, [
+        '--headless', '--disable-gpu', '--no-sandbox', `--user-data-dir=${profile}`,
+        '--hide-scrollbars', '--force-device-scale-factor=1', '--window-size=384,384',
+        '--default-background-color=00000000', `--screenshot=${png}`, `file://${htmlPath}`
+      ], { stdio: ['ignore', 'pipe', 'ignore'] });
+      execFileSync('sips', ['-z', '192', '192', png], { stdio: ['ignore', 'pipe', 'ignore'] });
+      const { buffer } = await toPalettePng(png, 96);
+      totalBytes += buffer.length;
+      maxBytes = Math.max(maxBytes, buffer.length);
+      for (const dir of outputs) fs.writeFileSync(path.join(dir, `${key}.png`), buffer);
+    }
+    console.log(`palette PNGs written: total ${(totalBytes / 1024).toFixed(1)} KB, max ${(maxBytes / 1024).toFixed(2)} KB`);
+
+    const sheet = `<!doctype html><html><head><meta charset="utf-8"><style>
+      body{margin:0;padding:24px;background:#f3f7f5;font-family:"PingFang SC",sans-serif;width:1120px}
+      .grid{display:grid;grid-template-columns:repeat(6,1fr);gap:18px}
+      .cell{background:#fffdf8;border:1px solid #dce5e2;border-radius:16px;padding:14px 10px;text-align:center}
+      img{width:72px;height:72px;display:block;margin:0 auto 6px}
+      b{display:block;font-size:13px;color:#142334}
+      span{display:block;margin-top:3px;font-size:10px;color:#6a7e8a}
+    </style></head><body><div class="grid">${keys.map((key) => `<div class="cell"><img src="file://${path.join(outputs[1], `${key}.png`)}"><b>${LABELS[key] || key}</b><span>${key}</span></div>`).join('')}</div></body></html>`;
+    const sheetPath = path.join(tmp, 'sheet.html');
+    fs.writeFileSync(sheetPath, sheet);
+    execFileSync(chrome, [
+      '--headless', '--disable-gpu', '--no-sandbox', `--user-data-dir=${profile}`,
+      '--hide-scrollbars', '--force-device-scale-factor=2', '--window-size=1168,860',
+      `--screenshot=${path.join(tmp, 'sheet.png')}`, `file://${sheetPath}`
+    ], { stdio: ['ignore', 'pipe', 'ignore'] });
+    fs.copyFileSync(path.join(tmp, 'sheet.png'), path.join(root, 'miniprogram/docs/category-icons-sheet.png'));
+    console.log(`generated ${keys.length} category icons`);
+  } finally {
+    fs.rmSync(tmp, { recursive: true, force: true });
+    fs.rmSync(profile, { recursive: true, force: true });
+  }
+}
+
+main().catch((error) => { console.error(error); process.exit(1); });

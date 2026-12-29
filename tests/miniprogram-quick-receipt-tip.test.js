@@ -1,8 +1,9 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
-import { nextTick, reactive, ref, shallowRef, watch } from '../miniprogram/node_modules/vue/index.mjs';
+import { computed, nextTick, reactive, ref, shallowRef, watch } from '../miniprogram/node_modules/vue/index.mjs';
 import { channelLabel, formatMoney } from '../miniprogram/src/services/period.js';
+import { profitRateText } from '../miniprogram/src/services/receipt-profit.js';
 
 const page = await readFile(new URL('../miniprogram/src/components/QuickReceipt.vue', import.meta.url), 'utf8');
 const script = page.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .+;\s*$/gm, '');
@@ -16,10 +17,15 @@ function createQuickReceipt(t, write = async ({ channel, amount }) => ({
   const sessionUser = shallowRef({ id: 'admin' });
   const props = reactive({ pageActive: true });
   const dependencies = {
-    reactive, ref, shallowRef, watch, nextTick, channelLabel, formatMoney,
-    useKeyboardSheet: () => ({ keyboardHeight: ref(0), scrollStyle: ref('') }),
+    computed, reactive, ref, shallowRef, watch, nextTick, channelLabel, formatMoney, profitRateText,
+    useKeyboardSheet: () => {
+      state.keyboardHeight ??= ref(0);
+      state.cover ??= ref(0);
+      return { keyboardHeight: state.keyboardHeight, cover: state.cover, scrollStyle: ref('') };
+    },
     defineExpose: () => {},
     onUnmounted: (callback) => { state.unmount = callback; },
+    onMounted: () => {},
     defineProps: () => props,
     defineEmits: () => (event) => state.events.push(event),
     createReceiptRequestId: () => 'request-id',
@@ -35,7 +41,7 @@ function createQuickReceipt(t, write = async ({ channel, amount }) => ({
     todayPeriod: () => state.today
   };
   const execute = new Function(...Object.keys(dependencies), `${script}
-    return { start, close, open, form, save, tip, error };`);
+    return { start, close, open, form, save, tip, error, drawerStyle, scrollStyle, windowHeight, rateText };`);
   return { ...execute(...Object.values(dependencies)), state, saved, sessionUser, props };
 }
 
@@ -127,12 +133,32 @@ test('记一笔复用共享表单组件并传入保存与重试文案', () => {
   assert.match(page, /<receipt-item-fields/);
   assert.match(page, /v-model:channel="form\.channel"/);
   assert.match(page, /:amount-focus="focus"/);
-  assert.match(page, /:submit-text="pending \? '重试确认' : '保存收款'"/);
-  assert.match(page, /:submitting="busy"/);
-  assert.match(page, /@submit="save"/);
+  assert.match(page, /hide-actions/);
   assert.doesNotMatch(page, /class="quick-amount-card"/);
   assert.doesNotMatch(page, /class="quick-channels"/);
   assert.doesNotMatch(page, /class="quick-grid"/);
+});
+
+test('记一笔使用全屏抽屉且保存按钮固定在滚动区外、键盘弹出时贴键盘上方', (t) => {
+  assert.match(page, /class="quick-drawer" :style="drawerStyle"/);
+  const scrollIndex = page.indexOf('<scroll-view');
+  const scrollEnd = page.indexOf('</scroll-view>', scrollIndex);
+  const footerIndex = page.indexOf('class="quick-footer"');
+  assert.ok(scrollIndex > 0 && footerIndex > scrollEnd, '保存栏位于滚动区之外、固定在抽屉底部');
+  assert.match(page, /class="quick-footer"[\s\S]*?:loading="busy"[^>]*@click="save">\{\{ pending \? '重试确认' : '保存收款' \}\}/);
+
+  const receipt = createQuickReceipt(t);
+  receipt.start();
+  receipt.windowHeight.value = 700;
+  receipt.state.cover.value = 0;
+  assert.deepEqual(JSON.parse(JSON.stringify(receipt.drawerStyle.value)), { height: '700px', marginBottom: '0px' }, '无键盘时为全屏高度');
+  receipt.state.cover.value = 300;
+  assert.deepEqual(JSON.parse(JSON.stringify(receipt.drawerStyle.value)), { height: '400px', marginBottom: '300px' },
+    '键盘弹出时抽屉高度收缩为键盘上方空间、底部抬高到键盘顶边');
+  assert.match(receipt.scrollStyle.value, /height:\d+px/);
+  receipt.form.amount = '100';
+  receipt.form.profit = '20';
+  assert.equal(receipt.rateText.value, '20.00%');
 });
 
 test('保存失败不显示成功提示，待确认重试沿用原提交', async (t) => {

@@ -13,6 +13,15 @@ export function profitRate(cents, amountCents) {
   return cents == null || !amountCents ? '—' : (cents / amountCents * 100).toFixed(2) + '%';
 }
 
+export function profitRateText(amount, profit) {
+  const amountCents = parseProfitCents(amount, false);
+  const text = String(profit ?? '').trim();
+  if (!amountCents || !text) return '—';
+  const loss = text.startsWith('-');
+  const profitCents = parseProfitCents(loss ? text.slice(1) : text, loss);
+  return profitCents === null ? '—' : profitRate(profitCents, amountCents);
+}
+
 export function profitPeriods(selection) {
   if (selection.range === 'current') {
     const [year, month] = selection.period.split('-').map(Number);

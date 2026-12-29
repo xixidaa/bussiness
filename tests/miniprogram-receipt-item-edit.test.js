@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { computed, reactive, ref, shallowRef, watch } from '../miniprogram/node_modules/vue/index.mjs';
 import { channels, channelLabel, formatMoney, money } from '../miniprogram/src/services/period.js';
 import { useReceiptItemPages } from '../miniprogram/src/services/use-receipt-item-pages.js';
-import { parseProfitCents, profitRate } from '../miniprogram/src/services/receipt-profit.js';
+import { parseProfitCents, profitRate, profitRateText } from '../miniprogram/src/services/receipt-profit.js';
 
 const editorFile = await readFile(new URL('../miniprogram/src/components/ReceiptItemEditor.vue', import.meta.url), 'utf8');
 const fieldsFile = await readFile(new URL('../miniprogram/src/components/ReceiptItemFields.vue', import.meta.url), 'utf8');
@@ -145,7 +145,7 @@ test('逐笔表单按金额与毛利实时计算毛利率，非法或空值显�
   const props = reactive({ channel: 'cash', amount: '20.00', productName: '', profit: '3.20', disabled: false, showRate: true });
   const events = [];
   const deps = {
-    computed, ref, channels, parseProfitCents, profitRate,
+    computed, ref, channels, parseProfitCents, profitRate, profitRateText,
     onMounted: () => {}, loadProductCategories: () => {}, productCategories: ref([]), recentCategories: ref([]),
     categoriesLoading: ref(false), categoriesError: ref(''), CategoryIcon: {}, CategoryPickerSheet: {},
     defineProps: () => props, defineEmits: () => (event, ...args) => events.push([event, ...args])
