@@ -24,6 +24,8 @@ function createQuickReceipt(t, write = async ({ channel, amount }) => ({
     defineEmits: () => (event) => state.events.push(event),
     createReceiptRequestId: () => 'request-id',
     receiptItemsApi: { write },
+    loadProductCategories: () => {},
+    rememberRecentCategory: () => {},
     sessionUser,
     storage: {
       getItem: (key) => saved.get(key) ?? null,

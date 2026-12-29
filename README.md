@@ -377,6 +377,15 @@ npm run start
 - 预算支持 `global`、`year`、`month` 作用域；同类别同月份存在实际支出时由实际支出替代预算。写请求带 `requestId` 幂等重试与 `expectedVersion` 乐观并发校验。
 - D1 表由 `ensureDatabase` 自动创建；也可在执行前备份生产 D1，再执行可重复运行的 [经营分析配置 SQL](scripts/add-business-analysis-d1.sql)。历史台账无需回填。
 
+## 商品品类与录入
+
+- 商品管理页只维护品类名称和图标（新增、编辑），不提供删除、库存、价格或商品档案。首次读取时每个账号自动初始化「烟、酒、日用品、饮料、零食、其他」六个品类。
+- `GET/POST /api/product-categories` 负责读取品类与最近使用、以及新增/编辑品类；品类按账号隔离，名称不可重复，最长 16 个字。`receipts` 与 `receipt_items` 通过 `categoryId` 关联品类，历史记录在品类改名后自动显示新名称。
+- 「录入」与「记一笔」的「商品品类（选填）」都会写入 `categoryId`；记一笔展示最近使用的最多 3 个品类，点选直接回显，「全部」打开网格选择器，可清除或跳转管理品类。
+- 品类图标共 30 个本地 PNG，同时位于 `miniprogram/src/static/category-icons` 和 `client/public/category-icons`，由 `shared/product-categories.js` 统一维护图标清单与名称自动匹配规则；自定义名称可在商品管理中手动更换图标，无需联网或上传图片。
+- 最近使用按账号保存，只记录实际保存过品类的收款（含编辑），按最近使用时间倒序、去重并保留 3 个；仅浏览或清除选择不写入最近记录。
+- D1 表与列由 `ensureDatabase` 自动补齐；也可备份后执行 [商品品类 SQL](scripts/add-product-categories-d1.sql)。
+
 ## 自动验证
 
 npm test 运行录入会话、统计口径、导入核对和 D1 接口本地 SQLite 事务测试；npm run build 运行生产构建。

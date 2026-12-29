@@ -4,14 +4,14 @@ const CHANNELS = ['wechat', 'alipay', 'cash', 'other'];
 
 export function emptyEntry(selection) {
   return { granularity: selection.granularity, channel: selection.channel, period: selection.period,
-    amount: null, people: null, remark: '', attachmentStatus: 'none' };
+    amount: null, people: null, categoryId: null, remark: '', attachmentStatus: 'none' };
 }
 
 // 提交快照与表单使用相同字段，网络请求期间不再读取可变表单。
 export function receiptPayload(form) {
   return { channel: form.channel, granularity: form.granularity, period: form.period,
     amount: Number(form.amount), people: Number(form.people), remark: form.remark.trim(),
-    attachmentStatus: form.attachmentStatus, entryMode: 'manual' };
+    attachmentStatus: form.attachmentStatus, categoryId: form.categoryId || null, entryMode: 'manual' };
 }
 
 export function createEntrySession({ storage, userId, defaults, legacyDraft = null }) {
@@ -54,10 +54,11 @@ export function createEntrySession({ storage, userId, defaults, legacyDraft = nu
   function saveDraft(form) {
     if (!userId || hasConflict()) return false;
     remember(form);
-    const hasContent = form.amount !== null || form.people !== null || form.remark !== '' || form.attachmentStatus !== 'none';
+    const hasContent = form.amount !== null || form.people !== null || form.remark !== '' || form.attachmentStatus !== 'none'
+      || Boolean(form.categoryId);
     if (!hasContent) { clearDraft(); return false; }
     const json = JSON.stringify({ ...emptyEntry(form), amount: form.amount, people: form.people,
-      remark: form.remark, attachmentStatus: form.attachmentStatus });
+      remark: form.remark, attachmentStatus: form.attachmentStatus, categoryId: form.categoryId || null });
     if (storage.setItem(draftKey, json) === false) return false;
     lastDraft = json;
     return true;
@@ -68,7 +69,8 @@ export function createEntrySession({ storage, userId, defaults, legacyDraft = nu
     if (validSelection(draft) && typeof draft.remark === 'string' && ['none', 'uploaded', 'pending'].includes(draft.attachmentStatus)) {
       remember(draft);
       return { form: { ...emptyEntry(draft), amount: draft.amount, people: draft.people,
-        remark: draft.remark, attachmentStatus: draft.attachmentStatus }, restored: true };
+        remark: draft.remark, attachmentStatus: draft.attachmentStatus,
+        categoryId: typeof draft.categoryId === 'string' && draft.categoryId ? draft.categoryId : null }, restored: true };
     }
     return { form: emptyEntry(selection), restored: false };
   }

@@ -508,6 +508,8 @@ function openReports() {
 function openDetail(row) {
   openedId.value = null;
   detailReceiptId.value = row.id;
+  // 明细会实时读取逐笔数据；同时强制刷新按天列表，避免缓存中的汇总与明细不一致。
+  return load({ force: true, fromDetail: true });
 }
 
 function closeDetail() {
@@ -516,6 +518,13 @@ function closeDetail() {
 
 // 阻止弹窗内的滑动继续冒泡到底层页面，避免滚动穿透。
 function noop() {}
+
+// 明细内部使用 scroll-view；H5 仅阻止冒泡以保留滚动，小程序继续 catchtouchmove。
+function handleDetailTouchMove(event) {
+  // #ifndef H5
+  event?.preventDefault?.();
+  // #endif
+}
 
 function handleDetailVisibility(value) {
   if (!value) closeDetail();
@@ -897,7 +906,7 @@ onPullDownRefresh(async () => {
     <!-- 逐笔明细弹层 -->
     <wd-popup :model-value="!!detailRow" v-if="detailRow" position="bottom" root-portal round safe-area-inset-bottom :z-index="940"
       :close-on-click-modal="true" @update:model-value="handleDetailVisibility">
-      <view class="detail-popup-body" @touchmove.stop.prevent="noop">
+      <view class="detail-popup-body" @touchmove.stop="handleDetailTouchMove">
         <ledger-receipt-items v-if="detailRow" :row="detailRow" :refresh-version="detailRefresh"
           @changed="load({ force: true, fromDetail: true })" @close="closeDetail" />
       </view>
@@ -966,7 +975,8 @@ onPullDownRefresh(async () => {
 </template>
 
 <style scoped lang="scss">
-.detail-popup-body { display: flex; flex-direction: column; }
+.detail-popup-body { display: flex; flex-direction: column; overscroll-behavior: contain; }
+.detail-popup-body :deep(.uni-scroll-view) { overscroll-behavior: contain; }
 
 /* 抽屉样式全部顶层定义：root-portal 弹层不在 .ledger-c 内，不能依赖 .ledger-c 祖先选择器 */
 .filter-sheet {

@@ -164,11 +164,20 @@ async function clearOverride() {
     state.saving = false;
   }
 }
+
+// H5 交给 scroll-view 自己滚动并阻止冒泡；小程序继续 catchtouchmove 防止页面穿透。
+function handleSheetTouchMove(event) {
+  // #ifndef H5
+  event?.preventDefault?.();
+  // #endif
+}
 </script>
 
 <template>
   <wd-popup :model-value="visible" position="bottom" root-portal round safe-area-inset-bottom :z-index="980"
     @update:model-value="$emit('update:visible', $event)">
+    <view class="analysis-settings-popup" @touchmove.stop="handleSheetTouchMove">
+    <scroll-view scroll-y class="analysis-settings-scroll">
     <view class="analysis-settings-sheet">
       <view class="settings-head">
         <text class="settings-title">分析口径设置 · {{ month }}</text>
@@ -241,36 +250,41 @@ async function clearOverride() {
         <view class="settings-btn settings-btn--primary" role="button" @tap="save">{{ state.saving ? '保存中…' : '保存口径' }}</view>
       </view>
     </view>
+    </scroll-view>
+    </view>
   </wd-popup>
 </template>
 
 <style scoped lang="scss">
-.analysis-settings-sheet { box-sizing: border-box; max-height: 86vh; overflow-y: auto; padding: 30rpx 28rpx calc(30rpx + env(safe-area-inset-bottom)); background: var(--app-card); }
+.analysis-settings-popup { background: var(--app-card); overscroll-behavior: contain; }
+.analysis-settings-scroll { height: 74vh; max-height: 74vh; overscroll-behavior: contain; }
+.analysis-settings-scroll :deep(.uni-scroll-view) { overscroll-behavior: contain; }
+.analysis-settings-sheet { box-sizing: border-box; padding: 28rpx 28rpx calc(30rpx + env(safe-area-inset-bottom)); background: var(--app-card); }
 .settings-head { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; }
-.settings-title { color: var(--app-text); font-size: 21px; font-weight: 800; }
-.settings-close { color: var(--app-link); font-size: 16px; font-weight: 600; }
+.settings-title { color: var(--app-text); font-size: 17px; font-weight: 800; }
+.settings-close { color: var(--app-link); font-size: 14px; font-weight: 600; }
 .settings-scope-row { display: flex; gap: 10rpx; margin-top: 20rpx; }
-.settings-scope-chip { flex: 1; padding: 12rpx 0; border: 1rpx solid var(--app-border); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text-2); text-align: center; font-size: 16px; }
+.settings-scope-chip { flex: 1; padding: 12rpx 0; border: 1rpx solid var(--app-border); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text-2); text-align: center; font-size: 13px; }
 .settings-scope-chip--on { border-color: var(--app-brand-border-3); background: var(--app-brand-bg); color: var(--app-brand-strong); font-weight: 700; }
-.settings-tip { display: block; margin-top: 14rpx; color: var(--ui-explain); font-size: 16px; line-height: 1.5; }
+.settings-tip { display: block; margin-top: 14rpx; color: var(--ui-explain); font-size: 12.5px; line-height: 1.55; }
 .settings-tip--inline { margin-top: 4rpx; }
-.settings-clear { display: block; margin-top: 10rpx; color: var(--app-link); font-size: 16px; font-weight: 600; }
+.settings-clear { display: block; margin-top: 10rpx; color: var(--app-link); font-size: 13px; font-weight: 600; }
 .settings-field { margin-top: 20rpx; }
 .settings-label-row { display: flex; align-items: baseline; justify-content: space-between; gap: 12rpx; }
-.settings-label { color: var(--app-label); font-size: 16px; font-weight: 600; }
-.settings-inherit { color: var(--ui-explain); font-size: 15px; }
+.settings-label { color: var(--app-label); font-size: 14px; font-weight: 600; }
+.settings-inherit { color: var(--ui-explain); font-size: 12.5px; }
 .settings-input-row { display: flex; align-items: center; gap: 10rpx; margin-top: 8rpx; }
-.settings-input { box-sizing: border-box; flex: 1; min-width: 0; min-height: 74rpx; padding: 0 16rpx; border: 1rpx solid var(--app-border-input); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text); font-size: 17px; }
-.settings-unit { color: var(--app-text-muted); font-size: 16px; }
-.settings-suggest { flex-shrink: 0; padding: 12rpx 14rpx; border-radius: 10rpx; background: var(--app-brand-bg); color: var(--app-brand-strong); font-size: 16px; font-weight: 600; }
+.settings-input { box-sizing: border-box; flex: 1; min-width: 0; min-height: 68rpx; padding: 0 16rpx; border: 1rpx solid var(--app-border-input); border-radius: 14rpx; background: var(--app-surface); color: var(--app-text); font-size: 15px; }
+.settings-unit { color: var(--app-text-muted); font-size: 14px; }
+.settings-suggest { flex-shrink: 0; padding: 12rpx 14rpx; border-radius: 10rpx; background: var(--app-brand-bg); color: var(--app-brand-strong); font-size: 12.5px; font-weight: 600; }
 .stop-rule { margin-top: 20rpx; padding: 20rpx; border-radius: 16rpx; background: var(--app-surface); }
 .stop-picker { flex: 1.5; min-width: 0; }
 .settings-owner-row { display: flex; align-items: center; justify-content: space-between; gap: 16rpx; margin-top: 22rpx; padding-top: 20rpx; border-top: 1rpx solid var(--app-border-light); }
-.settings-owner-switch { flex-shrink: 0; padding: 10rpx 16rpx; border-radius: 999rpx; background: var(--app-surface-2); color: var(--app-text-muted); font-size: 16px; font-weight: 700; }
+.settings-owner-switch { flex-shrink: 0; padding: 10rpx 16rpx; border-radius: 999rpx; background: var(--app-surface-2); color: var(--app-text-muted); font-size: 13px; font-weight: 700; }
 .settings-owner-switch--on { background: var(--app-brand-bg); color: var(--app-brand-strong); }
-.settings-error { display: block; margin-top: 16rpx; color: var(--app-danger); font-size: 16px; line-height: 1.45; }
+.settings-error { display: block; margin-top: 16rpx; color: var(--app-danger); font-size: 13px; line-height: 1.45; }
 .settings-actions { display: grid; grid-template-columns: 1fr 1.6fr; gap: 14rpx; margin-top: 26rpx; }
-.settings-btn { display: flex; align-items: center; justify-content: center; min-height: 82rpx; border-radius: 16rpx; font-size: 17px; font-weight: 700; }
+.settings-btn { display: flex; align-items: center; justify-content: center; min-height: 76rpx; border-radius: 16rpx; font-size: 14.5px; font-weight: 700; }
 .settings-btn--ghost { background: var(--app-surface-2); color: var(--app-text-2); }
 .settings-btn--primary { background: var(--app-brand-btn); color: #fff; }
 </style>

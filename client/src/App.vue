@@ -2167,6 +2167,7 @@ function startEdit(item) {
     period: item.period,
     amount: Number(item.amount),
     people: Number(item.people),
+    categoryId: item.categoryId || null,
     remark: item.remark || '',
     attachmentStatus: item.attachmentStatus || 'none'
   });
@@ -2586,7 +2587,7 @@ watch(
 );
 
 watch(
-  () => [form.granularity, form.channel, form.period, form.amount, form.people, form.remark, form.attachmentStatus],
+  () => [form.granularity, form.channel, form.period, form.amount, form.people, form.categoryId, form.remark, form.attachmentStatus],
   () => {
     if (isLoggedIn.value && !editingId.value) {
       const saved = entrySession.saveDraft(form);

@@ -27,7 +27,7 @@ test('月度普通保存后重新新建及刷新均沿用周期与现金渠道',
   const { session } = fixture();
   const state = session();
   state.saved({ ...state.restore().form, granularity: 'month', period: '2026-02', channel: 'cash', amount: 900, people: 9 });
-  assert.deepEqual(session().restore().form, { granularity: 'month', period: '2026-02', channel: 'cash', amount: null, people: null, remark: '', attachmentStatus: 'none' });
+  assert.deepEqual(session().restore().form, { granularity: 'month', period: '2026-02', channel: 'cash', amount: null, people: null, categoryId: null, remark: '', attachmentStatus: 'none' });
 });
 
 test('草稿恢复保留日期、渠道及尚未保存的金额，提交快照不被后续编辑影响', () => {

@@ -4,6 +4,7 @@ import { createReceiptRequestId } from '../../../shared/receipt-api.js';
 import { useKeyboardSheet } from '../services/keyboard-sheet.js';
 import { receiptItemsApi, sessionUser } from '../services/merchant.js';
 import { channelLabel, money } from '../services/period.js';
+import { rememberRecentCategory } from '../services/product-categories.js';
 import ReceiptItemFields from './ReceiptItemFields.vue';
 
 const props = defineProps({
@@ -18,7 +19,8 @@ const form = reactive({
   channel: props.row.channel,
   amount: money(props.item.amountCents / 100),
   productName: props.item.productName || '',
-  profit: props.item.profitCents == null ? '' : money(props.item.profitCents / 100)
+  profit: props.item.profitCents == null ? '' : money(props.item.profitCents / 100),
+  categoryId: props.item.categoryId || ''
 });
 const moved = computed(() => form.channel !== props.row.channel);
 const metaText = computed(() => moved.value
@@ -75,6 +77,7 @@ async function save() {
       action: 'update', id: props.item.id, requestId: createReceiptRequestId(),
       channel: form.channel, amount: String(form.amount).trim(),
       productName: String(form.productName || '').trim(), profit: String(form.profit ?? '').trim(),
+      categoryId: form.categoryId || null,
       expectedUpdatedAt: props.row.updatedAt
     };
   }
@@ -98,6 +101,7 @@ async function save() {
       return;
     }
     pending.value = null;
+    rememberRecentCategory(payload.categoryId);
     emit('saved', result.data);
   } finally {
     saving.value = false;
@@ -111,14 +115,18 @@ function close() {
   emit('close', { resync });
 }
 
-// 阻止弹窗内的滑动继续冒泡到底层页面，避免滚动穿透。
-function noop() {}
+// H5 交给 scroll-view 自己滚动并阻止冒泡；小程序继续 catchtouchmove 防止页面穿透。
+function handlePopupTouchMove(event) {
+  // #ifndef H5
+  event?.preventDefault?.();
+  // #endif
+}
 </script>
 
 <template>
   <wd-popup :model-value="true" position="bottom" root-portal round :z-index="950"
     :close-on-click-modal="false">
-    <view class="item-edit-popup-body" @touchmove.stop.prevent="noop">
+    <view class="item-edit-popup-body" @touchmove.stop="handlePopupTouchMove">
     <scroll-view scroll-y scroll-with-animation :scroll-into-view="scrollIntoView" :style="scrollStyle" class="item-edit-scroll">
       <view class="item-edit-sheet">
         <view class="item-edit-heading">
@@ -129,7 +137,7 @@ function noop() {}
           <wd-button size="small" variant="text" :disabled="saving" @click="close">关闭</wd-button>
         </view>
         <receipt-item-fields v-model:channel="form.channel" v-model:amount="form.amount"
-          v-model:productName="form.productName" v-model:profit="form.profit"
+          v-model:productName="form.productName" v-model:profit="form.profit" v-model:categoryId="form.categoryId"
           :disabled="saving || !!pending" show-rate :submit-text="submitText" :submitting="saving"
           @field-focus="onFieldFocus" @submit="save">
           <text v-if="error" class="item-edit-error" :class="pending ? 'receipt-hint' : 'error'" role="alert">{{ error }}</text>
@@ -141,8 +149,9 @@ function noop() {}
 </template>
 
 <style scoped>
-.item-edit-popup-body { display: flex; flex-direction: column; }
-.item-edit-scroll { width: 100%; }
+.item-edit-popup-body { display: flex; flex-direction: column; overscroll-behavior: contain; }
+.item-edit-scroll { width: 100%; overscroll-behavior: contain; }
+.item-edit-scroll :deep(.uni-scroll-view) { overscroll-behavior: contain; }
 .item-edit-sheet { padding: 36rpx 28rpx 20rpx; }
 .item-edit-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; margin-bottom: 28rpx; padding-left: 8rpx; }
 .item-edit-title { display: flex; flex-direction: column; min-width: 0; }

@@ -80,6 +80,10 @@ export function appendToReceipt(existing, value, confirmation, now = new Date().
   if (confirmation.appendToExisting !== true) return { error: '相同渠道与周期的数据已存在，请确认累计或直接编辑' };
   if (confirmation.existingId !== existing.id || confirmation.expectedUpdatedAt !== existing.updatedAt) return { error: '原记录已变化，请重新核对后确认累计' };
   const remark = [existing.remark, value.remark && value.remark !== existing.remark ? value.remark : ''].filter(Boolean).join('；').slice(0, 200);
+  const categoryId = value.categoryId === undefined
+    ? (existing.categoryId || null)
+    : existing.categoryId && value.categoryId && existing.categoryId === value.categoryId
+      ? existing.categoryId : null;
   const updatedAt = nextReceiptUpdatedAt(existing.updatedAt, now);
   return { value: {
     ...existing,
@@ -87,6 +91,7 @@ export function appendToReceipt(existing, value, confirmation, now = new Date().
     people: Number(existing.people) + Number(value.people),
     remark,
     attachmentStatus: value.attachmentStatus === 'none' ? existing.attachmentStatus : value.attachmentStatus,
+    categoryId,
     updatedAt
   } };
 }

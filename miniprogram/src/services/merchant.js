@@ -160,6 +160,10 @@ export const receiptItemsApi = {
   write: (payload) => send('POST', '/receipt-items', payload),
   undo: (id) => send('POST', '/receipt-items', { action: 'undo', id, requestId: 'undo-' + id })
 };
+export const productCategoriesApi = {
+  read: () => send('GET', '/product-categories'),
+  write: (payload) => send('POST', '/product-categories', payload)
+};
 export const dailyProfitApi = {
   read: (period) => send('GET', '/daily-profits', { period }),
   write: (payload) => send('POST', '/daily-profits', payload)

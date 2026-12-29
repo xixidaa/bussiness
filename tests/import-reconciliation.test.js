@@ -605,7 +605,10 @@ test('逐笔明细按日期渠道分页，兼容默认 50 笔且同时间按 ID 
   add.run('00-newer', '2026-09-20T02:00:00.000Z', null, 'original');
   const first = (await (await readItemPage(db, 'receiptId=original&limit=1')).json()).data;
   assert.deepEqual(first, {
-    items: [{ id: '00-newer', productName: '牛奶', amountCents: 300, profitCents: 78, createdAt: '2026-09-20T02:00:00.000Z' }],
+    items: [{
+      id: '00-newer', productName: '牛奶', amountCents: 300, profitCents: 78, categoryId: null,
+      categoryName: null, categoryIconKey: null, createdAt: '2026-09-20T02:00:00.000Z'
+    }],
     hasMore: true
   });
   const last = (await (await readItemPage(db, 'receiptId=original&limit=50&offset=52')).json()).data;

@@ -1,0 +1,120 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { existsSync, readFileSync, statSync } from 'node:fs';
+import { CATEGORY_ICONS } from '../shared/product-categories.js';
+import { createEntrySession, receiptPayload } from '../client/src/utils/entry-session.js';
+
+const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
+const pages = JSON.parse(read('miniprogram/src/pages.json'));
+const receiptEditor = read('miniprogram/src/components/ReceiptEditor.vue');
+const itemFields = read('miniprogram/src/components/ReceiptItemFields.vue');
+const quickReceipt = read('miniprogram/src/components/QuickReceipt.vue');
+const itemEditor = read('miniprogram/src/components/ReceiptItemEditor.vue');
+const categoryPicker = read('miniprogram/src/components/CategoryPickerSheet.vue');
+const categoryIconPicker = read('miniprogram/src/components/CategoryIconPickerSheet.vue');
+const categoryPage = read('miniprogram/src/pages/categories/index.vue');
+const settingsSheet = read('miniprogram/src/components/business-analysis/AnalysisSettingsSheet.vue');
+const ledgerPage = read('miniprogram/src/pages/ledger/index.vue');
+
+test('商品管理注册为独立页面，内置图标本地资源同时复制到两端', () => {
+  const route = pages.pages.find((item) => item.path === 'pages/categories/index');
+  assert.ok(route);
+  assert.equal(route.style.navigationBarTitleText, '商品管理');
+  assert.equal(pages.tabBar.list.some((item) => item.pagePath === 'pages/categories/index'), false);
+  assert.ok(CATEGORY_ICONS.length >= 20 && CATEGORY_ICONS.length <= 30);
+  for (const { key } of CATEGORY_ICONS) {
+    for (const base of ['miniprogram/src/static/category-icons', 'client/public/category-icons']) {
+      const file = new URL(`../${base}/${key}.png`, import.meta.url);
+      assert.equal(existsSync(file), true, `${base}/${key}.png 应存在`);
+      assert.ok(statSync(file).size > 1000, `${key}.png 应为有效图片`);
+    }
+  }
+  const picker = read('miniprogram/src/components/CategoryIconPickerSheet.vue');
+  assert.match(picker, /CATEGORY_ICONS/);
+  assert.match(picker, /内置 \{\{ CATEGORY_ICONS\.length \}\} 个零售品类图标/);
+  assert.match(picker, /@touchmove\.stop="handlePopupTouchMove"/);
+});
+
+test('录入页增加选填品类选择器、管理入口与多品类提示', () => {
+  assert.match(receiptEditor, /商品品类<span class="entry-optional">（选填）<\/span>/);
+  assert.match(receiptEditor, /请选择品类/);
+  assert.match(receiptEditor, /entry-category-manage/);
+  assert.match(receiptEditor, /多笔收款含不同品类时，请留空/);
+  assert.match(receiptEditor, /<category-picker-sheet/);
+  assert.match(receiptEditor, /@manage="manageCategories"/);
+  assert.match(receiptEditor, /uni\.navigateTo\(\{ url: '\/pages\/categories\/index' \}\)/);
+  assert.match(receiptEditor, /rememberRecentCategory\(write\.payload\.categoryId\)/);
+  assert.match(receiptEditor, /loadProductCategories\(\{ force: true \}\)/);
+});
+
+test('记一笔与编辑单笔展示最近 3 个品类，全部按钮打开网格选择器并支持清除', () => {
+  assert.match(itemFields, /v-for="category in visibleRecentCategories"/);
+  assert.match(itemFields, /recentCategories\.value\.slice\(0, 3\)/);
+  assert.match(itemFields, /最近使用/);
+  assert.match(itemFields, /toggleRecent\(category\.id\)/);
+  assert.match(itemFields, /全部/);
+  assert.match(itemFields, /<category-picker-sheet/);
+  assert.match(itemFields, /商品品类（选填）/);
+  assert.match(itemFields, /emit\('update:categoryId'/);
+  assert.match(quickReceipt, /v-model:categoryId="form\.categoryId"/);
+  assert.match(quickReceipt, /categoryId: form\.categoryId \|\| null/);
+  assert.match(quickReceipt, /rememberRecentCategory\(payload\.categoryId\)/);
+  assert.match(itemEditor, /v-model:categoryId="form\.categoryId"/);
+  assert.match(itemEditor, /categoryId: form\.categoryId \|\| null/);
+  assert.match(categoryPicker, /全部品类/);
+  assert.match(categoryPicker, /清除选择/);
+  assert.match(categoryPicker, /管理品类/);
+  assert.match(categoryPicker, /@touchmove\.stop="handlePopupTouchMove"/);
+  assert.match(categoryPicker, /<scroll-view v-else scroll-y/);
+});
+
+test('商品管理支持新增、改名、手动换图标，不提供删除或商品档案功能', () => {
+  assert.match(categoryPage, /点击卡片改名，历史记录同步更新/);
+  assert.match(categoryPage, /新增品类/);
+  assert.match(categoryPage, /matchCategoryIcon/);
+  assert.match(categoryPage, /createProductCategory/);
+  assert.match(categoryPage, /updateProductCategory/);
+  assert.match(categoryPage, /CategoryIconPickerSheet/);
+  assert.match(categoryPage, /@tap="openIconPicker"/);
+  assert.match(categoryPage, /只维护品类名称和图标，不做商品档案/);
+  assert.doesNotMatch(categoryPage, /deleteProductCategory|action:\s*'delete'|删除品类/);
+  assert.doesNotMatch(categoryPage, /库存数量|商品价格|上传图片/);
+});
+
+test('录入草稿保存品类，提交携带品类，保存并继续后清空品类', () => {
+  const values = new Map();
+  const storage = { getItem: (key) => values.get(key) ?? null, setItem: (key, value) => values.set(key, value), removeItem: (key) => values.delete(key) };
+  const options = { storage, userId: 'user-a', defaults: { granularity: 'day', channel: 'wechat', period: '2026-12-29' } };
+  const session = createEntrySession(options);
+  const form = { ...session.restore().form, amount: 68, people: 1, categoryId: 'cat_wine' };
+  assert.equal(session.saveDraft(form), true);
+  const restored = createEntrySession(options).restore();
+  assert.equal(restored.restored, true);
+  assert.equal(restored.form.categoryId, 'cat_wine');
+  const payload = receiptPayload(restored.form);
+  assert.equal(payload.categoryId, 'cat_wine');
+  const next = session.saved(payload);
+  assert.equal(next.categoryId, null);
+  assert.equal(session.restore().form.categoryId, null);
+  const clear = session.clear();
+  assert.equal(clear.categoryId, null);
+});
+
+test('分析口径弹窗字号收敛，弹窗自身滚动并阻止穿透到底层页面', () => {
+  assert.match(settingsSheet, /<view class="analysis-settings-popup" @touchmove\.stop="handleSheetTouchMove">/);
+  assert.match(settingsSheet, /#ifndef H5[\s\S]*?event\?\.preventDefault\?\.\(\)/);
+  assert.match(settingsSheet, /overscroll-behavior:\s*contain/);
+  assert.match(settingsSheet, /<scroll-view scroll-y class="analysis-settings-scroll">/);
+  assert.match(settingsSheet, /\.settings-title\s*\{[^}]*font-size:\s*17px/);
+  assert.match(settingsSheet, /\.settings-label\s*\{[^}]*font-size:\s*14px/);
+  assert.match(settingsSheet, /\.settings-tip\s*\{[^}]*font-size:\s*12\.5px/);
+  assert.match(settingsSheet, /\.settings-input\s*\{[^}]*font-size:\s*15px/);
+  assert.doesNotMatch(settingsSheet, /font-size:\s*21px|font-size:\s*17px;\s*font-weight:\s*700;\s*\}/);
+  assert.match(settingsSheet, /\.analysis-settings-scroll\s*\{[^}]*height:\s*74vh/);
+});
+
+test('点击台账明细时强制刷新按天列表，避免明细与外部汇总不一致', () => {
+  assert.match(ledgerPage, /function openDetail\(row\) \{[\s\S]*?return load\(\{ force: true, fromDetail: true \}\);/);
+  assert.match(ledgerPage, /<wd-popup :model-value="!!detailRow"[^>]*position="bottom"/);
+  assert.match(ledgerPage, /<ledger-receipt-items v-if="detailRow" :row="detailRow"/);
+});

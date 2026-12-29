@@ -9,6 +9,7 @@ import {
 } from '../../shared/user-account.js';
 import { ensureSessions, findSessionUser, issueSession, revokeSession } from './sessions.js';
 import { ensureAnalysisTables } from './analysis.js';
+import { ensureCategoryTables, recentCategoryStatement, resolveCategoryForWrite } from './categories.js';
 
 const DEFAULT_PASSWORD = 'admin123';
 const DEFAULT_PASSWORD_SALT = 'merchant-ledger-default-admin';
@@ -339,7 +340,9 @@ function validateEntryPayload(body) {
       people,
       entryMode: normalizeEntryMode(body.entryMode),
       remark: String(body.remark || '').trim().slice(0, 200),
-      attachmentStatus: normalizeAttachmentStatus(body.attachmentStatus)
+      attachmentStatus: normalizeAttachmentStatus(body.attachmentStatus),
+      categoryId: body.categoryId === undefined ? undefined
+        : (typeof body.categoryId === 'string' ? body.categoryId.trim() || null : body.categoryId)
     }
   };
 }
@@ -523,6 +526,7 @@ export async function ensureDatabase(db, initialPassword) {
     if (!marks.has('idx_receipt_items_parent') || !marks.has('idx_receipt_items_page')) await ensureReceiptItems(db);
     if (!marks.has('daily_profits')) await db.prepare(DAILY_PROFITS_SQL).run();
     await ensureAnalysisTables(db);
+    await ensureCategoryTables(db);
     initializedDatabases.add(db);
     return;
   }
@@ -542,6 +546,7 @@ export async function ensureDatabase(db, initialPassword) {
   await ensureReceiptItems(db);
   await db.prepare(DAILY_PROFITS_SQL).run();
   await ensureAnalysisTables(db);
+  await ensureCategoryTables(db);
   initializedDatabases.add(db);
 }
 
@@ -583,7 +588,8 @@ async function readReceipts(db, { userId, channel, granularity, period, prefix, 
         userId: normalizeUserId(item.userId) || DEFAULT_USER.id,
         entryMode: normalizeEntryMode(item.entryMode),
         remark: item.remark || '',
-        attachmentStatus: normalizeAttachmentStatus(item.attachmentStatus)
+        attachmentStatus: normalizeAttachmentStatus(item.attachmentStatus),
+        categoryId: item.categoryId || null
       }))
     : [];
 }
@@ -601,16 +607,16 @@ async function writeReceipts(db, userId, previousReceipts, nextReceipts, expecte
     ...changed.map((item) => previous.has(item.id)
       ? db.prepare(
         `UPDATE receipts SET channel = ?, granularity = ?, period = ?, date = ?, amount = ?,
-          people = ?, entryMode = ?, remark = ?, attachmentStatus = ?, updatedAt = ?
+          people = ?, entryMode = ?, remark = ?, attachmentStatus = ?, categoryId = ?, updatedAt = ?
          WHERE userId = ? AND id = ?`
       ).bind(item.channel, item.granularity, item.period, item.date, item.amount, item.people,
-        normalizeEntryMode(item.entryMode), item.remark || '', normalizeAttachmentStatus(item.attachmentStatus),
+        normalizeEntryMode(item.entryMode), item.remark || '', normalizeAttachmentStatus(item.attachmentStatus), item.categoryId || null,
         item.updatedAt, userId, item.id)
       : db.prepare(
       `INSERT INTO receipts
-        (id, userId, channel, granularity, period, date, amount, people, entryMode, remark, attachmentStatus, createdAt, updatedAt)
-       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
-    ).bind(item.id, userId, item.channel, item.granularity, item.period, item.date, item.amount, item.people, normalizeEntryMode(item.entryMode), item.remark || '', normalizeAttachmentStatus(item.attachmentStatus), item.createdAt, item.updatedAt)),
+        (id, userId, channel, granularity, period, date, amount, people, entryMode, remark, attachmentStatus, categoryId, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+    ).bind(item.id, userId, item.channel, item.granularity, item.period, item.date, item.amount, item.people, normalizeEntryMode(item.entryMode), item.remark || '', normalizeAttachmentStatus(item.attachmentStatus), item.categoryId || null, item.createdAt, item.updatedAt)),
     ...(requestRecord ? [db.prepare(
       'INSERT INTO receipt_request_results (userId, requestId, requestHash, result, createdAt) VALUES (?, ?, ?, ?, ?)'
     ).bind(userId, requestRecord.id, requestRecord.hash, JSON.stringify(requestRecord.result), Date.now())] : []),
@@ -1058,6 +1064,9 @@ export async function handleCreate(db, request) {
   const body = await request.json().catch(() => null);
   const { errors, value } = validateEntryPayload(body || {});
   if (errors.length) return fail(400, errors.join('；'));
+  const category = await resolveCategoryForWrite(db, userId, body?.categoryId);
+  if (category.error) return fail(400, category.error);
+  value.categoryId = category.provided ? category.categoryId : undefined;
 
   const submission = await prepareRequest(db, userId, body, 'create');
   if (submission.response) return submission.response;
@@ -1078,7 +1087,9 @@ export async function handleCreate(db, request) {
     const appended = appendToReceipt(duplicated, value, body);
     if (appended.error) return fail(409, appended.error);
     const nextReceipts = receipts.map((item) => item.id === duplicated.id ? appended.value : item);
-    return saveReceiptChanges(db, userId, receipts, nextReceipts, expectedRevision, submission, appended.value, '已确认累计收款');
+    const recent = recentCategoryStatement(db, userId, appended.value.categoryId, appended.value.updatedAt);
+    return saveReceiptChanges(db, userId, receipts, nextReceipts, expectedRevision, submission, appended.value, '已确认累计收款',
+      recent ? [recent] : []);
   }
 
   if (body.appendToExisting === true) return fail(409, '原记录已删除或日期渠道已变化，请重新核对');
@@ -1088,11 +1099,14 @@ export async function handleCreate(db, request) {
     id: crypto.randomUUID().replace(/-/g, '').slice(0, 10),
     userId,
     ...value,
+    categoryId: value.categoryId || null,
     createdAt: now,
     updatedAt: now
   };
 
-  return saveReceiptChanges(db, userId, receipts, [...receipts, receipt], expectedRevision, submission, receipt, '新增成功');
+  const recent = recentCategoryStatement(db, userId, receipt.categoryId, receipt.updatedAt);
+  return saveReceiptChanges(db, userId, receipts, [...receipts, receipt], expectedRevision, submission, receipt, '新增成功',
+    recent ? [recent] : []);
 }
 
 export async function handleImport(db, request) {
@@ -1127,6 +1141,8 @@ export async function handleUpdate(db, request, id) {
   const body = await request.json().catch(() => null);
   const { errors, value } = validateEntryPayload(body || {});
   if (errors.length) return fail(400, errors.join('；'));
+  const category = await resolveCategoryForWrite(db, userId, body?.categoryId);
+  if (category.error) return fail(400, category.error);
 
   const submission = await prepareRequest(db, userId, body, `update:${id}`);
   if (submission.response) return submission.response;
@@ -1158,11 +1174,14 @@ export async function handleUpdate(db, request, id) {
   const updated = {
     ...receipts[index],
     ...value,
+    categoryId: category.provided ? category.categoryId : (receipts[index].categoryId || null),
     updatedAt: nextReceiptUpdatedAt(receipts[index].updatedAt)
   };
 
   const nextReceipts = receipts.map((item) => item.id === id ? updated : item);
-  return saveReceiptChanges(db, userId, receipts, nextReceipts, expectedRevision, submission, updated, '修改成功');
+  const recent = recentCategoryStatement(db, userId, updated.categoryId, updated.updatedAt);
+  return saveReceiptChanges(db, userId, receipts, nextReceipts, expectedRevision, submission, updated, '修改成功',
+    recent ? [recent] : []);
 }
 
 export async function handleDelete(db, request, id) {
@@ -1216,7 +1235,12 @@ export async function handleReceiptItemsRead(db, request) {
     const [receipt] = await readReceipts(db, { userId, id: receiptId, granularity: 'day' });
     if (!receipt) return fail(404, '日汇总不存在');
     const { results } = await db.prepare(
-      'SELECT id, productName, amountCents, profitCents, createdAt FROM receipt_items WHERE userId = ? AND receiptId = ? AND voidedAt IS NULL ORDER BY createdAt DESC, id DESC LIMIT ? OFFSET ?'
+      `SELECT i.id, i.productName, i.amountCents, i.profitCents, i.categoryId,
+        c.name AS categoryName, c.iconKey AS categoryIconKey, i.createdAt
+       FROM receipt_items i
+       LEFT JOIN product_categories c ON c.userId = i.userId AND c.id = i.categoryId
+       WHERE i.userId = ? AND i.receiptId = ? AND i.voidedAt IS NULL
+       ORDER BY i.createdAt DESC, i.id DESC LIMIT ? OFFSET ?`
     ).bind(userId, receiptId, limit + 1, offset).run();
     return json({ items: results.slice(0, limit), hasMore: results.length > limit });
   }
@@ -1264,6 +1288,9 @@ async function addReceiptItem(db, userId, body, submission, revision) {
   if (!(amountCents > 0)) return fail(400, '收款金额须大于 0，最多两位小数');
   if (body.profit != null && body.profit !== '' && profitCents === null) return fail(400, '毛利金额格式不正确');
   if (productName.length > 60) return fail(400, '商品名最多 60 字');
+  const category = await resolveCategoryForWrite(db, userId, body.categoryId);
+  if (category.error) return fail(400, category.error);
+  const categoryId = category.categoryId || null;
 
   const month = period.slice(0, 7);
   const related = await readReceipts(db, { userId, channel, prefix: month });
@@ -1273,13 +1300,15 @@ async function addReceiptItem(db, userId, body, submission, revision) {
   const existing = related.find((row) => row.granularity === 'day' && row.period === period);
   const now = new Date().toISOString();
   const receipt = existing
-    ? { ...existing, amount: (Math.round(existing.amount * 100) + amountCents) / 100, people: existing.people + 1, updatedAt: nextReceiptUpdatedAt(existing.updatedAt) }
-    : { id: crypto.randomUUID(), userId, granularity: 'day', channel, period, date: period, amount: amountCents / 100, people: 1, createdAt: now, updatedAt: now };
-  const item = { id: crypto.randomUUID(), receiptId: receipt.id, period, channel, productName, amountCents, profitCents, createdAt: now };
+    ? { ...existing, amount: (Math.round(existing.amount * 100) + amountCents) / 100, people: existing.people + 1, categoryId: null, updatedAt: nextReceiptUpdatedAt(existing.updatedAt) }
+    : { id: crypto.randomUUID(), userId, granularity: 'day', channel, period, date: period, amount: amountCents / 100, people: 1, categoryId: null, createdAt: now, updatedAt: now };
+  const item = { id: crypto.randomUUID(), receiptId: receipt.id, period, channel, productName, amountCents, profitCents, categoryId, createdAt: now };
   const insert = db.prepare(
-    'INSERT INTO receipt_items (id, userId, receiptId, period, productName, amountCents, profitCents, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?)'
-  ).bind(item.id, userId, item.receiptId, period, productName, amountCents, profitCents, now);
-  return saveReceiptChanges(db, userId, existing ? [existing] : [], [receipt], revision, submission, item, '已记一笔', [insert]);
+    'INSERT INTO receipt_items (id, userId, receiptId, period, productName, amountCents, profitCents, categoryId, createdAt) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)'
+  ).bind(item.id, userId, item.receiptId, period, productName, amountCents, profitCents, categoryId, now);
+  const recent = recentCategoryStatement(db, userId, categoryId, now);
+  return saveReceiptChanges(db, userId, existing ? [existing] : [], [receipt], revision, submission, item, '已记一笔',
+    [insert, ...(recent ? [recent] : [])]);
 }
 
 async function undoReceiptItem(db, userId, body, submission, revision) {
@@ -1311,6 +1340,8 @@ async function updateReceiptItem(db, userId, body, submission, revision) {
   if (!(amountCents > 0)) return fail(400, '收款金额须大于 0，最多两位小数');
   if (body.profit != null && body.profit !== '' && profitCents === null) return fail(400, '毛利金额格式不正确');
   if (productName.length > 60) return fail(400, '商品名最多 60 字');
+  const category = await resolveCategoryForWrite(db, userId, body.categoryId);
+  if (category.error) return fail(400, category.error);
 
   const { results: [item] } = await db.prepare(
     'SELECT * FROM receipt_items WHERE id = ? AND userId = ?'
@@ -1326,19 +1357,21 @@ async function updateReceiptItem(db, userId, body, submission, revision) {
 
   const now = new Date().toISOString();
   const updatedAt = nextReceiptUpdatedAt(source.updatedAt);
+  const categoryId = category.provided ? category.categoryId : (item.categoryId || null);
+  const recent = recentCategoryStatement(db, userId, categoryId, now);
   const itemView = (receiptId) => ({
-    id: item.id, receiptId, period: item.period, channel, productName, amountCents, profitCents, createdAt: item.createdAt
+    id: item.id, receiptId, period: item.period, channel, productName, amountCents, profitCents, categoryId, createdAt: item.createdAt
   });
 
   if (channel === source.channel) {
     const nextAmountCents = Math.round(source.amount * 100) - item.amountCents + amountCents;
     if (nextAmountCents < 0) return fail(409, '日汇总低于明细，请重新核对');
-    const next = { ...source, amount: nextAmountCents / 100, updatedAt };
+    const next = { ...source, amount: nextAmountCents / 100, categoryId: null, updatedAt };
     const update = db.prepare(
-      'UPDATE receipt_items SET productName = ?, amountCents = ?, profitCents = ? WHERE userId = ? AND id = ? AND voidedAt IS NULL'
-    ).bind(productName, amountCents, profitCents, userId, item.id);
+      'UPDATE receipt_items SET productName = ?, amountCents = ?, profitCents = ?, categoryId = ? WHERE userId = ? AND id = ? AND voidedAt IS NULL'
+    ).bind(productName, amountCents, profitCents, categoryId, userId, item.id);
     return saveReceiptChanges(db, userId, [source], [next], revision, submission,
-      itemView(source.id), '已修改', [update]);
+      itemView(source.id), '已修改', [update, ...(recent ? [recent] : [])]);
   }
 
   const remainingCents = Math.round(source.amount * 100) - item.amountCents;
@@ -1355,23 +1388,25 @@ async function updateReceiptItem(db, userId, body, submission, revision) {
         ...target,
         amount: (Math.round(target.amount * 100) + amountCents) / 100,
         people: target.people + 1,
+        categoryId: null,
         updatedAt: nextReceiptUpdatedAt(target.updatedAt)
       }
     : {
         id: crypto.randomUUID(), userId, channel, granularity: 'day', period: item.period, date: item.period,
         amount: amountCents / 100, people: 1, entryMode: 'manual', remark: '', attachmentStatus: 'none',
+        categoryId: null,
         createdAt: now, updatedAt: now
       };
   const sourceNext = remainingCents || remainingPeople
-    ? { ...source, amount: remainingCents / 100, people: remainingPeople, updatedAt }
+    ? { ...source, amount: remainingCents / 100, people: remainingPeople, categoryId: null, updatedAt }
     : null;
   const move = db.prepare(
-    'UPDATE receipt_items SET receiptId = ?, productName = ?, amountCents = ?, profitCents = ? WHERE userId = ? AND id = ? AND voidedAt IS NULL'
-  ).bind(targetReceipt.id, productName, amountCents, profitCents, userId, item.id);
+    'UPDATE receipt_items SET receiptId = ?, productName = ?, amountCents = ?, profitCents = ?, categoryId = ? WHERE userId = ? AND id = ? AND voidedAt IS NULL'
+  ).bind(targetReceipt.id, productName, amountCents, profitCents, categoryId, userId, item.id);
   const previous = target ? [source, target] : [source];
   const next = sourceNext ? [sourceNext, targetReceipt] : [targetReceipt];
   return saveReceiptChanges(db, userId, previous, next, revision, submission,
-    itemView(targetReceipt.id), '已修改', [move]);
+    itemView(targetReceipt.id), '已修改', [move, ...(recent ? [recent] : [])]);
 }
 
 async function reconcileReceiptItems(db, userId, body, submission, revision) {

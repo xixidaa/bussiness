@@ -2,6 +2,7 @@
 import { computed } from 'vue';
 import { formatMoney } from '../services/period.js';
 import { profitRate } from '../services/receipt-profit.js';
+import CategoryIcon from './CategoryIcon.vue';
 
 const props = defineProps({ item: { type: Object, required: true } });
 const time = computed(() => new Date(props.item.createdAt).toTimeString().slice(0, 5));
@@ -18,7 +19,13 @@ const rate = computed(() => profitRate(props.item.profitCents, props.item.amount
       </text>
       <text class="muted">{{ time }}</text>
       <text class="item-right muted">毛利率 {{ rate }}</text>
-      <text v-if="item.productName" class="item-product">{{ item.productName }}</text>
+      <view v-if="item.productName || item.categoryName" class="item-product-row">
+        <text v-if="item.productName" class="item-product">{{ item.productName }}</text>
+        <view v-if="item.categoryName" class="item-category">
+          <CategoryIcon :icon-key="item.categoryIconKey || 'other'" size="26rpx" />
+          <text>{{ item.categoryName }}</text>
+        </view>
+      </view>
     </view>
     <wd-icon name="arrow-left" size="26rpx" color="var(--app-text-muted)" />
   </view>
@@ -43,5 +50,7 @@ const rate = computed(() => profitRate(props.item.profitCents, props.item.amount
 .item-loss { color: var(--app-danger); }
 .profit-label { font-size: 24rpx; font-weight: 500; }
 .item-missing { font-size: 26rpx; font-weight: 600; }
-.item-product { grid-column: 1 / -1; margin-top: 4rpx; color: var(--app-text-2); }
+.item-product-row { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 10rpx 14rpx; margin-top: 4rpx; }
+.item-product { color: var(--app-text-2); }
+.item-category { display: inline-flex; align-items: center; gap: 6rpx; padding: 2rpx 10rpx 2rpx 6rpx; border-radius: 8rpx; background: var(--app-brand-bg); color: var(--app-brand-strong); font-size: 24rpx; font-weight: 600; }
 </style>

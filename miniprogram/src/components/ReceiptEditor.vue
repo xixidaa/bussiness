@@ -7,8 +7,14 @@ import { createReceiptRequestId } from '../../../shared/receipt-api.js';
 import DailyProfitEditor from './DailyProfitEditor.vue';
 import ReceiptPeriodPicker from './ReceiptPeriodPicker.vue';
 import ReceiptChannelChoice from './ReceiptChannelChoice.vue';
+import CategoryIcon from './CategoryIcon.vue';
+import CategoryPickerSheet from './CategoryPickerSheet.vue';
 import { receiptApi, sessionUser, storage } from '../services/merchant.js';
 import { money, todayPeriod } from '../services/period.js';
+import {
+  categoriesError, categoriesLoading, loadProductCategories, productCategories,
+  rememberRecentCategory
+} from '../services/product-categories.js';
 
 defineOptions({ options: { styleIsolation: 'shared' } });
 
@@ -35,11 +41,15 @@ const entrySession = createEntrySession({
   defaults: { granularity: 'day', period: props.newPeriod || today.value, channel: 'wechat' }
 });
 const restored = props.record ? null : entrySession.restore();
-const form = reactive(props.record ? { ...props.record } : restored.form);
+const form = reactive(props.record ? { ...props.record, categoryId: props.record.categoryId || null } : restored.form);
 const draftRestored = ref(restored?.restored === true);
 const saving = ref(false);
 const error = ref('');
 const fieldError = ref(null);
+const categoryPickerVisible = ref(false);
+const selectedCategory = computed(() => form.categoryId
+  ? productCategories.value.find((item) => item.id === form.categoryId) || null : null);
+const showCategoryHint = computed(() => form.granularity === 'month' || Number(form.people) > 1);
 const writes = pendingWrites(storage, standalone ? 'edit-' + (props.record?.id || props.newPeriod) : 'entry');
 const pendingWrite = shallowRef(null);
 const owner = props.userId;
@@ -62,6 +72,10 @@ const busy = computed(() => saving.value || Boolean(pendingWrite.value) || requi
 if (!standalone) watch(form, () => entrySession.saveDraft(form));
 // 录入页常驻不销毁，回到页面或跨天后刷新可选的日期上限。
 watch(() => props.refresh, () => { today.value = todayPeriod(); });
+// 回到录入页时刷新品类，确保在商品管理里改名、新增后立即生效。
+watch([() => props.userId, () => props.refresh], () => {
+  loadProductCategories({ force: true });
+}, { immediate: true });
 
 function changeGranularity(granularity) {
   if (busy.value || profitBusy.value) return;
@@ -166,6 +180,7 @@ async function submit() {
     pendingWrite.value = null;
     error.value = '';
     draftRestored.value = false;
+    rememberRecentCategory(write.payload.categoryId);
     if (standalone) emit('saved', result.data);
     else {
       Object.assign(form, entrySession.saved(write.payload));
@@ -195,6 +210,23 @@ function viewLedger() {
 function resumeAfterReview() {
   requiresReview.value = false;
   error.value = '';
+}
+
+function openCategoryPicker() {
+  if (busy.value) return;
+  if (!productCategories.value.length || categoriesError.value) loadProductCategories({ force: true });
+  categoryPickerVisible.value = true;
+}
+
+function chooseCategory(categoryId) {
+  updateField('categoryId', categoryId || null);
+  categoryPickerVisible.value = false;
+}
+
+function manageCategories() {
+  categoryPickerVisible.value = false;
+  if (busy.value) return;
+  uni.navigateTo({ url: '/pages/categories/index' });
 }
 </script>
 
@@ -244,6 +276,33 @@ function resumeAfterReview() {
           <text v-if="fieldError?.key === 'people'" class="entry-error error" role="alert">{{ fieldError.message }}</text>
         </view>
 
+        <view class="entry-field entry-category-field">
+          <view class="entry-field-head">
+            <text class="field-label">商品品类<span class="entry-optional">（选填）</span></text>
+          </view>
+          <view class="entry-category-row">
+            <view class="entry-category-trigger" :class="{ 'is-placeholder': !selectedCategory }" role="button"
+              :aria-label="selectedCategory ? '商品品类：' + selectedCategory.name : '选择商品品类'" @tap="openCategoryPicker">
+              <view class="entry-category-value">
+                <template v-if="selectedCategory">
+                  <CategoryIcon :icon-key="selectedCategory.iconKey" size="40rpx" />
+                  <text class="entry-category-name">{{ selectedCategory.name }}</text>
+                </template>
+                <text v-else class="entry-category-placeholder">请选择品类</text>
+              </view>
+              <wd-icon name="down" size="26rpx" color="var(--app-text-muted)" />
+            </view>
+            <view class="entry-category-manage" role="button" @tap="manageCategories">
+              <wd-icon name="settings" size="28rpx" color="var(--app-brand-strong)" />
+              <text>管理</text>
+            </view>
+          </view>
+          <view v-if="showCategoryHint" class="entry-category-hint" role="status">
+            <view class="entry-category-hint-icon">!</view>
+            <text>多笔收款含不同品类时，请留空</text>
+          </view>
+        </view>
+
         <view class="entry-field">
           <text class="field-label">备注</text>
           <wd-textarea v-model="form.remark" custom-class="receipt-input" :disabled="busy" :maxlength="200" auto-height
@@ -273,6 +332,9 @@ function resumeAfterReview() {
         <wd-button custom-class="entry-primary" :round="false" block :loading="saving" :disabled="saving" @click="submit">保存</wd-button>
       </view>
     </template>
+    <category-picker-sheet v-model:visible="categoryPickerVisible" :model-value="form.categoryId || ''"
+      :categories="productCategories" :loading="categoriesLoading" :error="categoriesError"
+      @select="chooseCategory" @manage="manageCategories" @retry="loadProductCategories({ force: true })" />
   </view>
 </template>
 
@@ -299,6 +361,31 @@ function resumeAfterReview() {
   .entry-currency { color: var(--app-text-green); font-size: var(--receipt-control-font-size); font-weight: 600; }
   .entry-unit { margin-left: 10rpx; color: var(--app-text-muted-2); font-size: var(--receipt-control-font-size); }
   .entry-error { display: block; margin-top: 8rpx; font-size: 25rpx; line-height: 1.45; }
+  .entry-field-head { display: flex; align-items: center; justify-content: space-between; gap: 8rpx; }
+  .entry-optional { color: var(--app-text-muted); font-size: 24rpx; font-weight: 400; }
+  .entry-category-row { display: grid; grid-template-columns: minmax(0, 1fr) 132rpx; gap: 14rpx; }
+  .entry-category-trigger {
+    box-sizing: border-box; display: flex; align-items: center; justify-content: space-between; gap: 10rpx;
+    min-width: 0; height: var(--receipt-control-height); padding: 0 20rpx;
+    border: 1rpx solid var(--app-border-input); border-radius: var(--receipt-control-radius); background: var(--app-surface);
+  }
+  .entry-category-trigger.is-placeholder { color: var(--app-text-muted); }
+  .entry-category-value { display: flex; align-items: center; gap: 10rpx; min-width: 0; }
+  .entry-category-name { overflow: hidden; color: var(--app-text); font-size: var(--receipt-control-font-size); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
+  .entry-category-placeholder { color: var(--app-text-muted); font-size: var(--receipt-control-font-size); }
+  .entry-category-manage {
+    display: flex; align-items: center; justify-content: center; gap: 8rpx; box-sizing: border-box; height: var(--receipt-control-height);
+    border: 1rpx solid var(--app-brand-border); border-radius: var(--receipt-control-radius); background: var(--app-brand-bg-2);
+    color: var(--app-brand-strong); font-size: 27rpx; font-weight: 700;
+  }
+  .entry-category-hint {
+    display: flex; align-items: center; gap: 8rpx; margin-top: 10rpx; padding: 10rpx 12rpx;
+    border-radius: 12rpx; background: var(--app-warn-bg); color: var(--app-warn-text); font-size: 23rpx; line-height: 1.35;
+  }
+  .entry-category-hint-icon {
+    display: flex; align-items: center; justify-content: center; flex: none; width: 24rpx; height: 24rpx;
+    border-radius: 50%; background: var(--app-warn-light); color: var(--app-warn-text-2); font-size: 17rpx; font-weight: 800;
+  }
 
   .entry-field.has-error :deep(.receipt-input),
   .entry-field.has-error :deep(.picker-trigger) {

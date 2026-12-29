@@ -4,6 +4,7 @@ import { createReceiptRequestId } from '../../../shared/receipt-api.js';
 import { useKeyboardSheet } from '../services/keyboard-sheet.js';
 import { receiptItemsApi, sessionUser, storage } from '../services/merchant.js';
 import { channelLabel, formatMoney, todayPeriod } from '../services/period.js';
+import { loadProductCategories, rememberRecentCategory } from '../services/product-categories.js';
 import ReceiptItemFields from './ReceiptItemFields.vue';
 
 const props = defineProps({ pageActive: { type: Boolean, default: true } });
@@ -14,7 +15,7 @@ const focus = ref(false);
 const error = ref('');
 const pending = shallowRef(null);
 const tip = shallowRef('');
-const form = reactive({ channel: 'cash', amount: '', productName: '', profit: '' });
+const form = reactive({ channel: 'cash', amount: '', productName: '', profit: '', categoryId: '' });
 // 标题行与常驻提示横幅固定在滚动区外，约占 84px，计算滚动区高度时预留。
 const { keyboardHeight, scrollStyle } = useKeyboardSheet({ maxHeight: 380, reserve: 84 });
 const activeField = ref('');
@@ -80,7 +81,10 @@ function start() {
   const owner = sessionUser.value?.id;
   if (!owner || busy.value) return;
   pending.value = storage.getItem(pendingKey(owner));
-  Object.assign(form, pending.value || { channel: 'cash', amount: '', productName: '', profit: '' });
+  Object.assign(form, { channel: 'cash', amount: '', productName: '', profit: '', categoryId: '' },
+    pending.value || {});
+  if (form.categoryId === undefined || form.categoryId === null) form.categoryId = '';
+  loadProductCategories({ force: true });
   error.value = '';
   clearTip();
   open.value = true;
@@ -92,7 +96,8 @@ async function save() {
   const version = viewVersion;
   const payload = pending.value || {
     action: 'add', requestId: createReceiptRequestId(), period: todayPeriod(), channel: form.channel,
-    amount: String(form.amount).trim(), productName: form.productName.trim(), profit: String(form.profit).trim()
+    amount: String(form.amount).trim(), productName: form.productName.trim(), profit: String(form.profit).trim(),
+    categoryId: form.categoryId || null
   };
   if (!pending.value && (!/^\d+(?:\.\d{1,2})?$/.test(payload.amount) || Number(payload.amount) <= 0)) {
     error.value = '请输入大于 0 的收款金额，最多两位小数';
@@ -117,6 +122,7 @@ async function save() {
     }
     pending.value = null;
     open.value = false;
+    rememberRecentCategory(payload.categoryId);
     if (version === viewVersion && props.pageActive) {
       const { channel, amountCents } = result.data;
       showTip(`✓ 已记${channelLabel[channel]} ${formatMoney(amountCents / 100)}`);
@@ -134,8 +140,12 @@ function close() {
   open.value = false;
 }
 
-// 阻止弹窗内的滑动继续冒泡到底层页面，避免滚动穿透。
-function noop() {}
+// H5 交给 scroll-view 自己滚动并阻止冒泡；小程序继续 catchtouchmove 防止页面穿透。
+function handlePopupTouchMove(event) {
+  // #ifndef H5
+  event?.preventDefault?.();
+  // #endif
+}
 
 defineExpose({ start });
 </script>
@@ -151,7 +161,7 @@ defineExpose({ start });
 
   <wd-popup :model-value="open" position="bottom" root-portal round :z-index="950"
     :close-on-click-modal="false" @after-enter="focus = !pending">
-    <view class="quick-popup-body" @touchmove.stop.prevent="noop">
+    <view class="quick-popup-body" @touchmove.stop="handlePopupTouchMove">
       <view class="quick-fixed-head">
         <view class="quick-heading">
           <text>记一笔</text>
@@ -165,7 +175,7 @@ defineExpose({ start });
       <scroll-view scroll-y scroll-with-animation :scroll-into-view="scrollIntoView" :style="scrollStyle" class="quick-scroll">
         <view class="quick-sheet">
           <receipt-item-fields v-model:channel="form.channel" v-model:amount="form.amount"
-            v-model:productName="form.productName" v-model:profit="form.profit"
+            v-model:productName="form.productName" v-model:profit="form.profit" v-model:categoryId="form.categoryId"
             :disabled="busy || !!pending" :amount-focus="focus" show-rate
             :submit-text="pending ? '重试确认' : '保存收款'" :submitting="busy"
             @field-focus="onFieldFocus" @submit="save">
@@ -179,9 +189,11 @@ defineExpose({ start });
 </template>
 
 <style scoped>
-.quick-popup-body { display: flex; flex-direction: column; }
+.quick-popup-body { display: flex; flex-direction: column; overscroll-behavior: contain; }
 .quick-fixed-head { padding: 36rpx 36rpx 0; }
-.quick-scroll { width: 100%; }
+.quick-fixed-head { touch-action: none; }
+.quick-scroll { width: 100%; overscroll-behavior: contain; }
+.quick-scroll :deep(.uni-scroll-view) { overscroll-behavior: contain; }
 .quick-sheet { padding: 20rpx 28rpx 20rpx; }
 .quick-heading { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; min-height: 46rpx; padding-left: 8rpx; color: var(--app-text); font-size: 38rpx; font-weight: 700; }
 .payment-tip-banner { display: flex; align-items: center; gap: 12rpx; margin-top: 20rpx; padding: 12rpx 18rpx; border-radius: 12rpx; background: var(--app-warn-bg); font-size: 24rpx; line-height: 1.4; }

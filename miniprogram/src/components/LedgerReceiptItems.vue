@@ -246,7 +246,8 @@ onUnmounted(reset);
 .items-metric-value { color: var(--app-text-green); font-size: 30rpx; font-weight: 700; font-variant-numeric: tabular-nums; }
 .items-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; margin: 18rpx 0 8rpx; }
 .items-hint { min-width: 0; font-size: 26rpx; font-weight: 600; padding: 8rpx 12rpx; background: var(--app-warn-bg); border-radius: 10rpx; }
-.items-scroll { height: 48vh; max-height: 480px; }
+.items-scroll { height: 48vh; max-height: 480px; overscroll-behavior: contain; }
+.items-scroll :deep(.uni-scroll-view) { overscroll-behavior: contain; }
 .item-swipe { border-bottom: 1rpx solid var(--app-border-light); }
 .item-actions { display: flex; align-items: stretch; height: 100%; }
 .item-action { display: flex; align-items: center; justify-content: center; width: 112rpx; color: var(--app-white); font-size: 28rpx; font-weight: 600; }

@@ -11,7 +11,7 @@ const fieldsFile = await readFile(new URL('../miniprogram/src/components/Receipt
 const itemsFile = await readFile(new URL('../miniprogram/src/components/LedgerReceiptItems.vue', import.meta.url), 'utf8');
 
 function scriptOf(file) {
-  return file.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import .+;\s*$/gm, '');
+  return file.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '');
 }
 
 const row = (overrides = {}) => ({
@@ -39,6 +39,7 @@ function createEditor({ item: initialItem = item(), row: initialRow = row(), wri
       }
     },
     sessionUser, channelLabel, money,
+    rememberRecentCategory: () => {},
     ReceiptItemFields: {},
     defineProps: () => ({ item: initialItem, row: initialRow }),
     defineEmits: () => (event, ...args) => events.push([event, ...args])
@@ -95,6 +96,7 @@ test('编辑保存提交同一份幂等载荷，网络失败保留待确认载�
   assert.deepEqual(editor.writes[0], {
     action: 'update', id: 'item-1', requestId: 'test-item-request-0001',
     channel: 'alipay', amount: '12.50', productName: '酸奶', profit: '-2.20',
+    categoryId: null,
     expectedUpdatedAt: '2026-12-15T01:00:00.000Z'
   });
   assert.ok(editor.pending.value);
@@ -144,6 +146,8 @@ test('逐笔表单按金额与毛利实时计算毛利率，非法或空值显�
   const events = [];
   const deps = {
     computed, ref, channels, parseProfitCents, profitRate,
+    onMounted: () => {}, loadProductCategories: () => {}, productCategories: ref([]), recentCategories: ref([]),
+    categoriesLoading: ref(false), categoriesError: ref(''), CategoryIcon: {}, CategoryPickerSheet: {},
     defineProps: () => props, defineEmits: () => (event, ...args) => events.push([event, ...args])
   };
   const execute = new Function(...Object.keys(deps),

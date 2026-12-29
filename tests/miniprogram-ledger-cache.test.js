@@ -226,9 +226,15 @@ test('逐笔明细从底部卡片打开，不在台账卡片下方展开', async
   await first;
 
   assert.equal(ledger.detailRow.value, null);
-  ledger.openDetail(target);
+  const refresh = ledger.openDetail(target);
   assert.equal(ledger.detailReceiptId.value, 'detail');
   assert.equal(ledger.detailRow.value.id, 'detail');
+  const request = await started(ledger, 1);
+  assert.deepEqual(request.params, { granularity: 'day', parentPeriod: '2026-12' });
+  request.resolve({ data: [{ ...target, amount: 28, people: 2, updatedAt: '2026-12-01T01:00:00.000Z' }] });
+  await refresh;
+  assert.equal(ledger.detailRow.value.amount, 28, '打开明细时强制刷新按天列表，内外数据一致');
+  assert.equal(ledger.detailReceiptId.value, 'detail');
   ledger.handleDetailVisibility(false);
   assert.equal(ledger.detailReceiptId.value, null);
   assert.equal(ledger.detailRow.value, null);
