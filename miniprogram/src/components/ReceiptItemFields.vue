@@ -2,6 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { channels } from '../services/period.js';
 import { parseProfitCents, profitRate } from '../services/receipt-profit.js';
+import { resolveQuickCategories } from '../../../shared/product-categories.js';
 import CategoryIcon from './CategoryIcon.vue';
 import CategoryPickerSheet from './CategoryPickerSheet.vue';
 import {
@@ -26,10 +27,10 @@ const channelOptions = ['cash', 'wechat', 'alipay', 'other'].map((key) => channe
 const activeField = ref('');
 const categoryPickerVisible = ref(false);
 const visibleRecentCategories = computed(() => {
-  const recent = recentCategories.value.slice(0, 3);
-  if (!props.categoryId || recent.some((category) => category.id === props.categoryId)) return recent;
+  const quick = resolveQuickCategories(productCategories.value, recentCategories.value, 3);
+  if (!props.categoryId || quick.some((category) => category.id === props.categoryId)) return quick;
   const selected = productCategories.value.find((category) => category.id === props.categoryId);
-  return selected ? [selected, ...recent.slice(0, 2)] : recent;
+  return selected ? [selected, ...quick.slice(0, 2)] : quick;
 });
 const rate = computed(() => {
   const amountCents = parseProfitCents(props.amount, false);
@@ -138,7 +139,6 @@ onMounted(() => { loadProductCategories(); });
         <text>{{ category.name }}</text>
         <view v-if="categoryId === category.id" class="quick-category-check">✓</view>
       </view>
-      <text v-if="!recentCategories.length" class="quick-category-empty">暂无最近使用</text>
       <view class="quick-category-all" :class="{ open: categoryPickerVisible }" role="button" @tap="openCategoryPicker">
         <text>全部</text>
         <wd-icon :name="categoryPickerVisible ? 'up' : 'down'" size="22rpx" color="var(--app-text-2)" />

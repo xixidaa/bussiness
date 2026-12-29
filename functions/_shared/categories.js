@@ -59,15 +59,39 @@ export async function ensureCategoryTables(db) {
 }
 
 async function seedDefaultCategories(db, userId) {
-  const countResult = await db.prepare(
-    'SELECT COUNT(*) AS count FROM product_categories WHERE userId = ?'
+  const existingResult = await db.prepare(
+    'SELECT id, name FROM product_categories WHERE userId = ?'
   ).bind(userId).run();
-  if (Number(countResult.results?.[0]?.count || 0) > 0) return;
+  const rows = existingResult.results || [];
   const now = new Date().toISOString();
-  await db.batch(DEFAULT_PRODUCT_CATEGORIES.map((item, index) => db.prepare(
-    `INSERT OR IGNORE INTO product_categories (id, userId, name, iconKey, sortOrder, createdAt, updatedAt)
-     VALUES (?, ?, ?, ?, ?, ?, ?)`
-  ).bind(`cat_${userId}_${item.iconKey}`, userId, item.name, item.iconKey, (index + 1) * 10, now, now)));
+  if (!rows.length) {
+    await db.batch(DEFAULT_PRODUCT_CATEGORIES.map((item, index) => db.prepare(
+      `INSERT OR IGNORE INTO product_categories (id, userId, name, iconKey, sortOrder, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).bind(`cat_${userId}_${item.iconKey}`, userId, item.name, item.iconKey, (index + 1) * 10, now, now)));
+    return;
+  }
+
+  // 兼容已初始化旧版默认品类的账号：补齐白酒、啤酒，保留原「酒」及改名记录。
+  // 固定 ID 已存在即视为已补齐，后续给白酒/啤酒改名不会触发重建。
+  const ids = new Set(rows.map((row) => row.id));
+  const names = new Set(rows.map((row) => row.name));
+  const maxResult = await db.prepare(
+    'SELECT COALESCE(MAX(sortOrder), 0) AS maxSort FROM product_categories WHERE userId = ?'
+  ).bind(userId).run();
+  let sortOrder = Number(maxResult.results?.[0]?.maxSort || 0);
+  const missing = DEFAULT_PRODUCT_CATEGORIES.filter((item) =>
+    ['liquor', 'beer'].includes(item.iconKey)
+      && !ids.has(`cat_${userId}_${item.iconKey}`)
+      && !names.has(item.name));
+  if (!missing.length) return;
+  await db.batch(missing.map((item) => {
+    sortOrder += 10;
+    return db.prepare(
+      `INSERT OR IGNORE INTO product_categories (id, userId, name, iconKey, sortOrder, createdAt, updatedAt)
+       VALUES (?, ?, ?, ?, ?, ?, ?)`
+    ).bind(`cat_${userId}_${item.iconKey}`, userId, item.name, item.iconKey, sortOrder, now, now);
+  }));
 }
 
 function normalizeCategoryRow(row) {

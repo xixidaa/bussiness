@@ -36,12 +36,32 @@ export const CATEGORY_ICON_LABELS = Object.fromEntries(CATEGORY_ICONS.map((icon)
 
 export const DEFAULT_PRODUCT_CATEGORIES = [
   { name: '烟', iconKey: 'cigarettes' },
-  { name: '酒', iconKey: 'wine' },
+  { name: '白酒', iconKey: 'liquor' },
+  { name: '啤酒', iconKey: 'beer' },
   { name: '日用品', iconKey: 'toiletries' },
   { name: '饮料', iconKey: 'drinks' },
   { name: '零食', iconKey: 'snacks' },
   { name: '其他', iconKey: 'other' }
 ];
+
+export const DEFAULT_QUICK_CATEGORY_NAMES = ['烟', '白酒', '啤酒'];
+
+// 快捷栏固定展示 limit 个品类：未使用过时为「烟 / 白酒 / 啤酒」；
+// 使用后按最近使用记录排在前面，不足部分由默认项补齐，逐渐替换为真实最近使用。
+export function resolveQuickCategories(categories, recent, limit = 3) {
+  const list = Array.isArray(categories) ? categories : [];
+  const byId = new Map(list.map((item) => [item.id, item]));
+  const result = [];
+  const push = (item) => {
+    if (item && byId.has(item.id) && result.length < limit && !result.some((entry) => entry.id === item.id)) {
+      result.push(item);
+    }
+  };
+  (Array.isArray(recent) ? recent : []).forEach(push);
+  DEFAULT_QUICK_CATEGORY_NAMES.map((name) => list.find((item) => item.name === name)).forEach(push);
+  list.forEach(push);
+  return result;
+}
 
 // 顺序即优先级：具体词在前，泛词在后，避免“水果”被“水”误判为饮料。
 const ICON_RULES = [

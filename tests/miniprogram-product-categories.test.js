@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { CATEGORY_ICONS } from '../shared/product-categories.js';
+import { resolveQuickCategories } from '../shared/product-categories.js';
 import { createEntrySession, receiptPayload } from '../client/src/utils/entry-session.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -10,6 +11,7 @@ const receiptEditor = read('miniprogram/src/components/ReceiptEditor.vue');
 const itemFields = read('miniprogram/src/components/ReceiptItemFields.vue');
 const quickReceipt = read('miniprogram/src/components/QuickReceipt.vue');
 const itemEditor = read('miniprogram/src/components/ReceiptItemEditor.vue');
+const itemSummary = read('miniprogram/src/components/ReceiptItemSummary.vue');
 const categoryPicker = read('miniprogram/src/components/CategoryPickerSheet.vue');
 const categoryIconPicker = read('miniprogram/src/components/CategoryIconPickerSheet.vue');
 const categoryPage = read('miniprogram/src/pages/categories/index.vue');
@@ -49,7 +51,8 @@ test('录入页增加选填品类选择器、管理入口与多品类提示', ()
 
 test('记一笔与编辑单笔展示最近 3 个品类，全部按钮打开网格选择器并支持清除', () => {
   assert.match(itemFields, /v-for="category in visibleRecentCategories"/);
-  assert.match(itemFields, /recentCategories\.value\.slice\(0, 3\)/);
+  assert.match(itemFields, /resolveQuickCategories\(productCategories\.value, recentCategories\.value, 3\)/);
+  assert.doesNotMatch(itemFields, /暂无最近使用/);
   assert.match(itemFields, /最近使用/);
   assert.match(itemFields, /toggleRecent\(category\.id\)/);
   assert.match(itemFields, /全部/);
@@ -66,6 +69,28 @@ test('记一笔与编辑单笔展示最近 3 个品类，全部按钮打开网�
   assert.match(categoryPicker, /管理品类/);
   assert.match(categoryPicker, /@touchmove\.stop="handlePopupTouchMove"/);
   assert.match(categoryPicker, /<scroll-view v-else scroll-y/);
+});
+
+test('快捷品类默认是烟、白酒、啤酒，使用后按最近使用替换', () => {
+  const categories = [
+    { id: '1', name: '烟' }, { id: '2', name: '白酒' }, { id: '3', name: '啤酒' }, { id: '4', name: '饮料' }
+  ];
+  assert.deepEqual(resolveQuickCategories(categories, []).map(({ name }) => name), ['烟', '白酒', '啤酒']);
+  assert.deepEqual(resolveQuickCategories(categories, [categories[3]]).map(({ name }) => name), ['饮料', '烟', '白酒']);
+});
+
+test('明细卡片的品类标签紧跟在毛利后面，不另起一行', () => {
+  const profitStart = itemSummary.indexOf('<view class="item-profit-wrap">');
+  const profitEnd = itemSummary.indexOf('</view>', profitStart);
+  const productLine = itemSummary.indexOf('<text v-if="item.productName" class="item-product">');
+  assert.ok(profitStart > 0 && profitEnd > profitStart);
+  const profitBlock = itemSummary.slice(profitStart, profitEnd);
+  assert.match(profitBlock, /item\.categoryName/);
+  assert.match(profitBlock, /item\.categoryIconKey/);
+  assert.match(profitBlock, /item\.profitCents/);
+  assert.ok(productLine > profitEnd, '商品名行在品类标签所在行之后');
+  assert.doesNotMatch(itemSummary, /item-product-row/);
+  assert.match(itemSummary, /\.item-profit-wrap\s*\{[^}]*display:\s*flex/);
 });
 
 test('商品管理支持新增、改名、手动换图标，不提供删除或商品档案功能', () => {

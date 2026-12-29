@@ -16,7 +16,7 @@ import {
   handleProductCategoriesRead,
   handleProductCategoriesWrite
 } from '../functions/_shared/categories.js';
-import { CATEGORY_ICONS, matchCategoryIcon } from '../shared/product-categories.js';
+import { CATEGORY_ICONS, matchCategoryIcon, resolveQuickCategories } from '../shared/product-categories.js';
 
 class D1TestDatabase {
   constructor() { this.sqlite = new DatabaseSync(':memory:'); }
@@ -81,14 +81,14 @@ test('品类图标库内置 20~30 个本地图标，自定义名称按规则自�
   }
 });
 
-test('首次读取自动初始化六个默认品类，未登录不能读写', async (t) => {
+test('首次读取自动初始化七个默认品类，未登录不能读写', async (t) => {
   const db = await setup(t);
   assert.equal((await invoke(handleProductCategoriesRead, db, undefined, null)).code, 401);
   assert.equal((await invoke(handleProductCategoriesWrite, db, { action: 'create', name: '饮料' }, null)).code, 401);
   const initial = await invoke(handleProductCategoriesRead, db);
   assert.equal(initial.code, 0);
   assert.deepEqual(initial.data.categories.map(({ name, iconKey }) => [name, iconKey]), [
-    ['烟', 'cigarettes'], ['酒', 'wine'], ['日用品', 'toiletries'],
+    ['烟', 'cigarettes'], ['白酒', 'liquor'], ['啤酒', 'beer'], ['日用品', 'toiletries'],
     ['饮料', 'drinks'], ['零食', 'snacks'], ['其他', 'other']
   ]);
   assert.deepEqual(initial.data.recent, []);
@@ -104,20 +104,20 @@ test('首次读取自动初始化六个默认品类，未登录不能读写', as
 test('新增和编辑品类校验名称、自动匹配图标并支持手动换图标', async (t) => {
   const db = await setup(t);
   const initial = (await invoke(handleProductCategoriesRead, db)).data.categories;
-  const created = await invoke(handleProductCategoriesWrite, db, { action: 'create', name: ' 白酒 ' });
+  const created = await invoke(handleProductCategoriesWrite, db, { action: 'create', name: ' 红酒 ' });
   assert.equal(created.code, 0);
-  assert.equal(created.data.category.name, '白酒');
+  assert.equal(created.data.category.name, '红酒');
   assert.equal(created.data.category.iconKey, 'wine');
-  assert.equal(created.data.categories.length, 7);
+  assert.equal(created.data.categories.length, 8);
 
   const manual = await invoke(handleProductCategoriesWrite, db, {
-    action: 'update', id: created.data.category.id, name: '白酒', iconKey: 'liquor'
+    action: 'update', id: created.data.category.id, name: '红酒', iconKey: 'redWine'
   });
   assert.equal(manual.code, 0);
-  assert.equal(manual.data.category.iconKey, 'liquor');
+  assert.equal(manual.data.category.iconKey, 'redWine');
   assert.equal(manual.data.category.id, created.data.category.id);
 
-  assert.equal((await invoke(handleProductCategoriesWrite, db, { action: 'create', name: '白酒' })).code, 409);
+  assert.equal((await invoke(handleProductCategoriesWrite, db, { action: 'create', name: '白酒' })).code, 409, '默认已有白酒，重复新增返回 409');
   assert.equal((await invoke(handleProductCategoriesWrite, db, { action: 'create', name: '   ' })).code, 400);
   assert.equal((await invoke(handleProductCategoriesWrite, db, { action: 'create', name: '一'.repeat(17) })).code, 400);
   assert.equal((await invoke(handleProductCategoriesWrite, db, { action: 'create', name: '可乐', iconKey: 'remote-url' })).code, 400);
@@ -126,10 +126,48 @@ test('新增和编辑品类校验名称、自动匹配图标并支持手动换�
   assert.equal((await invoke(handleProductCategoriesWrite, db, { action: 'delete', id: initial[0].id })).code, 400);
 });
 
+test('旧版默认品类账号自动补齐白酒和啤酒，后续改名不会被重建', async (t) => {
+  const db = await setup(t);
+  await invoke(handleProductCategoriesRead, db);
+  db.sqlite.exec("DELETE FROM product_categories WHERE name IN ('白酒', '啤酒')");
+  db.sqlite.exec(`INSERT INTO product_categories (id, userId, name, iconKey, sortOrder, createdAt, updatedAt)
+    VALUES ('legacy-wine', 'admin', '酒', 'wine', 20, '2026-12-01T00:00:00.000Z', '2026-12-01T00:00:00.000Z')`);
+
+  const upgraded = await invoke(handleProductCategoriesRead, db);
+  assert.equal(upgraded.code, 0);
+  const names = upgraded.data.categories.map(({ name }) => name);
+  for (const expected of ['烟', '酒', '白酒', '啤酒', '日用品']) assert.ok(names.includes(expected), expected);
+  assert.equal(names.length, 8);
+
+  const liquor = upgraded.data.categories.find(({ name }) => name === '白酒');
+  const beer = upgraded.data.categories.find(({ name }) => name === '啤酒');
+  await invoke(handleProductCategoriesWrite, db, { action: 'update', id: liquor.id, name: '茅台', iconKey: 'liquor' });
+  await invoke(handleProductCategoriesWrite, db, { action: 'update', id: beer.id, name: '精酿', iconKey: 'beer' });
+  const afterRename = await invoke(handleProductCategoriesRead, db);
+  const renamedNames = afterRename.data.categories.map(({ name }) => name);
+  assert.ok(renamedNames.includes('茅台') && renamedNames.includes('精酿'));
+  assert.equal(renamedNames.includes('白酒'), false, '白酒改名后不应被默认种子重新创建');
+  assert.equal(renamedNames.includes('啤酒'), false, '啤酒改名后不应被默认种子重新创建');
+  assert.equal(renamedNames.length, 8);
+});
+
+test('快捷栏默认展示烟、白酒、啤酒，并按最近使用逐步替换', () => {
+  const categories = [
+    { id: 'c1', name: '烟' }, { id: 'c2', name: '白酒' }, { id: 'c3', name: '啤酒' },
+    { id: 'c4', name: '日用品' }, { id: 'c5', name: '饮料' }, { id: 'c6', name: '零食' }, { id: 'c7', name: '其他' }
+  ];
+  const names = (recent) => resolveQuickCategories(categories, recent).map(({ name }) => name);
+  assert.deepEqual(names([]), ['烟', '白酒', '啤酒']);
+  assert.deepEqual(names([categories[2]]), ['啤酒', '烟', '白酒']);
+  assert.deepEqual(names([categories[4], categories[2]]), ['饮料', '啤酒', '烟']);
+  assert.deepEqual(names([categories[4], categories[3], categories[0]]), ['饮料', '日用品', '烟']);
+  assert.deepEqual(names([{ id: 'deleted-id', name: '已删' }, categories[4]]), ['饮料', '烟', '白酒'], '已不存在的品类自动跳过并补齐');
+});
+
 test('录入和记一笔都能保存、清空品类，改名后历史明细同步显示新名称', async (t) => {
   const db = await setup(t);
   const categories = (await invoke(handleProductCategoriesRead, db)).data.categories;
-  const wine = categories.find(({ name }) => name === '酒');
+  const wine = categories.find(({ name }) => name === '白酒');
   const drink = categories.find(({ name }) => name === '饮料');
 
   const receipt = await invoke(handleCreate, db, {
@@ -156,17 +194,17 @@ test('录入和记一笔都能保存、清空品类，改名后历史明细同�
   const page = await invoke(handleReceiptItemsRead, db, undefined, undefined,
     `/api/receipt-items?receiptId=${added.data.receiptId}&limit=20`);
   assert.equal(page.code, 0);
-  assert.equal(page.data.items[0].categoryName, '酒');
-  assert.equal(page.data.items[0].categoryIconKey, 'wine');
+  assert.equal(page.data.items[0].categoryName, '白酒');
+  assert.equal(page.data.items[0].categoryIconKey, 'liquor');
 
   const renamed = await invoke(handleProductCategoriesWrite, db, {
-    action: 'update', id: wine.id, name: '酒水', iconKey: 'liquor'
+    action: 'update', id: wine.id, name: '酒水', iconKey: 'wine'
   });
   assert.equal(renamed.code, 0);
   const afterRename = await invoke(handleReceiptItemsRead, db, undefined, undefined,
     `/api/receipt-items?receiptId=${added.data.receiptId}&limit=20`);
   assert.equal(afterRename.data.items[0].categoryName, '酒水');
-  assert.equal(afterRename.data.items[0].categoryIconKey, 'liquor');
+  assert.equal(afterRename.data.items[0].categoryIconKey, 'wine');
 
   const cleared = await invoke(handleReceiptItemsWrite, db, {
     action: 'update', id: added.data.id, requestId: 'item-edit-category-0001',
@@ -195,7 +233,10 @@ test('录入和记一笔都能保存、清空品类，改名后历史明细同�
 test('最近使用只保留最近 3 个，按保存顺序倒序并去重，改名后同步', async (t) => {
   const db = await setup(t);
   const categories = (await invoke(handleProductCategoriesRead, db)).data.categories;
-  const [cigarette, wine, daily, drinks] = categories;
+  const cigarette = categories.find(({ name }) => name === '烟');
+  const wine = categories.find(({ name }) => name === '白酒');
+  const daily = categories.find(({ name }) => name === '日用品');
+  const drinks = categories.find(({ name }) => name === '饮料');
   const save = (categoryId, period) => invoke(handleCreate, db, {
     granularity: 'day', channel: 'wechat', period, amount: '10', people: 1, categoryId
   }, undefined, '/api/receipts');
@@ -224,7 +265,7 @@ test('账号间品类、最近使用隔离，写入不能引用其他账号品�
   assert.equal(staffLogin.code, 0);
   const staffToken = staffLogin.data.token;
   const staffState = await invoke(handleProductCategoriesRead, db, undefined, staffToken);
-  assert.equal(staffState.data.categories.length, 6);
+  assert.equal(staffState.data.categories.length, 7);
   assert.notEqual(staffState.data.categories[0].id, adminCategories[0].id);
   const foreign = await invoke(handleCreate, db, {
     granularity: 'day', channel: 'cash', period: '2026-12-10', amount: '9', people: 1,
