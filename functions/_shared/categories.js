@@ -137,7 +137,27 @@ export async function handleProductCategoriesWrite(db, request) {
   if (auth.response) return auth.response;
   const body = await request.json().catch(() => null);
   const action = body?.action;
-  if (!['create', 'update'].includes(action)) return fail(400, '无效的品类操作');
+  if (!['create', 'update', 'reorder'].includes(action)) return fail(400, '无效的品类操作');
+  if (action === 'reorder') {
+    await seedDefaultCategories(db, auth.userId);
+    const ids = body.ids;
+    if (!Array.isArray(ids) || ids.length < 1 || ids.length > 200
+      || ids.some((id) => typeof id !== 'string' || !id)) {
+      return fail(400, '排序列表格式不正确');
+    }
+    if (new Set(ids).size !== ids.length) return fail(400, '排序列表存在重复品类');
+    const { results: rows } = await db.prepare(
+      'SELECT id FROM product_categories WHERE userId = ?'
+    ).bind(auth.userId).run();
+    const existingIds = new Set((rows || []).map((row) => row.id));
+    if (existingIds.size !== ids.length || ids.some((id) => !existingIds.has(id))) {
+      return fail(409, '品类列表已变化，请刷新后重试');
+    }
+    await db.batch(ids.map((id, index) => db.prepare(
+      'UPDATE product_categories SET sortOrder = ? WHERE userId = ? AND id = ?'
+    ).bind((index + 1) * 10, auth.userId, id)));
+    return json(await listCategories(db, auth.userId), '排序已保存');
+  }
   const name = normalizeCategoryName(body.name);
   if (!name) return fail(400, '请输入品类名称');
   if ([...name].length > MAX_CATEGORY_NAME_LENGTH) return fail(400, `品类名称最多 ${MAX_CATEGORY_NAME_LENGTH} 个字`);

@@ -278,3 +278,38 @@ test('账号间品类、最近使用隔离，写入不能引用其他账号品�
   }, staffToken, '/api/receipt-items');
   assert.equal(foreignItem.code, 400);
 });
+
+test('拖拽排序批量保存 sortOrder，同步所有列表读取顺序且不影响最近使用', async (t) => {
+  const db = await setup(t);
+  const initial = (await invoke(handleProductCategoriesRead, db)).data.categories;
+  const smoke = initial.find(({ name }) => name === '烟');
+  assert.equal((await invoke(handleCreate, db, {
+    granularity: 'day', channel: 'wechat', period: '2026-12-28', amount: '10', people: 1, categoryId: smoke.id
+  }, undefined, '/api/receipts')).code, 0);
+
+  const reversedIds = initial.map(({ id }) => id).reverse();
+  const reordered = await invoke(handleProductCategoriesWrite, db, { action: 'reorder', ids: reversedIds });
+  assert.equal(reordered.code, 0);
+  assert.deepEqual(reordered.data.categories.map(({ id }) => id), reversedIds);
+  assert.deepEqual(reordered.data.categories.map(({ sortOrder }) => sortOrder), [10, 20, 30, 40, 50, 60, 70]);
+
+  const reread = await invoke(handleProductCategoriesRead, db);
+  assert.deepEqual(reread.data.categories.map(({ id }) => id), reversedIds, '重新读取仍按新顺序返回');
+  assert.deepEqual(reread.data.recent.map(({ id }) => id), [smoke.id], '排序不改变最近使用顺序');
+
+  const listedReceipts = await invoke(handleList, db, undefined, undefined, '/api/receipts?granularity=day&period=2026-12-28');
+  assert.equal(listedReceipts.data[0].categoryId, smoke.id, '历史记录关联的 categoryId 不变');
+
+  const badRequests = [
+    { body: { action: 'reorder', ids: [] }, status: 400 },
+    { body: { action: 'reorder', ids: [initial[0].id, initial[0].id] }, status: 400 },
+    { body: { action: 'reorder', ids: [...initial.slice(0, -1).map(({ id }) => id), 'other-user-category'] }, status: 409 },
+    { body: { action: 'reorder', ids: initial.slice(0, -1).map(({ id }) => id) }, status: 409 }
+  ];
+  for (const { body, status } of badRequests) {
+    assert.equal((await invoke(handleProductCategoriesWrite, db, body)).code, status);
+  }
+  assert.deepEqual((await invoke(handleProductCategoriesRead, db)).data.categories.map(({ id }) => id), reversedIds,
+    '非法或过期排序请求整体拒绝，原顺序不被部分覆盖');
+  assert.equal((await invoke(handleProductCategoriesWrite, db, { action: 'reorder', ids: reversedIds }, null)).code, 401);
+});

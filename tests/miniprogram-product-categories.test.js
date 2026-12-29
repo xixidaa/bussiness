@@ -1,6 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
+import { computed, ref } from '../miniprogram/node_modules/vue/index.mjs';
 import { CATEGORY_ICONS } from '../shared/product-categories.js';
 import { resolveQuickCategories } from '../shared/product-categories.js';
 import { createEntrySession, receiptPayload } from '../client/src/utils/entry-session.js';
@@ -68,7 +69,12 @@ test('记一笔与编辑单笔展示最近 3 个品类，全部按钮打开网�
   assert.match(categoryPicker, /清除选择/);
   assert.match(categoryPicker, /管理品类/);
   assert.match(categoryPicker, /@touchmove\.stop="handlePopupTouchMove"/);
-  assert.match(categoryPicker, /<scroll-view v-else scroll-y/);
+  assert.match(categoryPicker, /v-else-if="categories\.length <= 9" class="category-grid"/);
+  assert.match(categoryPicker, /<scroll-view v-else scroll-y class="category-grid-scroll">/);
+  assert.match(categoryPicker, /\.category-tile\s*\{[^}]*height:\s*92rpx/);
+  assert.match(categoryPicker, /\.category-grid\s*\{[^}]*gap:\s*12rpx\s+14rpx/);
+  assert.match(categoryPicker, /\.category-grid-scroll\s*\{[^}]*height:\s*300rpx/);
+  assert.equal(3 * 92 + 2 * 12, 300, '三行格子高度加间距恰好等于滚动容器高度，无半行裁切');
 });
 
 test('快捷品类默认是烟、白酒、啤酒，使用后按最近使用替换', () => {
@@ -142,4 +148,101 @@ test('点击台账明细时强制刷新按天列表，避免明细与外部汇�
   assert.match(ledgerPage, /function openDetail\(row\) \{[\s\S]*?return load\(\{ force: true, fromDetail: true \}\);/);
   assert.match(ledgerPage, /<wd-popup :model-value="!!detailRow"[^>]*position="bottom"/);
   assert.match(ledgerPage, /<ledger-receipt-items v-if="detailRow" :row="detailRow"/);
+});
+
+test('商品管理支持手柄拖拽排序：拖动实时让位、松手保存并同步普通列表', async () => {
+  assert.match(categoryPage, /sort-toggle-btn/);
+  assert.match(categoryPage, /@tap="toggleSortMode"/);
+  assert.match(categoryPage, /class="sort-handle"/);
+  assert.match(categoryPage, /@touchstart\.stop="startDrag\(index, \$event\)"/);
+  assert.match(categoryPage, /@touchmove\.stop\.prevent="moveDrag\(\$event\)"/);
+  assert.match(categoryPage, /@touchend\.stop="endDrag"/);
+  assert.match(categoryPage, /touch-action:\s*none/);
+  assert.match(categoryPage, /reorderProductCategories\(ids\)/);
+
+  const serviceCode = read('miniprogram/src/services/product-categories.js');
+  assert.match(serviceCode, /productCategoriesApi\.write\(\{ action: 'reorder', ids \}\)/);
+
+  const script = categoryPage.match(/<script setup>([\s\S]*?)<\/script>/)[1]
+    .replace(/^import[\s\S]*?from\s+['"][^'"]+['"];\s*$/gm, '');
+  const initial = [
+    { id: 'c1', name: '烟', iconKey: 'cigarettes' },
+    { id: 'c2', name: '白酒', iconKey: 'liquor' },
+    { id: 'c3', name: '啤酒', iconKey: 'beer' },
+    { id: 'c4', name: '日用品', iconKey: 'toiletries' }
+  ];
+  const productCategories = ref(initial.map((item) => ({ ...item })));
+  const categoriesError = ref('');
+  const categoriesLoading = ref(false);
+  const savedOrders = [];
+  let failNext = false;
+  const dependencies = {
+    computed, ref,
+    onShow: () => {},
+    CategoryIcon: {}, CategoryIconPickerSheet: {},
+    CATEGORY_ICON_LABELS: {}, matchCategoryIcon: () => 'other', normalizeCategoryName: (v) => String(v).trim(),
+    categoriesError, categoriesLoading, productCategories,
+    loadProductCategories: async () => ({ data: { categories: productCategories.value } }),
+    createProductCategory: async () => ({}), updateProductCategory: async () => ({}),
+    reorderProductCategories: async (ids) => {
+      savedOrders.push(ids);
+      if (failNext) return { error: '品类列表已变化，请刷新后重试', status: 409 };
+      const byId = new Map(productCategories.value.map((item) => [item.id, item]));
+      productCategories.value = ids.map((id) => byId.get(id));
+      return { data: { categories: productCategories.value } };
+    }
+  };
+  const originalUni = globalThis.uni;
+  globalThis.uni = { upx2px: (rpx) => rpx / 2, vibrateShort: () => {}, showToast: () => {} };
+  try {
+    const api = new Function(...Object.keys(dependencies), `${script}
+      return { sortingMode, sortList, orderError, draggingId, dragTargetIndex, startDrag, moveDrag, endDrag, sortRowStyle, sortDisplayNumber, toggleSortMode, openEdit };`)
+      (...Object.values(dependencies));
+
+    api.openEdit(initial[0]);
+    await api.toggleSortMode();
+    assert.equal(api.sortingMode.value, true);
+    assert.deepEqual(api.sortList.value.map(({ id }) => id), ['c1', 'c2', 'c3', 'c4']);
+
+    api.startDrag(0, { touches: [{ clientY: 100 }] });
+    assert.equal(api.draggingId.value, 'c1');
+    api.moveDrag({ touches: [{ clientY: 172 }] });
+    assert.equal(api.dragTargetIndex.value, 1);
+    assert.equal(api.sortList.value[0].id, 'c1', '拖动中数组不重排，用 transform 让位避免抖动');
+    assert.match(api.sortRowStyle(1).transform, /-62px/);
+    assert.match(api.sortRowStyle(0).transform, /72px/);
+    assert.deepEqual(api.sortList.value.map((c, i) => api.sortDisplayNumber(c, i)), [2, 1, 3, 4], '跨一格后序号在屏幕上保持 1、2、3、4');
+    api.moveDrag({ touches: [{ clientY: 234 }] });
+    assert.equal(api.dragTargetIndex.value, 2);
+    assert.deepEqual(api.sortList.value.map((c, i) => api.sortDisplayNumber(c, i)), [3, 1, 2, 4], '跨两格后序号在屏幕上保持 1、2、3、4');
+    api.moveDrag({ touches: [{ clientY: 172 }] });
+    api.endDrag();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.deepEqual(api.sortList.value.map(({ id }) => id), ['c2', 'c1', 'c3', 'c4']);
+    assert.deepEqual(productCategories.value.map(({ id }) => id), ['c2', 'c1', 'c3', 'c4']);
+    assert.equal(savedOrders.length, 1);
+    assert.equal(api.draggingId.value, '');
+
+    const before = savedOrders.length;
+    api.startDrag(0, { touches: [{ clientY: 300 }] });
+    api.moveDrag({ touches: [{ clientY: -2000 }] });
+    assert.equal(api.dragTargetIndex.value, 0);
+    api.endDrag();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    assert.equal(savedOrders.length, before);
+
+    failNext = true;
+    api.startDrag(0, { touches: [{ clientY: 100 }] });
+    api.moveDrag({ touches: [{ clientY: 236 }] });
+    api.endDrag();
+    await new Promise((resolve) => setTimeout(resolve, 10));
+    assert.match(api.orderError.value, /刷新后重试/);
+    assert.deepEqual(api.sortList.value.map((item) => item.id), ['c2', 'c1', 'c3', 'c4']);
+
+    failNext = false;
+    await api.toggleSortMode();
+    assert.equal(api.sortingMode.value, false);
+  } finally {
+    globalThis.uni = originalUni;
+  }
 });
