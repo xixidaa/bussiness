@@ -1,6 +1,6 @@
 <script setup>
 import { computed, ref } from 'vue';
-import { onShow } from '@dcloudio/uni-app';
+import { onBackPress, onShow } from '@dcloudio/uni-app';
 import CategoryIcon from '../../components/CategoryIcon.vue';
 import CategoryIconPickerSheet from '../../components/CategoryIconPickerSheet.vue';
 import {
@@ -30,20 +30,65 @@ const sortingMode = ref(false);
 const sortList = ref([]);
 const sortSaving = ref(false);
 const orderError = ref('');
-const orderSaved = ref(false);
 const draggingId = ref('');
 const dragStartIndex = ref(-1);
 const dragTargetIndex = ref(-1);
 const dragDeltaY = ref(0);
 let startTouchY = 0;
+let confirmingExit = false;
+let allowNavigateBack = false;
 
 const editingLabel = computed(() => editingMode.value === 'add' ? '新增品类' : '编辑品类');
 const draftIconLabel = computed(() => CATEGORY_ICON_LABELS[draftIconKey.value] || '通用图标');
+const orderDirty = computed(() =>
+  sortList.value.map((item) => item.id).join('|') !== productCategories.value.map((item) => item.id).join('|'));
 
 onShow(() => {
-  loadProductCategories({ force: true }).then(() => {
-    if (sortingMode.value && !draggingId.value) sortList.value = productCategories.value.slice();
+  // 排序中切后台再回来不发请求、不覆盖正在调整的顺序；普通模式由 onShow 负责拉取最新列表。
+  if (!sortingMode.value) loadProductCategories({ force: true });
+});
+
+function leavePage() {
+  allowNavigateBack = true;
+  uni.navigateBack({
+    complete: () => { allowNavigateBack = false; }
   });
+}
+
+function confirmSaveChoice() {
+  return new Promise((resolve) => {
+    uni.showModal({
+      title: '排序尚未保存',
+      content: '当前调整的商品顺序没有保存，是否保存？',
+      confirmText: '保存',
+      cancelText: '不保存',
+      success: (result) => resolve(Boolean(result?.confirm)),
+      fail: () => resolve(null)
+    });
+  });
+}
+
+function promptUnsavedExit(onLeave) {
+  if (confirmingExit) return;
+  confirmingExit = true;
+  confirmSaveChoice().then(async (shouldSave) => {
+    if (shouldSave === null) return;
+    if (shouldSave) {
+      const saved = await saveOrder();
+      if (saved) onLeave();
+      return;
+    }
+    sortList.value = productCategories.value.map((item) => ({ ...item }));
+    orderError.value = '';
+    onLeave();
+  }).finally(() => { confirmingExit = false; });
+}
+
+onBackPress(() => {
+  if (allowNavigateBack) return false;
+  if (!sortingMode.value || !orderDirty.value) return false;
+  promptUnsavedExit(leavePage);
+  return true;
 });
 
 const ROW_STEP_RPX = 124;
@@ -84,7 +129,7 @@ function sortDisplayNumber(category, index) {
 }
 
 function startDrag(index, event) {
-  if (!sortingMode.value || saving.value) return;
+  if (!sortingMode.value || saving.value || sortSaving.value) return;
   const clientY = touchClientY(event);
   if (clientY === null || !sortList.value[index]) return;
   orderError.value = '';
@@ -122,49 +167,48 @@ function endDrag() {
   const [moved] = next.splice(from, 1);
   next.splice(to, 0, moved);
   sortList.value = next;
-  persistOrder();
 }
 
-async function persistOrder() {
-  const ids = sortList.value.map((item) => item.id);
+async function saveOrder() {
+  if (sortSaving.value) return false;
+  if (!orderDirty.value) return true;
   sortSaving.value = true;
   orderError.value = '';
-  orderSaved.value = false;
+  const ids = sortList.value.map((item) => item.id);
   try {
     const result = await reorderProductCategories(ids);
     if (result?.error) {
       orderError.value = result.error || '排序保存失败，请重试';
-      sortList.value = productCategories.value.slice();
-      return;
+      return false;
     }
-    orderSaved.value = true;
+    sortList.value = productCategories.value.map((item) => ({ ...item }));
+    uni.showToast({ title: '排序已保存', icon: 'none' });
+    return true;
   } catch {
     orderError.value = '排序保存失败，请重试';
-    sortList.value = productCategories.value.slice();
+    return false;
   } finally {
     sortSaving.value = false;
   }
 }
 
-async function toggleSortMode() {
-  if (draggingId.value) return;
-  if (!sortingMode.value) {
-    if (saving.value || categoriesLoading.value) return;
-    closeEditor();
-    formError.value = '';
-    await loadProductCategories({ force: true });
-    sortList.value = productCategories.value.slice();
-    orderError.value = '';
-    orderSaved.value = false;
-    sortingMode.value = true;
+function enterSortMode() {
+  if (sortingMode.value || draggingId.value || saving.value || !productCategories.value.length) return;
+  closeEditor();
+  formError.value = '';
+  // 直接使用当前商品管理列表的已排序顺序，不重新请求接口。
+  sortList.value = productCategories.value.map((item) => ({ ...item }));
+  orderError.value = '';
+  sortingMode.value = true;
+}
+
+function exitSortMode() {
+  if (!sortingMode.value || draggingId.value || sortSaving.value) return;
+  if (!orderDirty.value) {
+    sortingMode.value = false;
     return;
   }
-  // 退出排序前若有未成功保存的改动则重试一次。
-  const currentIds = sortList.value.map((item) => item.id).join('|');
-  const savedIds = productCategories.value.map((item) => item.id).join('|');
-  if (currentIds !== savedIds || orderError.value) await persistOrder();
-  if (orderError.value) return;
-  sortingMode.value = false;
+  promptUnsavedExit(() => { sortingMode.value = false; });
 }
 
 function closeEditor() {
@@ -263,12 +307,15 @@ async function save() {
           <text class="manager-title">商品品类</text>
           <text class="manager-count">{{ (sortingMode ? sortList : productCategories).length }} 个</text>
         </view>
-        <view class="sort-toggle-btn" :class="{ 'sort-toggle-btn--on': sortingMode }" role="button" @tap="toggleSortMode">
-          <text class="sort-toggle-symbol">{{ sortingMode ? '✓' : '⇅' }}</text>
-          <text>{{ sortingMode ? '完成' : '排序' }}</text>
+        <view v-if="!sortingMode" class="sort-toggle-btn" role="button" @tap="enterSortMode">
+          <text class="sort-toggle-symbol">⇅</text>
+          <text>排序</text>
+        </view>
+        <view v-else class="sort-toggle-btn sort-toggle-btn--exit" role="button" @tap="exitSortMode">
+          <text>退出</text>
         </view>
       </view>
-      <text class="manager-sub">{{ sortingMode ? '按住手柄拖动调整顺序，松手自动保存' : '只维护品类名称和图标，不做商品档案' }}</text>
+      <text class="manager-sub">{{ sortingMode ? '按住手柄拖动调整顺序，点下方「保存」后生效' : '只维护品类名称和图标，不做商品档案' }}</text>
     </view>
 
     <view class="manager-tip" :class="{ 'manager-tip--sort': sortingMode }" role="status">
@@ -278,7 +325,7 @@ async function save() {
 
     <view v-if="formError" class="manager-error" role="alert">{{ formError }}</view>
     <view v-if="sortingMode && orderError" class="manager-error" role="alert">
-      <text>{{ orderError }}（可再次拖动或点「完成」重试）</text>
+      <text>{{ orderError }}（可点击下方「保存」重试）</text>
     </view>
     <view v-if="categoriesError && !productCategories.length" class="panel manager-state">
       <text class="error">{{ categoriesError }}</text>
@@ -305,10 +352,10 @@ async function save() {
       </view>
       <view class="sort-status-row">
         <text v-if="sortSaving" class="sort-status">正在保存顺序…</text>
-        <text v-else-if="orderSaved" class="sort-status sort-status--ok">✓ 顺序已自动保存</text>
-        <text v-else class="sort-status">拖动右侧手柄调整顺序</text>
+        <text v-else-if="orderDirty" class="sort-status sort-status--warn">当前顺序尚未保存</text>
+        <text v-else class="sort-status sort-status--ok">✓ 当前顺序已保存</text>
       </view>
-      <view class="sort-done-block" role="button" @tap="toggleSortMode">完成</view>
+      <view class="sort-save-block" :class="{ 'sort-save-block--disabled': sortSaving }" role="button" @tap="saveOrder">保存</view>
     </template>
     <view v-else class="category-grid">
       <template v-for="category in productCategories" :key="category.id">
@@ -386,7 +433,7 @@ async function save() {
   border: 1rpx solid var(--app-brand-border-3); border-radius: 999rpx; background: var(--app-card);
   color: var(--app-brand-strong); font-size: 26rpx; font-weight: 700;
 }
-.sort-toggle-btn--on { background: var(--app-brand-btn); border-color: var(--app-brand-btn); color: #fff; }
+.sort-toggle-btn--exit { border-color: var(--app-border-input); color: var(--app-text-2); }
 .sort-toggle-symbol { font-size: 28rpx; line-height: 1; }
 .sort-list { position: relative; display: flex; flex-direction: column; }
 .sort-row {
@@ -411,10 +458,12 @@ async function save() {
 .sort-status-row { display: flex; align-items: center; justify-content: center; min-height: 40rpx; margin-top: 6rpx; }
 .sort-status { color: var(--app-text-muted); font-size: 24rpx; }
 .sort-status--ok { color: var(--app-brand-strong); font-weight: 600; }
-.sort-done-block {
+.sort-status--warn { color: var(--app-warn-text); font-weight: 600; }
+.sort-save-block {
   display: flex; align-items: center; justify-content: center; height: 88rpx; margin-top: 20rpx;
   border-radius: 20rpx; background: var(--app-brand-btn); color: #fff; font-size: 30rpx; font-weight: 700;
 }
+.sort-save-block--disabled { opacity: .6; }
 .manager-error { margin-bottom: 18rpx; padding: 14rpx 18rpx; border: 1rpx solid var(--app-danger-border); border-radius: 14rpx; background: var(--app-danger-bg-3); color: var(--app-danger); font-size: 26rpx; line-height: 1.45; }
 .manager-state { display: flex; flex-direction: column; align-items: center; gap: 16rpx; padding: 48rpx 24rpx; text-align: center; font-size: 28rpx; }
 .manager-retry { color: var(--app-link); font-weight: 700; }

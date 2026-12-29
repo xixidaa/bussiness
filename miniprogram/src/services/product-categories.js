@@ -10,14 +10,10 @@ let ownerId = '';
 let sequence = 0;
 let loaded = false;
 let pendingLoad = null;
-let lastConfirmedCategories = [];
 let orderSaveChain = Promise.resolve();
 
 function applyPayload(data) {
-  if (Array.isArray(data?.categories)) {
-    productCategories.value = data.categories;
-    lastConfirmedCategories = data.categories;
-  }
+  if (Array.isArray(data?.categories)) productCategories.value = data.categories;
   if (Array.isArray(data?.recent)) recentCategories.value = data.recent.slice(0, 3);
 }
 
@@ -29,7 +25,6 @@ function resetIfOwnerChanged() {
   loaded = false;
   pendingLoad = null;
   productCategories.value = [];
-  lastConfirmedCategories = [];
   recentCategories.value = [];
   categoriesError.value = '';
   categoriesLoading.value = false;
@@ -107,21 +102,12 @@ async function performReorder(ids) {
   if (!sessionUser.value?.id) await requireUser().catch(() => null);
   const owner = resetIfOwnerChanged();
   if (!owner) return { error: '请先登录', status: 401 };
-  const byId = new Map(productCategories.value.map((item) => [item.id, item]));
-  const optimistic = ids.map((id) => byId.get(id)).filter(Boolean);
-  if (optimistic.length === productCategories.value.length) productCategories.value = optimistic;
   const result = await productCategoriesApi.write({ action: 'reorder', ids });
   if (sessionUser.value?.id !== owner) return result;
-  if (result.error) {
-    productCategories.value = lastConfirmedCategories;
-    if (result.status === 409) await loadProductCategories({ force: true });
-    return result;
-  }
-  // 若后续又有新的拖拽乐观更新，不覆盖内存中更新的本地顺序，只记录已确认基线。
-  lastConfirmedCategories = result.data?.categories || productCategories.value;
-  if (Array.isArray(result.data?.recent)) recentCategories.value = result.data.recent.slice(0, 3);
+  if (result.error) return result;
+  applyPayload(result.data);
   loaded = true;
-  return { data: { categories: lastConfirmedCategories, recent: recentCategories.value } };
+  return result;
 }
 
 export function rememberRecentCategory(categoryId) {
@@ -145,7 +131,6 @@ export function resetProductCategories() {
   loaded = false;
   pendingLoad = null;
   productCategories.value = [];
-  lastConfirmedCategories = [];
   orderSaveChain = Promise.resolve();
   recentCategories.value = [];
   categoriesError.value = '';
