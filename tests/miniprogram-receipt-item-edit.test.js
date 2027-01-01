@@ -29,8 +29,9 @@ function createEditor({ item: initialItem = item(), row: initialRow = row(), wri
   let requestId = 0;
   const deps = {
     computed, reactive, ref, shallowRef,
-    watch: () => {}, onUnmounted: () => {}, nextTick: (callback) => callback && callback(),
-    useKeyboardSheet: () => ({ keyboardHeight: ref(0), scrollStyle: ref('') }),
+    watch: () => {}, onMounted: () => {}, onUnmounted: () => {}, nextTick: (callback) => callback && callback(),
+    useKeyboardSheet: () => ({ keyboardHeight: ref(0), cover: ref(0), scrollStyle: ref('') }),
+    profitRateText,
     createReceiptRequestId: () => 'test-item-request-' + String(++requestId).padStart(4, '0'),
     receiptItemsApi: {
       write: async (payload) => {
@@ -45,7 +46,7 @@ function createEditor({ item: initialItem = item(), row: initialRow = row(), wri
     defineEmits: () => (event, ...args) => events.push([event, ...args])
   };
   const execute = new Function(...Object.keys(deps),
-    `${scriptOf(editorFile)}\nreturn { form, error, pending, saving, submitText, moved, metaText, validate, save, close };`);
+    `${scriptOf(editorFile)}\nreturn { form, error, pending, saving, submitText, moved, metaText, validate, save, close, focus, onEntered, drawerStyle, scrollStyle, windowHeight };`);
   const page = execute(...Object.values(deps));
   return { ...page, writes, events, sessionUser, row: initialRow, item: initialItem };
 }
@@ -185,15 +186,25 @@ test('逐笔表单按金额与毛利实时计算毛利率，非法或空值显�
   assert.doesNotMatch(fieldsFile, /wd-input|ReceiptChannelChoice/);
 });
 
-test('编辑弹窗复用记一笔表单组件并保留迁移提示与提交契约', () => {
+test('编辑弹窗为全屏抽屉，保存栏固定在滚动区外且默认聚焦金额输入框', () => {
   assert.match(editorFile, /<receipt-item-fields/);
-  assert.match(editorFile, /:submit-text="submitText"/);
-  assert.match(editorFile, /:submitting="saving"/);
-  assert.match(editorFile, /@submit="save"/);
+  assert.match(editorFile, /:amount-focus="focus"/);
+  assert.match(editorFile, /hide-actions/);
+  assert.match(editorFile, /@after-enter="onEntered"/);
   assert.match(editorFile, /@field-focus="onFieldFocus"/);
   assert.match(editorFile, /class="item-edit-meta" :class="\{ 'receipt-hint': moved \}"/);
-  assert.match(editorFile, /useKeyboardSheet\(\{ maxHeight: 400 \}\)/);
+  assert.match(editorFile, /useKeyboardSheet\(\{ maxHeight: Infinity \}\)/);
+  assert.match(editorFile, /class="item-edit-footer"[\s\S]*?:loading="saving"[^>]*@click="save">\{\{ submitText \}\}<\/wd-button>/);
+  const scrollEnd = editorFile.indexOf('</scroll-view>');
+  assert.ok(editorFile.indexOf('class="item-edit-footer"') > scrollEnd, '保存按钮在滚动区之外固定底部，不被遮挡');
   assert.doesNotMatch(editorFile, /item-edit-hint|wd-input/);
+
+  const editor = createEditor();
+  assert.equal(editor.focus.value, false, '动画结束前不提前聚焦');
+  editor.windowHeight.value = 700;
+  editor.onEntered();
+  assert.equal(editor.focus.value, true, '弹窗进入后默认聚焦金额输入框');
+  assert.deepEqual({ ...editor.drawerStyle.value }, { height: '700px', marginBottom: '0px' });
 });
 
 test('逐笔明细接入编辑弹窗并在保存、冲突和关闭待确认提交后刷新列表', async () => {

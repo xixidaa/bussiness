@@ -1,9 +1,10 @@
 <script setup>
-import { computed, nextTick, onUnmounted, reactive, ref, shallowRef, watch } from 'vue';
+import { computed, nextTick, onMounted, onUnmounted, reactive, ref, shallowRef, watch } from 'vue';
 import { createReceiptRequestId } from '../../../shared/receipt-api.js';
 import { useKeyboardSheet } from '../services/keyboard-sheet.js';
 import { receiptItemsApi, sessionUser } from '../services/merchant.js';
 import { channelLabel, money } from '../services/period.js';
+import { profitRateText } from '../services/receipt-profit.js';
 import { rememberRecentCategory } from '../services/product-categories.js';
 import ReceiptItemFields from './ReceiptItemFields.vue';
 
@@ -27,10 +28,59 @@ const metaText = computed(() => moved.value
   ? `${props.row.period} · 保存后移至${channelLabel[form.channel]}（原渠道 ${channelLabel[props.row.channel]}）`
   : `${props.row.period} · 原渠道 ${channelLabel[props.row.channel]}`);
 const submitText = computed(() => pending.value ? '重试保存' : '保存修改');
-const { keyboardHeight, scrollStyle } = useKeyboardSheet({ maxHeight: 400 });
+// 全屏编辑抽屉：与记一笔一致，保存栏固定在滚动区外；键盘弹出时底部紧贴键盘上方，不再遮挡编辑区域。
+const { keyboardHeight, cover } = useKeyboardSheet({ maxHeight: Infinity });
+const focus = ref(false);
+const windowHeight = ref(700);
+const HEAD_RPX = 144;
+const FOOTER_RPX = 136;
+const rateText = computed(() => profitRateText(form.amount, form.profit));
+const drawerHeightPx = computed(() => Math.max(280, Math.round(windowHeight.value - cover.value)));
+const drawerStyle = computed(() => ({
+  height: `${drawerHeightPx.value}px`,
+  marginBottom: `${Math.round(cover.value)}px`
+}));
+const scrollStyle = computed(() => {
+  const height = Math.max(100, drawerHeightPx.value - toPx(HEAD_RPX) - toPx(FOOTER_RPX));
+  return `height:${Math.round(height)}px;`;
+});
 const activeField = ref('');
 const scrollIntoView = ref('');
 let scrollTimer;
+
+function toPx(rpx) {
+  if (typeof uni !== 'undefined' && typeof uni.upx2px === 'function') return uni.upx2px(rpx);
+  const width = typeof window !== 'undefined' ? window.innerWidth : 375;
+  return rpx / 750 * width;
+}
+
+function readWindowHeight() {
+  if (typeof window !== 'undefined' && window.innerHeight) return window.innerHeight;
+  try {
+    const info = typeof uni !== 'undefined' && typeof uni.getWindowInfo === 'function'
+      ? uni.getWindowInfo() : typeof uni !== 'undefined' ? uni.getSystemInfoSync() : null;
+    if (info?.windowHeight) return info.windowHeight;
+  } catch {}
+  return 700;
+}
+
+function onWindowResize() {
+  windowHeight.value = readWindowHeight();
+}
+
+onMounted(() => {
+  windowHeight.value = readWindowHeight();
+  if (typeof uni !== 'undefined' && uni.onWindowResize) uni.onWindowResize(onWindowResize);
+});
+onUnmounted(() => {
+  if (typeof uni !== 'undefined' && uni.offWindowResize) uni.offWindowResize(onWindowResize);
+});
+
+function onEntered() {
+  windowHeight.value = readWindowHeight();
+  // 点击明细编辑打开后默认聚焦金额输入框，直接唤起键盘改金额。
+  focus.value = !pending.value;
+}
 
 function scrollToActiveField() {
   const target = activeField.value ? 'field-' + activeField.value : '';
@@ -82,6 +132,7 @@ async function save() {
     };
   }
   saving.value = true;
+  focus.value = false;
   error.value = '';
   try {
     const result = await receiptItemsApi.write(payload);
@@ -110,6 +161,8 @@ async function save() {
 
 function close() {
   if (saving.value) return;
+  focus.value = false;
+  if (typeof uni !== 'undefined' && uni.hideKeyboard) uni.hideKeyboard();
   const resync = Boolean(pending.value);
   pending.value = null;
   emit('close', { resync });
@@ -125,38 +178,59 @@ function handlePopupTouchMove(event) {
 
 <template>
   <wd-popup :model-value="true" position="bottom" root-portal round :z-index="950"
-    :close-on-click-modal="false">
-    <view class="item-edit-popup-body" @touchmove.stop="handlePopupTouchMove">
-    <scroll-view scroll-y scroll-with-animation :scroll-into-view="scrollIntoView" :style="scrollStyle" class="item-edit-scroll">
-      <view class="item-edit-sheet">
+    :close-on-click-modal="false" @after-enter="onEntered">
+    <view class="item-edit-drawer" :style="drawerStyle" @touchmove.stop="handlePopupTouchMove">
+      <view class="item-edit-fixed-head">
         <view class="item-edit-heading">
-          <view class="item-edit-title">
-            <text class="item-edit-title-text">编辑收款</text>
-            <text class="item-edit-meta" :class="{ 'receipt-hint': moved }">{{ metaText }}</text>
-          </view>
+          <text class="item-edit-title-text">编辑收款</text>
           <wd-button size="small" variant="text" :disabled="saving" @click="close">关闭</wd-button>
         </view>
+        <text v-if="!error" class="item-edit-meta" :class="{ 'receipt-hint': moved }">{{ metaText }}</text>
+        <text v-else class="item-edit-head-error error" role="alert">{{ error }}</text>
+      </view>
+      <scroll-view scroll-y scroll-with-animation :scroll-into-view="scrollIntoView" :style="scrollStyle" class="item-edit-scroll">
+        <view class="item-edit-sheet">
         <receipt-item-fields v-model:channel="form.channel" v-model:amount="form.amount"
           v-model:productName="form.productName" v-model:profit="form.profit" v-model:categoryId="form.categoryId"
-          :disabled="saving || !!pending" show-rate :submit-text="submitText" :submitting="saving"
-          @field-focus="onFieldFocus" @submit="save">
-          <text v-if="error" class="item-edit-error" :class="pending ? 'receipt-hint' : 'error'" role="alert">{{ error }}</text>
+          :disabled="saving || !!pending" :amount-focus="focus" hide-actions
+          @field-focus="onFieldFocus">
+          <text v-if="pending" class="item-edit-pending-hint receipt-hint">上次保存结果待确认，重试将使用同一份提交内容。</text>
         </receipt-item-fields>
+        </view>
+      </scroll-view>
+      <view class="item-edit-footer" @touchmove.stop.prevent>
+        <view class="item-edit-footer-rate">
+          <text class="item-edit-rate-label">毛利率</text>
+          <text class="item-edit-rate-value" :class="{ loss: Number(form.profit) < 0 }">{{ rateText }}</text>
+        </view>
+        <view class="item-edit-submit-wrap">
+          <wd-button custom-class="item-edit-submit" custom-style="height: 80rpx; border-radius: 16rpx; font-size: 32rpx; font-weight: 700;"
+            block size="large" :loading="saving" :disabled="saving" @click="save">{{ submitText }}</wd-button>
+        </view>
       </view>
-    </scroll-view>
     </view>
   </wd-popup>
 </template>
 
 <style scoped>
-.item-edit-popup-body { display: flex; flex-direction: column; overscroll-behavior: contain; }
-.item-edit-scroll { width: 100%; overscroll-behavior: contain; }
+.item-edit-drawer { box-sizing: border-box; width: 100%; overflow: hidden; background: var(--app-card); display: flex; flex-direction: column; overscroll-behavior: contain; }
+.item-edit-fixed-head { box-sizing: border-box; flex-shrink: 0; height: 144rpx; padding: 16rpx 28rpx 10rpx; background: var(--app-card); touch-action: none; }
+.item-edit-scroll { width: 100%; flex-shrink: 0; overscroll-behavior: contain; }
 .item-edit-scroll :deep(.uni-scroll-view) { overscroll-behavior: contain; }
-.item-edit-sheet { padding: 36rpx 28rpx 20rpx; }
-.item-edit-heading { display: flex; align-items: flex-start; justify-content: space-between; gap: 12rpx; margin-bottom: 28rpx; padding-left: 8rpx; }
-.item-edit-title { display: flex; flex-direction: column; min-width: 0; }
+.item-edit-sheet { padding: 8rpx 28rpx 24rpx; }
+.item-edit-heading { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; height: 52rpx; line-height: 52rpx; padding-left: 8rpx; }
 .item-edit-title-text { color: var(--app-text); font-size: 38rpx; font-weight: 700; line-height: 1.2; }
-.item-edit-meta { margin-top: 6rpx; color: var(--app-text-muted); font-size: 24rpx; line-height: 1.3; }
+.item-edit-meta { display: block; margin-top: 10rpx; padding-left: 8rpx; color: var(--app-text-muted); font-size: 24rpx; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .item-edit-meta.receipt-hint { color: var(--receipt-hint-color); }
-.item-edit-error { display: block; margin-top: 16rpx; font-size: 24rpx; line-height: 1.4; }
+.item-edit-head-error { display: block; margin-top: 10rpx; padding-left: 8rpx; font-size: 24rpx; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.item-edit-pending-hint { display: block; margin-top: 16rpx; font-size: 24rpx; line-height: 1.4; }
+.item-edit-footer {
+  box-sizing: border-box; display: flex; align-items: center; flex-shrink: 0; gap: 36rpx; height: 136rpx;
+  padding: 26rpx 28rpx; border-top: 1rpx solid var(--app-border-light); background: var(--app-card); touch-action: none;
+}
+.item-edit-footer-rate { display: flex; flex-direction: column; flex-shrink: 0; justify-content: center; padding-left: 8rpx; min-width: 120rpx; }
+.item-edit-rate-label { color: var(--app-text-2); font-size: 24rpx; line-height: 1.2; }
+.item-edit-rate-value { margin-top: 4rpx; color: var(--app-text-green); font-size: 34rpx; font-weight: 700; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.item-edit-rate-value.loss { color: var(--ui-risk); }
+.item-edit-submit-wrap { flex: 1; min-width: 0; }
 </style>

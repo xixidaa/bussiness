@@ -59,11 +59,17 @@ const showYoy = ref(false);
 const yoyLoading = ref(false);
 const yoyPoints = shallowRef(null);
 const yoyHasGap = ref(false);
+const showMom = ref(false);
+const momLoading = ref(false);
+const momPoints = shallowRef(null);
+const momHasGap = ref(false);
 const profitResult = shallowRef(null);
 const profitError = ref('');
 const profitRetry = ref(0);
 let yoySequence = 0;
 const yoyCache = new Map();
+let momSequence = 0;
+const momCache = new Map();
 let sequence = 0;
 let dailySequence = 0;
 // 同账号、同筛选且没有本地写入时，短时间内复用已加载的看板。
@@ -288,6 +294,9 @@ const chartSeries = computed(() => {
   if (showYoy.value && yoyPoints.value && metric.value !== 'profit' && !isYearComparison.value) {
     return [...chart.value.series, { key: 'lastYear', label: '去年同期', color: '#9aa9a6', dashed: true, points: yoyPoints.value }];
   }
+  if (showMom.value && momPoints.value && metric.value !== 'profit' && !isYearComparison.value) {
+    return [...chart.value.series, { key: 'prevPeriod', label: momBaseLabel.value, color: '#c29545', dashed: true, points: momPoints.value }];
+  }
   return chart.value.series;
 });
 const hasTrend = computed(() => chart.value?.series.some((series) => series.points.some((point) => point.hasData)));
@@ -320,6 +329,15 @@ const activeSummary = computed(() => {
       sideClass = trendClass(percent);
     } else {
       sideText = '同比暂无';
+    }
+  } else if (showMom.value) {
+    const prev = momPoints.value?.[activeChartIndex.value]?.value;
+    if (Number.isFinite(prev) && prev !== 0 && Number.isFinite(point.value)) {
+      const percent = dashboardChange(Math.round(point.value * 100), Math.round(prev * 100)).percent;
+      sideText = '环比 ' + (percent > 0 ? '↑ ' : percent < 0 ? '↓ ' : '') + Math.abs(percent).toFixed(1) + '%';
+      sideClass = trendClass(percent);
+    } else {
+      sideText = '环比暂无';
     }
   }
   return { label: chart.value.labels[activeChartIndex.value] || point.period, valueText, sideText, sideClass };
@@ -368,7 +386,7 @@ function yoyKey() {
 }
 
 async function fetchYoyPoints() {
-  const periods = profitPeriods(profitSelection.value);
+  const periods = chart.value?.series?.[0]?.points?.map((point) => point.period) || profitPeriods(profitSelection.value);
   const lastYearPeriods = periods.map((p) => shiftYearPeriod(p, -1));
   const trendRequest = createTrendBatcher(receiptApi.trends);
   const dimension = filters.range === 'last12' ? 'month' : 'day';
@@ -433,7 +451,96 @@ function toggleYoy() {
     showYoy.value = false;
     return;
   }
+  showMom.value = false;
   return loadYoySeries();
+}
+
+const momBaseLabel = computed(() => (profitPeriods(profitSelection.value)[0]?.length === 7 ? '上月' : '前一日'));
+
+async function fetchMomPoints() {
+  // 对齐图表实际展示的 X 轴周期，避免把今天之后的未来日期误判为上期缺少明细。
+  const periods = chart.value?.series?.[0]?.points?.map((point) => point.period) || profitPeriods(profitSelection.value);
+  if (!periods.length) return { error: '当前范围暂无可比周期' };
+  const prevPeriods = periods.map((p) => shiftPeriod(p, -1, p.length === 7 ? 'month' : 'day'));
+  const trendRequest = createTrendBatcher(receiptApi.trends);
+  const dimension = periods[0].length === 7 ? 'month' : 'day';
+  const parentMonths = dimension === 'month' ? [null] : [...new Set(prevPeriods.map((p) => p.slice(0, 7)))];
+  const results = await Promise.all(parentMonths.map((parentPeriod) =>
+    trendRequest(parentPeriod ? { dimension, parentPeriod } : { dimension })
+  ));
+  const failed = results.find((result) => result.error);
+  if (failed) return { error: failed.error || '上期数据加载失败' };
+  const byPeriod = new Map();
+  results.forEach((result) => (result.data || []).forEach((row) => byPeriod.set(row.period, row.summary)));
+  const key = metric.value;
+  let foundCount = 0;
+  const points = prevPeriods.map((pp) => {
+    const summary = byPeriod.get(pp);
+    const value = summary && summary.total ? summary.total[key] : null;
+    const hasValue = Number.isFinite(value);
+    if (hasValue) foundCount += 1;
+    return { period: pp, value: hasValue ? value : null, hasData: hasValue };
+  });
+  if (!foundCount) return { error: dimension === 'month' ? '上期暂无月汇总可比' : '上期暂无日明细可比' };
+  return { points, hasGap: points.some((point) => !point.hasData) };
+}
+
+async function loadMomSeries() {
+  const key = [sessionUser.value?.id, filters.range, filters.day, filters.month, metric.value].join('|');
+  if (momCache.has(key)) {
+    const cached = momCache.get(key);
+    momPoints.value = cached.points;
+    momHasGap.value = cached.hasGap;
+    showMom.value = true;
+    return;
+  }
+  const version = ++momSequence;
+  momLoading.value = true;
+  try {
+    const result = await fetchMomPoints();
+    if (version !== momSequence) return;
+    if (result.error) {
+      showMom.value = false;
+      uni.showToast({ title: result.error, icon: 'none' });
+      return;
+    }
+    if (momCache.size >= 12) momCache.delete(momCache.keys().next().value);
+    momCache.set(key, result);
+    momPoints.value = result.points;
+    momHasGap.value = result.hasGap;
+    showMom.value = true;
+  } catch (failure) {
+    if (version !== momSequence) return;
+    console.error('加载环比上期趋势失败', failure);
+    showMom.value = false;
+    uni.showToast({ title: '上期数据加载失败，请重试', icon: 'none' });
+  } finally {
+    if (version === momSequence) momLoading.value = false;
+  }
+}
+
+function toggleMom() {
+  if (isYearComparison.value || metric.value === 'profit' || momLoading.value) return;
+  if (showMom.value) {
+    showMom.value = false;
+    return;
+  }
+  showYoy.value = false;
+  return loadMomSeries();
+}
+
+function resetMomForContext() {
+  momSequence++;
+  momLoading.value = false;
+  momPoints.value = null;
+  if (isYearComparison.value || metric.value === 'profit') {
+    showMom.value = false;
+    return;
+  }
+  if (showMom.value) {
+    showMom.value = false;
+    loadMomSeries();
+  }
 }
 
 function resetYoyForContext() {
@@ -456,6 +563,7 @@ function changeMetric(value) {
   selectedIndex.value = -1;
   if (value === 'profit') showChannels.value = false;
   resetYoyForContext();
+  resetMomForContext();
 }
 
 async function showProfitTrend() {
@@ -616,6 +724,7 @@ function changeRange(range) {
   if (filters.range === range) return;
   filters.range = range;
   resetYoyForContext();
+  resetMomForContext();
   refreshFilter();
 }
 
@@ -623,6 +732,7 @@ function changePeriod(period) {
   if (isDailyRange.value) filters.day = period;
   else filters.month = period;
   resetYoyForContext();
+  resetMomForContext();
   refreshFilter();
 }
 
@@ -904,6 +1014,8 @@ onPullDownRefresh(async () => {
           <view class="toolbar-actions">
             <text v-if="!isYearComparison && metric !== 'profit'" class="tool-chip" :class="{ 'tool-chip--on': showYoy }"
               role="button" @tap="toggleYoy">{{ yoyLoading ? '加载中…' : (showYoy ? '同比曲线 · 开' : '同比去年') }}</text>
+            <text v-if="!isYearComparison && metric !== 'profit'" class="tool-chip" :class="{ 'tool-chip--on': showMom }"
+              role="button" @tap="toggleMom">{{ momLoading ? '加载中…' : (showMom ? '环比曲线 · 开' : '环比上期') }}</text>
             <text v-if="!isYearComparison && metric !== 'profit'" class="tool-chip" :class="{ 'tool-chip--on': showChannels }"
               role="button" @tap="showChannels = !showChannels">渠道曲线</text>
           </view>
@@ -911,6 +1023,7 @@ onPullDownRefresh(async () => {
         <view v-if="cutoffLabel" class="chart-note">各年{{ cutoffLabel }}</view>
         <view v-else-if="isAnnualTotal && dashboard?.annualCutoff" class="chart-note">本年{{ formatCutoff(dashboard.annualCutoff) }}，历史年份按全年统计</view>
         <view v-if="metric !== 'profit' && showYoy && yoyHasGap" class="chart-note">上年同期部分日期缺少日明细，虚线已断开</view>
+        <view v-if="metric !== 'profit' && showMom && momHasGap" class="chart-note">上一周期部分日期缺少明细，环比虚线已断开</view>
 
         <template v-if="hasTrend && dashboard">
           <receipt-chart v-if="!quickOpen" :labels="chart.labels" :series="chartSeries" :bars="chart.bars" :area="!isYearComparison"

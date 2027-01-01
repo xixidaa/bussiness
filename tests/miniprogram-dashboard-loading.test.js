@@ -4,7 +4,7 @@ import { readFile } from 'node:fs/promises';
 import { computed, nextTick, reactive, ref, shallowRef, watch } from '../miniprogram/node_modules/vue/index.mjs';
 import { createTrendBatcher, dailyAmountChange, estimateMonthTotal, loadDailyOverview, loadDailyProfit as loadTwoDayProfit, loadDashboard } from '../miniprogram/src/services/dashboard.js';
 import { annualTrend } from '../miniprogram/src/services/annual-dashboard.js';
-import { formatMoney } from '../miniprogram/src/services/period.js';
+import { formatLocalPeriod, formatMoney, periodTimestamp } from '../miniprogram/src/services/period.js';
 import { dueReports, loadReport } from '../miniprogram/src/services/reports.js';
 import { profitAnnualComparison, profitPeriods, profitRate, totalProfit } from '../miniprogram/src/services/receipt-profit.js';
 import { dashboardChange, dashboardChannelRows } from '../client/src/utils/dashboard.js';
@@ -33,7 +33,7 @@ function createPage({ currentUser = { id: 'admin' }, overrides = {} } = {}) {
     dueReports, loadReport, estimateMonthTotal, annualTrend, formatMoney,
     createTripleTap: () => () => {}, openDebugLog: () => {},
     useNetworkRecovery: () => ref(''),
-    channels: [], todayPeriod: () => '2026-12-11', openDayListInLedger: () => {},
+    channels: [], todayPeriod: () => '2026-12-11', openDayListInLedger: () => {}, periodTimestamp, formatLocalPeriod,
     getSessionToken: () => state.token, getMutationCount: () => state.mutation,
     sessionUser, requireUser: () => pendingSession.promise,
     receiptApi: { trends() {} }, createTrendBatcher: () => () => {},
@@ -50,7 +50,7 @@ function createPage({ currentUser = { id: 'admin' }, overrides = {} } = {}) {
     ...overrides
   };
   const execute = new Function(...Object.keys(dependencies), `${script}
-return { load, changeRange, changeYearView, profitResult, annualSummaryRows, chart, dashboard, dailyOverview, dailyProfits, dailyRows, loading, toggleYoy, showYoy, changeMetric, metric, yoyPoints, logout, leaving, showProfitTrend };`);
+ return { load, changeRange, changeYearView, profitResult, annualSummaryRows, chart, dashboard, dailyOverview, dailyProfits, dailyRows, loading, toggleYoy, showYoy, toggleMom, showMom, momPoints, momBaseLabel, filters, changeMetric, metric, yoyPoints, logout, leaving, showProfitTrend };`);
   return { ...execute(...Object.values(dependencies)), state, sessionUser, pendingSession, pendingDaily, pendingDashboards };
 }
 
@@ -298,6 +298,55 @@ test('同比去年曲线默认关闭，开启按需拉取并缓存，切到毛�
   assert.equal(page.showYoy.value, false);
   await page.toggleYoy();
   assert.equal(page.showYoy.value, false, '毛利指标下不开启同比曲线');
+});
+
+test('经营趋势支持环比上期：拉取前一日对比、缓存复用、与同比互斥、切毛利关闭', async () => {
+  const queries = [];
+  const makeRows = (month) => Array.from({ length: 31 }, (_, index) => ({
+    period: `${month}-${String(index + 1).padStart(2, '0')}`,
+    summary: { total: { amount: month === '2026-11' ? 50 + index : 100 + index, people: 2 } }
+  }));
+  const page = createPage({ overrides: {
+    createTrendBatcher,
+    receiptApi: { trends: async (list) => {
+      queries.push(list);
+      return { data: list.map((query) => {
+        if (query.dimension === 'day' && query.parentPeriod === '2026-11') return makeRows('2026-11');
+        if (query.dimension === 'day' && (query.parentPeriod === '2026-12' || query.parentPeriod === '2025-12')) return makeRows(query.parentPeriod);
+        if (query.dimension === 'month') return [{ period: '2026-11', summary: { total: { amount: 800, people: 20 } } }, { period: '2026-12', summary: { total: { amount: 900, people: 20 } } }];
+        return [];
+      }) };
+    } }
+  } });
+  assert.equal(page.showMom.value, false);
+  assert.equal(page.momBaseLabel.value, '前一日');
+
+  await page.toggleMom();
+  assert.equal(page.showMom.value, true);
+  assert.ok(queries.length >= 1);
+  const flatPeriods = queries.flat().filter((q) => q.dimension === 'day').map((q) => q.parentPeriod).sort();
+  assert.deepEqual(flatPeriods, ['2026-11', '2026-12'], '环比包含月初前一天，需跨月查询上月与本月');
+  assert.ok(page.momPoints.value.some((point) => point.period === '2026-11-30'));
+
+  await page.toggleMom();
+  await page.toggleMom();
+  assert.equal(queries.length, 1, '环比缓存命中后重复开关不再请求');
+
+  // 环比开启时开同比，环比自动关闭；再开环比，同比自动关闭（互斥）
+  await page.toggleYoy();
+  assert.equal(page.showYoy.value, true);
+  assert.equal(page.showMom.value, false);
+  await page.toggleMom();
+  assert.equal(page.showMom.value, true);
+  assert.equal(page.showYoy.value, false);
+
+  page.filters.range = 'last12';
+  assert.equal(page.momBaseLabel.value, '上月');
+  page.filters.range = 'current';
+  page.changeMetric('profit');
+  assert.equal(page.showMom.value, false);
+  await page.toggleMom();
+  assert.equal(page.showMom.value, false, '毛利指标下不开启环比曲线');
 });
 
 test('设置胶囊改为直接注销，点击执行 signOut 并回到登录页', async () => {
