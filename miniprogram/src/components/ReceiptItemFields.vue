@@ -2,7 +2,7 @@
 import { computed, onMounted, ref } from 'vue';
 import { channels } from '../services/period.js';
 import { profitRateText } from '../services/receipt-profit.js';
-import { resolveQuickCategories } from '../../../shared/product-categories.js';
+import { QUICK_CATEGORY_LIMIT, resolveQuickCategories } from '../../../shared/product-categories.js';
 import CategoryIcon from './CategoryIcon.vue';
 import CategoryPickerSheet from './CategoryPickerSheet.vue';
 import {
@@ -27,11 +27,13 @@ const emit = defineEmits(['update:channel', 'update:amount', 'update:productName
 const channelOptions = ['cash', 'wechat', 'alipay', 'other'].map((key) => channels.find(({ value }) => value === key));
 const activeField = ref('');
 const categoryPickerVisible = ref(false);
+const selectedCategory = computed(() => productCategories.value.find((category) => category.id === props.categoryId));
 const visibleRecentCategories = computed(() => {
-  const quick = resolveQuickCategories(productCategories.value, recentCategories.value, 3);
-  if (!props.categoryId || quick.some((category) => category.id === props.categoryId)) return quick;
-  const selected = productCategories.value.find((category) => category.id === props.categoryId);
-  return selected ? [selected, ...quick.slice(0, 2)] : quick;
+  const quick = resolveQuickCategories(productCategories.value, recentCategories.value);
+  const selected = selectedCategory.value;
+  if (!selected || quick.some((category) => category.id === selected.id)) return quick;
+  // 从全部品类选中的项只在当前表单置顶，保存成功才更新最近使用。
+  return [selected, ...quick.slice(0, QUICK_CATEGORY_LIMIT - 1)];
 });
 const rate = computed(() => profitRateText(props.amount, props.profit));
 
@@ -124,19 +126,20 @@ onMounted(() => { loadProductCategories(); });
     <view class="quick-category-head">
       <text class="quick-label">商品品类（选填）</text>
       <text class="quick-category-recent-label">最近使用</text>
+      <view class="quick-all-link" role="button" @tap="openCategoryPicker">全部 ›</view>
     </view>
-    <view class="quick-category-row">
-      <view v-for="category in visibleRecentCategories" :key="category.id" class="quick-category-chip"
+    <view class="quick-category-grid">
+      <view v-for="category in visibleRecentCategories" :key="category.id" class="quick-cat-tile"
         :class="{ active: categoryId === category.id }" role="button" :aria-pressed="categoryId === category.id"
         @tap="toggleRecent(category.id)">
-        <CategoryIcon :icon-key="category.iconKey" size="34rpx" />
-        <text>{{ category.name }}</text>
+        <CategoryIcon :icon-key="category.iconKey" size="50rpx" />
+        <text class="quick-cat-name">{{ category.name }}</text>
         <view v-if="categoryId === category.id" class="quick-category-check">✓</view>
       </view>
-      <view class="quick-category-all" :class="{ open: categoryPickerVisible }" role="button" @tap="openCategoryPicker">
-        <text>全部</text>
-        <wd-icon :name="categoryPickerVisible ? 'up' : 'down'" size="22rpx" color="var(--app-text-2)" />
-      </view>
+    </view>
+    <view v-if="selectedCategory" class="quick-cat-selected-note">
+      <text>✓ 已选「{{ selectedCategory.name }}」</text>
+      <text class="quick-cat-clear-hint">再点一次取消</text>
     </view>
   </view>
 
@@ -179,28 +182,31 @@ onMounted(() => { loadProductCategories(); });
 .quick-input { flex: 1; min-width: 0; height: 76rpx; padding: 0; border: none; background: transparent; color: var(--app-text); font-size: 28rpx; line-height: 76rpx; box-sizing: border-box; }
 
 .quick-category { margin-top: 26rpx; }
-.quick-category-head { display: flex; align-items: center; justify-content: space-between; gap: 12rpx; margin-bottom: 14rpx; }
+.quick-category-head { display: flex; align-items: center; gap: 20rpx; margin-bottom: 14rpx; }
 .quick-category-head .quick-label { margin-bottom: 0; }
-.quick-category-recent-label { color: var(--app-text-muted); font-size: 24rpx; font-weight: 500; }
-.quick-category-row { display: flex; align-items: center; flex-wrap: wrap; gap: 12rpx; }
-.quick-category-chip {
-  position: relative; box-sizing: border-box; display: inline-flex; align-items: center; justify-content: center; gap: 8rpx;
-  height: 76rpx; padding: 0 20rpx 0 14rpx; border: 1rpx solid var(--app-border); border-radius: 18rpx;
-  background: var(--app-surface); color: var(--app-text-2); font-size: 26rpx; font-weight: 600; white-space: nowrap;
+.quick-category-recent-label { margin-left: auto; color: var(--app-text-muted); font-size: 24rpx; font-weight: 500; }
+.quick-all-link { margin: -14rpx -10rpx; padding: 14rpx 10rpx; color: var(--app-brand); font-size: 26rpx; font-weight: 700; }
+.quick-category-grid { display: grid; grid-template-columns: repeat(5, minmax(0, 1fr)); gap: 14rpx; }
+.quick-cat-tile {
+  position: relative; box-sizing: border-box; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6rpx;
+  height: 128rpx; border: 1px solid var(--app-border); border-radius: 22rpx;
+  background: var(--app-surface); color: var(--app-text-2); font-size: 24rpx; font-weight: 600;
 }
-.quick-category-chip.active { border-color: var(--app-brand); background: var(--app-brand-bg); color: var(--app-brand-strong); box-shadow: inset 0 0 0 1rpx var(--app-brand); }
+.quick-cat-name { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.quick-cat-tile.active {
+  border-color: var(--app-brand); background: var(--app-brand-bg); color: var(--app-brand-strong);
+  font-weight: 700; box-shadow: inset 0 0 0 1rpx var(--app-brand);
+}
 .quick-category-check {
-  position: absolute; top: -10rpx; right: -6rpx; display: flex; align-items: center; justify-content: center;
-  width: 30rpx; height: 30rpx; border: 3rpx solid var(--app-card); border-radius: 50%;
-  background: var(--app-brand); color: #fff; font-size: 17rpx; font-weight: 800; line-height: 1;
+  position: absolute; top: -12rpx; right: -10rpx; display: flex; align-items: center; justify-content: center;
+  width: 32rpx; height: 32rpx; border: 3rpx solid var(--app-card); border-radius: 50%;
+  background: var(--app-brand-btn); color: var(--app-white); font-size: 24rpx; font-weight: 800; line-height: 1;
 }
-.quick-category-empty { color: var(--app-text-muted); font-size: 24rpx; }
-.quick-category-all {
-  display: inline-flex; align-items: center; justify-content: center; gap: 4rpx; height: 76rpx; padding: 0 18rpx;
-  border: 1rpx solid var(--app-border); border-radius: 18rpx; background: var(--app-card); color: var(--app-text-2);
-  font-size: 26rpx; font-weight: 600; white-space: nowrap;
+.quick-cat-selected-note {
+  display: inline-flex; align-items: center; flex-wrap: wrap; gap: 12rpx; margin-top: 16rpx; padding: 8rpx 18rpx;
+  border-radius: 14rpx; background: var(--app-brand-bg-2); color: var(--app-brand-strong); font-size: 24rpx; font-weight: 600;
 }
-.quick-category-all.open { border-color: var(--app-brand-border-3); background: var(--app-brand-bg); color: var(--app-brand-strong); }
+.quick-cat-clear-hint { color: var(--app-text-2); font-weight: 500; }
 
 .quick-actions { display: flex; align-items: flex-end; gap: 64rpx; margin-top: 42rpx; }
 .quick-rate { display: flex; flex-direction: column; flex-shrink: 0; padding-left: 8rpx; }

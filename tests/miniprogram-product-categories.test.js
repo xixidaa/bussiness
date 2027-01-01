@@ -2,8 +2,11 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
 import { computed, ref } from '../miniprogram/node_modules/vue/index.mjs';
-import { CATEGORY_ICONS } from '../shared/product-categories.js';
-import { resolveQuickCategories } from '../shared/product-categories.js';
+import { CATEGORY_ICONS, DEFAULT_PRODUCT_CATEGORIES, QUICK_CATEGORY_LIMIT, resolveQuickCategories } from '../shared/product-categories.js';
+import { productCategoriesApi, sessionUser } from '../miniprogram/src/services/merchant.js';
+import {
+  loadProductCategories, recentCategories, rememberRecentCategory, resetProductCategories
+} from '../miniprogram/src/services/product-categories.js';
 import { createEntrySession, receiptPayload } from '../client/src/utils/entry-session.js';
 
 const read = (path) => readFileSync(new URL(`../${path}`, import.meta.url), 'utf8');
@@ -53,13 +56,14 @@ test('录入页增加选填品类选择器、管理入口与多品类提示', ()
   assert.match(receiptEditor, /loadProductCategories\(\{ force: true \}\)/);
 });
 
-test('记一笔与编辑单笔展示最近 3 个品类，全部按钮打开网格选择器并支持清除', () => {
+test('记一笔与编辑单笔展示五个快捷品类，全部按钮打开网格选择器并支持清除', () => {
   assert.match(itemFields, /v-for="category in visibleRecentCategories"/);
-  assert.match(itemFields, /resolveQuickCategories\(productCategories\.value, recentCategories\.value, 3\)/);
+  assert.match(itemFields, /\.quick-category-grid\s*\{[^}]*grid-template-columns:\s*repeat\(5, minmax\(0, 1fr\)\)/);
+  assert.match(itemFields, /class="quick-category-head">[\s\S]*?最近使用<\/text>\s*<view class="quick-all-link"[^>]*@tap="openCategoryPicker">全部 ›<\/view>/);
+  assert.doesNotMatch(itemFields, /quick-category-all|>全部<|quick-category-chip/);
+  assert.match(itemFields, /v-if="selectedCategory" class="quick-cat-selected-note">[\s\S]*?再点一次取消/);
   assert.doesNotMatch(itemFields, /暂无最近使用/);
-  assert.match(itemFields, /最近使用/);
   assert.match(itemFields, /toggleRecent\(category\.id\)/);
-  assert.match(itemFields, /全部/);
   assert.match(itemFields, /<category-picker-sheet/);
   assert.match(itemFields, /商品品类（选填）/);
   assert.match(itemFields, /emit\('update:categoryId'/);
@@ -80,26 +84,63 @@ test('记一笔与编辑单笔展示最近 3 个品类，全部按钮打开网�
   assert.equal(3 * 92 + 2 * 12, 300, '三行格子高度加间距恰好等于滚动容器高度，无半行裁切');
 });
 
-test('快捷品类默认是烟、白酒、啤酒，使用后按最近使用替换', () => {
-  const categories = [
-    { id: '1', name: '烟' }, { id: '2', name: '白酒' }, { id: '3', name: '啤酒' }, { id: '4', name: '饮料' }
-  ];
-  assert.deepEqual(resolveQuickCategories(categories, []).map(({ name }) => name), ['烟', '白酒', '啤酒']);
-  assert.deepEqual(resolveQuickCategories(categories, [categories[3]]).map(({ name }) => name), ['饮料', '烟', '白酒']);
+test('本地最近使用与接口均取五项，保存后立即置顶去重，未选品类不改变顺序', async (t) => {
+  const categories = DEFAULT_PRODUCT_CATEGORIES.map((item) => ({ ...item, id: item.iconKey }));
+  const previousUser = sessionUser.value;
+  sessionUser.value = { id: 'category-test' };
+  t.after(() => {
+    resetProductCategories();
+    sessionUser.value = previousUser;
+  });
+  t.mock.method(productCategoriesApi, 'read', async () => ({ data: { categories, recent: categories } }));
+  await loadProductCategories();
+  const names = () => recentCategories.value.map(({ name }) => name);
+  assert.deepEqual(names(), ['烟', '白酒', '啤酒', '日用品', '饮料']);
+  rememberRecentCategory('snacks');
+  assert.deepEqual(names(), ['零食', '烟', '白酒', '啤酒', '日用品']);
+  rememberRecentCategory('beer');
+  rememberRecentCategory(null);
+  assert.deepEqual(names(), ['啤酒', '零食', '烟', '白酒', '日用品']);
 });
 
-test('明细卡片的品类标签紧跟在毛利后面，不另起一行', () => {
-  const profitStart = itemSummary.indexOf('<view class="item-profit-wrap">');
-  const profitEnd = itemSummary.indexOf('</view>', profitStart);
-  const productLine = itemSummary.indexOf('<text v-if="item.productName" class="item-product">');
-  assert.ok(profitStart > 0 && profitEnd > profitStart);
-  const profitBlock = itemSummary.slice(profitStart, profitEnd);
-  assert.match(profitBlock, /item\.categoryName/);
-  assert.match(profitBlock, /item\.categoryIconKey/);
-  assert.match(profitBlock, /item\.profitCents/);
-  assert.ok(productLine > profitEnd, '商品名行在品类标签所在行之后');
-  assert.doesNotMatch(itemSummary, /item-product-row/);
-  assert.match(itemSummary, /\.item-profit-wrap\s*\{[^}]*display:\s*flex/);
+test('从全部品类选择第六项只临时置顶，再次点击取消且不修改最近使用', () => {
+  const categories = DEFAULT_PRODUCT_CATEGORIES.map((item) => ({ ...item, id: item.iconKey }));
+  const recentCategories = ref([categories[4], categories[0], categories[2]]);
+  const props = ref({ categoryId: '' });
+  const deps = {
+    computed, ref, channels: [], onMounted: () => {}, productCategories: ref(categories), recentCategories,
+    resolveQuickCategories, QUICK_CATEGORY_LIMIT, defineProps: () => props.value,
+    defineEmits: () => (event, id) => {
+      assert.equal(event, 'update:categoryId');
+      props.value.categoryId = id;
+    }
+  };
+  const script = itemFields.match(/<script setup>([\s\S]*?)<\/script>/)[1].replace(/^import[\s\S]*?from [^;]+;/gm, '');
+  const fields = new Function(...Object.keys(deps),
+    `${script}\nreturn { visibleRecentCategories, selectedCategory, chooseCategory, toggleRecent };`)(...Object.values(deps));
+  const names = () => fields.visibleRecentCategories.value.map(({ name }) => name);
+  const original = ['饮料', '烟', '啤酒', '白酒', '日用品'];
+  assert.deepEqual(names(), original);
+  fields.toggleRecent('beer');
+  assert.equal(fields.selectedCategory.value.name, '啤酒');
+  assert.deepEqual(names(), original);
+  fields.chooseCategory('snacks');
+  assert.deepEqual(names(), ['零食', ...original.slice(0, 4)]);
+  fields.toggleRecent('snacks');
+  assert.equal(props.value.categoryId, '');
+  assert.deepEqual(names(), original);
+  assert.deepEqual(recentCategories.value.map(({ name }) => name), original.slice(0, 3));
+});
+
+test('明细卡片的品类标签在右列跨两行居中，商品名单独展示并保留整行左滑', () => {
+  assert.match(itemSummary, /\.item-r-grid\s*\{[^}]*grid-template-columns:\s*184rpx minmax\(0, 1fr\) 176rpx;[^}]*align-items:\s*center/);
+  assert.match(itemSummary, /class="item-payment">\s*<text class="item-amt">[^<]+<\/text>\s*<text class="item-time">{{ time }}/);
+  assert.match(itemSummary, /class="item-margin">[\s\S]*?毛利未填[\s\S]*?item\.profitCents < 0[\s\S]*?毛利率 {{ rate }}<\/text>\s*<\/view>/);
+  assert.match(itemSummary, /v-if="item.categoryName" class="item-cat-wrap">\s*<view class="item-cat">[\s\S]*?item\.categoryIconKey/);
+  assert.match(itemSummary, /\.item-cat\s*\{[^}]*width:\s*176rpx;[^}]*height:\s*64rpx;[^}]*white-space:\s*nowrap/);
+  assert.match(itemSummary, /{{ item.categoryName }}<\/text>\s*(?:<\/view>\s*){3}<text v-if="item.productName" class="item-prod"/);
+  assert.doesNotMatch(itemSummary, /arrow-left/);
+  assert.match(read('miniprogram/src/components/LedgerReceiptItems.vue'), /<wd-swipe-action\b[\s\S]*?<receipt-item-summary :item="item"/);
 });
 
 test('商品管理支持新增、改名、手动换图标，不提供删除或商品档案功能', () => {

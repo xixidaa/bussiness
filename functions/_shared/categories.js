@@ -2,6 +2,7 @@ import { findSessionUser } from './sessions.js';
 import {
   CATEGORY_ICON_KEYS,
   DEFAULT_PRODUCT_CATEGORIES,
+  QUICK_CATEGORY_LIMIT,
   isValidCategoryIconKey,
   matchCategoryIcon,
   normalizeCategoryName
@@ -118,8 +119,8 @@ export async function listCategories(db, userId) {
      JOIN product_categories c ON c.id = r.categoryId AND c.userId = r.userId
      WHERE r.userId = ?
      ORDER BY r.usedAt DESC, c.sortOrder ASC, c.id ASC
-     LIMIT 3`
-  ).bind(userId).run();
+     LIMIT ?`
+  ).bind(userId, QUICK_CATEGORY_LIMIT).run();
   return {
     categories: (categoriesResult.results || []).map(normalizeCategoryRow),
     recent: (recentResult.results || []).map(normalizeCategoryRow)

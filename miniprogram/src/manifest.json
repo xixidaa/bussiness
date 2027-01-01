@@ -2,8 +2,8 @@
   "name": "收款台账",
   "appid": "",
   "description": "商家收款录入与台账查询",
-  "versionName": "1.9.1",
-  "versionCode": "191",
+  "versionName": "1.9.2",
+  "versionCode": "192",
   "h5": {
     "router": { "base": "/m/", "mode": "hash" },
     "darkmode": true,

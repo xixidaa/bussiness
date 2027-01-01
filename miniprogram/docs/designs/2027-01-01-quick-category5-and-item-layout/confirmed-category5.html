@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>记一笔 · 5 个快捷品类宫格设计稿</title>
+<link rel="stylesheet" href="shared-mock.css">
+<style>
+.demo-float-card {
+  margin: 12px 16px 0; padding: 11px 12px; border-radius: 12px; border: 1px dashed #9cc7bb; background: #f5fbf8;
+}
+.dfc-title { font-size: 11.5px; font-weight: 700; color: var(--brand-deep); margin-bottom: 7px; display: flex; align-items: center; justify-content: space-between; }
+.dfc-title span:last-child { font-weight: 500; color: #6a7f88; font-size: 10.5px; }
+.dfc-flow { display: flex; align-items: center; justify-content: space-between; gap: 4px; }
+.dfc-step { display: flex; flex-direction: column; align-items: center; gap: 3px; font-size: 10.5px; font-weight: 600; color: var(--ink-2); }
+.dfc-step img { width: 24px; height: 24px; }
+.dfc-arrow { color: #7fa99d; font-size: 12px; margin-bottom: 14px; }
+</style>
+</head>
+<body>
+<script>
+const ICON_BASE = '../../../src/static/category-icons';
+const icon = (key, cls = '') => `<img src="${ICON_BASE}/${key}.png" class="${cls}" alt="">`;
+
+const FIVE = [
+  { name: '烟', icon: 'cigarettes' },
+  { name: '白酒', icon: 'liquor' },
+  { name: '啤酒', icon: 'beer' },
+  { name: '日用品', icon: 'toiletries' },
+  { name: '饮料', icon: 'drinks' }
+];
+const ALL = [
+  { name: '烟', icon: 'cigarettes' }, { name: '酒', icon: 'wine' }, { name: '白酒', icon: 'liquor' },
+  { name: '啤酒', icon: 'beer' }, { name: '日用品', icon: 'toiletries' }, { name: '饮料', icon: 'drinks' },
+  { name: '零食', icon: 'snacks' }, { name: '其他', icon: 'other' }
+];
+
+const statusNav = `<div class="status-nav">
+  <div class="statusbar"><span>23:35</span><span class="sb-icons"><span>5G ▂▄▆</span><span class="battery"><i></i></span></span></div>
+  <div class="navbar"><span>经营看板</span><div class="capsule"><span class="dots">•••</span><span class="div"></span><span class="ring"></span></div></div>
+</div>`;
+
+const tabIcons = {
+  dash: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 15v-3M12 15V8.5M15.5 15v-5"/></svg>`,
+  entry: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5.5h9M5 10h5M5 14.5h4"/><path d="M13.5 18l5.7-5.7a1.7 1.7 0 0 0-2.4-2.4L11 15.6 10.5 19l3-.5z"/></svg>`,
+  ledger: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></svg>`
+};
+const tabbar = `<div class="tabbar">
+  <div class="tab">${tabIcons.dash}<span>看板</span></div>
+  <div class="tab on">${tabIcons.entry}<span>录入</span></div>
+  <div class="tab">${tabIcons.ledger}<span>台账</span></div>
+</div><div class="home-bar"></div>`;
+
+function fiveGrid(selected) {
+  return `<div class="cat-module">
+    <div class="cat-mod-head">
+      <div class="cat-mod-title">商品品类<span class="opt-tag">（选填）</span></div>
+      <div class="cat-mod-right"><span>最近使用</span><span class="cat-all-link">全部 ›</span></div>
+    </div>
+    <div class="cat-five-grid">
+      ${FIVE.map(c => `<div class="cat-five ${c.name === selected ? 'on' : ''}">
+        ${icon(c.icon)}<span>${c.name}</span>
+        ${c.name === selected ? '<span class="tick">✓</span>' : ''}
+      </div>`).join('')}
+    </div>
+    ${selected ? `<div class="cat-selected-note">✓ 已选「${selected}」<span class="clear">再点一次取消</span></div>` : ''}
+  </div>`;
+}
+
+function drawerContent({ amount = '0.00', profit = '', product = '', selected = '', extra = '' } = {}) {
+  const rate = amount !== '0.00' && profit ? ((Number(profit) / Number(amount)) * 100).toFixed(2) + '%' : '—';
+  return `<div class="drawer">
+    <div class="drawer-inner">
+      <div class="sheet-head"><span class="sheet-title">记一笔</span><span class="sheet-close">关闭</span></div>
+      <div class="warn-banner"><span class="warn-ico">i</span><span>请注意核对收款方式</span></div>
+      <div class="amount-card"><div class="amount-k">收款金额</div><div class="amount-v"><span class="y">¥</span><span>${amount}</span></div></div>
+      <div class="channel-label">收款方式</div>
+      <div class="channel-row">
+        <div class="channel-btn on">✓ 现金</div><div class="channel-btn">微信</div><div class="channel-btn">支付宝</div><div class="channel-btn">其他</div>
+      </div>
+      <div class="field-2col">
+        <div><div class="f-label">毛利金额（选填）</div><div class="f-input">${profit ? `<span class="unit">¥</span><span>${profit}</span>` : '<span class="ph">可填负数</span>'}</div></div>
+        <div><div class="f-label">商品名（选填）</div><div class="f-input">${product ? `<span>${product}</span>` : '<span class="ph">输入商品名</span>'}</div></div>
+      </div>
+      ${fiveGrid(selected)}
+      ${extra}
+    </div>
+    <div class="footer-save">
+      <div class="footer-rate"><span class="k">毛利率</span><span class="v ${rate === '—' ? 'dim' : ''}">${rate}</span></div>
+      <div class="save-btn">保存收款</div>
+    </div>
+  </div>`;
+}
+
+const unused = `<div class="demo-float-card">
+  <div class="dfc-title"><span>快捷位替换预览（设计说明）</span><span>最近 5 个 · 用后更新</span></div>
+  <div class="dfc-flow">
+    ${FIVE.map((c, i) => `<div class="dfc-step">${icon(c.icon)}<span>${c.name}</span></div>`).join('<span class="dfc-arrow">→</span>').replace('→', '→')}
+  </div>
+</div>`;
+
+const scene1 = `<div class="phone">${statusNav}${drawerContent()}${tabbar}</div>`;
+const scene2 = `<div class="phone">${statusNav}${drawerContent({ amount: '128.00', profit: '24.00', product: '白酒', selected: '白酒' })}${tabbar}</div>`;
+const scene3 = `<div class="phone">${statusNav}${drawerContent()}
+  <div class="dim-mask"></div>
+  <div class="all-panel">
+    <div class="all-panel-head"><span class="sheet-title">全部品类</span><div class="all-close">×</div></div>
+    <div class="all-grid">
+      ${ALL.map(c => `<div class="all-cell ${c.name === '白酒' ? 'on' : ''}">${icon(c.icon)}<span>${c.name}</span></div>`).join('')}
+    </div>
+    <div class="all-foot"><span class="all-clear">暂不选择</span><span class="all-manage">管理品类 ›</span></div>
+  </div>
+  ${tabbar}</div>`;
+
+const m = (list) => list.map(x => {
+  const c = FIVE.find(f => f.name === x.name) || ALL.find(f => f.name === x.name);
+  return `<span class="mchip ${x.cls || ''}">${icon(c.icon)}${c.name}</span>`;
+}).join('');
+
+document.body.innerHTML = `<div class="board">
+  <header class="board-head">
+    <div>
+      <div class="eyebrow">记一笔 · 商品品类模块优化</div>
+      <div class="title-row"><span class="opt-badge" style="background:#0f625a">确认版</span><h1>记一笔快捷品类确认稿 · 5 个宫格</h1></div>
+      <p class="lead">已确认：快捷位 5 个，默认顺序「烟、白酒、啤酒、日用品、饮料」，按最近使用替换；「全部 ›」放在标题右侧独立入口。</p>
+    </div>
+    <div class="head-note"><b>核心变化</b><br>① 快捷位：3 个 → <b>5 个</b><br>② 布局：胶囊混排 → <b>5 列宫格</b><br>③ 全部入口：右侧独立文字链接，不再像品类</div>
+  </header>
+  <main class="stage">
+    <section class="scene">
+      <div class="scene-label"><span class="scene-num">01</span><b>默认 5 个快捷位</b><span class="scene-tag">未选择 · 留空</span></div>
+      ${scene1}
+      <p class="caption"><b>5 列等宽宫格，不再右侧留空</b><br>默认「烟、白酒、啤酒、日用品、饮料」，图标在上名称在下，3 字品类也放得下。</p>
+    </section>
+    <section class="scene">
+      <div class="scene-label"><span class="scene-num">02</span><b>点选与取消</b><span class="scene-tag">选中「白酒」高亮</span></div>
+      ${scene2}
+      <p class="caption"><b>点一下直接回显，再点一次取消</b><br>选中项绿框浅绿底 + 右上角小勾；快捷选择不影响金额、商品名等其他已填内容。</p>
+    </section>
+    <section class="scene">
+      <div class="scene-label"><span class="scene-num">03</span><b>「全部 ›」品类面板</b><span class="scene-tag">三行内不滚动</span></div>
+      ${scene3}
+      <p class="caption"><b>标题右侧「全部 ›」打开全部品类</b><br>面板内 3 列紧凑网格，顺序同步商品管理排序；底部保留「暂不选择」与「管理品类」。</p>
+    </section>
+  </main>
+  <section class="rule-strip">
+    <div class="rule-item"><span class="rule-k">初始默认 5 个</span><div class="mini-chips">${m(FIVE.map(x => ({ name: x.name })))}</div></div>
+    <span class="arrow-r">→</span>
+    <div class="rule-item"><span class="rule-k">保存一笔「零食」</span><div class="mini-chips"><span class="mchip new">${icon('snacks')}零食</span></div></div>
+    <span class="arrow-r">→</span>
+    <div class="rule-item"><span class="rule-k">新快捷 5 个</span><div class="mini-chips">${m([{ name: '零食', cls: 'new' }, { name: '烟' }, { name: '白酒' }, { name: '啤酒' }, { name: '日用品' }])}</div></div>
+    <div class="rule-item" style="margin-left:auto;font-size:11px;color:#6a7b88;white-space:nowrap;">饮料被挤出快捷位，仍可在「全部 ›」中选择</div>
+  </section>
+</div>`;
+</script>
+</body>
+</html>

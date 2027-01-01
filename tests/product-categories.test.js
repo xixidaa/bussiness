@@ -151,17 +151,20 @@ test('旧版默认品类账号自动补齐白酒和啤酒，后续改名不会�
   assert.equal(renamedNames.length, 8);
 });
 
-test('快捷栏默认展示烟、白酒、啤酒，并按最近使用逐步替换', () => {
+test('快捷栏按最近使用去重，过滤失效项，再按默认顺序补足五项', () => {
   const categories = [
     { id: 'c1', name: '烟' }, { id: 'c2', name: '白酒' }, { id: 'c3', name: '啤酒' },
     { id: 'c4', name: '日用品' }, { id: 'c5', name: '饮料' }, { id: 'c6', name: '零食' }, { id: 'c7', name: '其他' }
   ];
   const names = (recent) => resolveQuickCategories(categories, recent).map(({ name }) => name);
-  assert.deepEqual(names([]), ['烟', '白酒', '啤酒']);
-  assert.deepEqual(names([categories[2]]), ['啤酒', '烟', '白酒']);
-  assert.deepEqual(names([categories[4], categories[2]]), ['饮料', '啤酒', '烟']);
-  assert.deepEqual(names([categories[4], categories[3], categories[0]]), ['饮料', '日用品', '烟']);
-  assert.deepEqual(names([{ id: 'deleted-id', name: '已删' }, categories[4]]), ['饮料', '烟', '白酒'], '已不存在的品类自动跳过并补齐');
+  assert.deepEqual(names([]), ['烟', '白酒', '啤酒', '日用品', '饮料']);
+  assert.deepEqual(names([categories[5]]), ['零食', '烟', '白酒', '啤酒', '日用品']);
+  assert.deepEqual(names([categories[4], categories[3], categories[0]]), ['饮料', '日用品', '烟', '白酒', '啤酒']);
+  const recent = [{ id: 'deleted-id', name: '已删' }, { id: 'c6', name: '旧名称' }, categories[5], ...categories];
+  assert.deepEqual(names(recent), ['零食', '烟', '白酒', '啤酒', '日用品']);
+  assert.equal(resolveQuickCategories(categories, recent, 3).length, 3);
+  assert.deepEqual(resolveQuickCategories(categories.slice(2), []).map(({ name }) => name),
+    ['啤酒', '日用品', '饮料', '零食', '其他']);
 });
 
 test('录入和记一笔都能保存、清空品类，改名后历史明细同步显示新名称', async (t) => {
@@ -230,25 +233,22 @@ test('录入和记一笔都能保存、清空品类，改名后历史明细同�
   assert.ok(drink);
 });
 
-test('最近使用只保留最近 3 个，按保存顺序倒序并去重，改名后同步', async (t) => {
+test('连续保存六个品类只返回最近五个，重复保存置顶，改名后同步', async (t) => {
   const db = await setup(t);
   const categories = (await invoke(handleProductCategoriesRead, db)).data.categories;
-  const cigarette = categories.find(({ name }) => name === '烟');
-  const wine = categories.find(({ name }) => name === '白酒');
   const daily = categories.find(({ name }) => name === '日用品');
-  const drinks = categories.find(({ name }) => name === '饮料');
   const save = (categoryId, period) => invoke(handleCreate, db, {
     granularity: 'day', channel: 'wechat', period, amount: '10', people: 1, categoryId
   }, undefined, '/api/receipts');
-  assert.equal((await save(cigarette.id, '2026-12-01')).code, 0);
-  assert.equal((await save(wine.id, '2026-12-02')).code, 0);
-  assert.equal((await save(daily.id, '2026-12-03')).code, 0);
-  assert.equal((await save(drinks.id, '2026-12-04')).code, 0);
+  for (const [index, category] of categories.slice(0, 6).entries()) {
+    assert.equal((await save(category.id, `2026-12-0${index + 1}`)).code, 0);
+  }
   let state = await invoke(handleProductCategoriesRead, db);
-  assert.deepEqual(state.data.recent.map(({ id }) => id), [drinks.id, daily.id, wine.id]);
-  assert.equal((await save(daily.id, '2026-12-05')).code, 0);
+  assert.equal(state.data.recent.length, 5);
+  assert.deepEqual(state.data.recent.map(({ name }) => name), ['零食', '饮料', '日用品', '啤酒', '白酒']);
+  assert.equal((await save(daily.id, '2026-12-07')).code, 0);
   state = await invoke(handleProductCategoriesRead, db);
-  assert.deepEqual(state.data.recent.map(({ id }) => id), [daily.id, drinks.id, wine.id]);
+  assert.deepEqual(state.data.recent.map(({ name }) => name), ['日用品', '零食', '饮料', '啤酒', '白酒']);
   await invoke(handleProductCategoriesWrite, db, { action: 'update', id: daily.id, name: '日用百货' });
   state = await invoke(handleProductCategoriesRead, db);
   assert.equal(state.data.recent[0].name, '日用百货');

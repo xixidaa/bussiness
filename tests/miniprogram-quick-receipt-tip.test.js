@@ -12,7 +12,7 @@ function createQuickReceipt(t, write = async ({ channel, amount }) => ({
   data: { channel, amountCents: Math.round(Number(amount) * 100) }
 })) {
   t.mock.timers.enable({ apis: ['setTimeout'] });
-  const state = { today: '2026-12-16', events: [] };
+  const state = { today: '2026-12-16', events: [], remembered: [] };
   const saved = new Map();
   const sessionUser = shallowRef({ id: 'admin' });
   const props = reactive({ pageActive: true });
@@ -31,7 +31,7 @@ function createQuickReceipt(t, write = async ({ channel, amount }) => ({
     createReceiptRequestId: () => 'request-id',
     receiptItemsApi: { write },
     loadProductCategories: () => {},
-    rememberRecentCategory: () => {},
+    rememberRecentCategory: (id) => state.remembered.push(id),
     sessionUser,
     storage: {
       getItem: (key) => saved.get(key) ?? null,
@@ -171,7 +171,9 @@ test('保存失败不显示成功提示，待确认重试沿用原提交', async
   });
   receipt.start();
   receipt.form.amount = '10';
+  receipt.form.categoryId = 'snacks';
   await receipt.save();
+  assert.deepEqual(receipt.state.remembered, [], '保存未确认时不更新最近使用');
   assert.equal(receipt.open.value, true);
   assert.equal(receipt.error.value, '网络请求失败');
   assert.doesNotMatch(receipt.tip.value, /已记/);
@@ -179,6 +181,7 @@ test('保存失败不显示成功提示，待确认重试沿用原提交', async
   receipt.start();
   await receipt.save();
   assert.deepEqual(writes[1], writes[0]);
+  assert.deepEqual(receipt.state.remembered, ['snacks'], '重试成功后只记录一次');
   assert.equal(receipt.tip.value, '✓ 已记现金 ¥10.00');
   assert.equal(receipt.saved.has('quick-receipt-pending:admin'), false);
 });

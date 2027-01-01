@@ -1,0 +1,210 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>逐笔明细方案 A 确认版设计稿</title>
+<link rel="stylesheet" href="shared-mock.css">
+<style>
+.bg-filter { position: absolute; top: 86px; left: 0; right: 0; height: 90px; background: #eef3f1; padding: 12px 14px 0; }
+.bg-tabs { display: flex; gap: 18px; font-size: 14px; font-weight: 700; color: #56706c; }
+.bg-tabs .on { color: var(--brand); border-bottom: 2px solid var(--brand); padding-bottom: 4px; }
+.bg-dim { position: absolute; inset: 86px 0 0 0; background: rgba(8, 20, 34, .30); z-index: 15; }
+
+.detail-panel {
+  position: absolute; left: 0; right: 0; top: 126px; bottom: 68px; z-index: 20; background: var(--paper);
+  border-radius: 20px 20px 0 0; padding: 12px 16px 0; display: flex; flex-direction: column;
+  box-shadow: 0 -6px 24px rgba(8, 24, 40, .16); overflow: hidden;
+}
+.dp-head { display: flex; align-items: center; justify-content: space-between; }
+.dp-title-wrap { display: flex; align-items: center; gap: 8px; }
+.dp-title { font-size: 20px; font-weight: 800; }
+.dp-ch { padding: 3px 9px; border-radius: 7px; background: var(--mint); color: var(--brand-deep); font-size: 11.5px; font-weight: 700; }
+.dp-meta { margin-top: 4px; font-size: 12px; color: var(--muted); }
+.dp-sum { display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 8px; padding: 8px 10px; border-radius: 12px; background: var(--mint); }
+.dp-sum .k { font-size: 11px; color: #355b55; }
+.dp-sum .v { margin-top: 3px; font-size: 16px; font-weight: 800; color: var(--brand-deep); }
+.dp-tools { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 4px; }
+.dp-hint { background: var(--amber-bg); color: var(--amber); font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 7px; }
+.dp-rec { background: var(--mint-2); color: var(--brand-deep); font-size: 11.5px; font-weight: 700; padding: 5px 10px; border-radius: 8px; }
+
+/* 确认版方案 A 行结构：品类标签跨两行整体垂直居中 */
+.it-row { padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+.it-grid { display: grid; grid-template-columns: 92px minmax(0, 1fr) 88px; align-items: center; column-gap: 10px; }
+.it-amt { font-size: 20px; font-weight: 800; color: var(--ink); line-height: 1.2; letter-spacing: -.2px; }
+.it-time { margin-top: 4px; font-size: 12px; color: #7b8b96; line-height: 1.2; }
+.it-p-line { display: flex; align-items: baseline; gap: 5px; line-height: 1.2; }
+.it-pk { font-size: 12px; color: var(--muted); }
+.it-pv { font-size: 16.5px; font-weight: 800; color: var(--brand-deep); }
+.it-rate { margin-top: 4px; font-size: 12px; color: #7b8b96; line-height: 1.2; }
+.it-missing { font-size: 13px; font-weight: 700; color: #a66a12; line-height: 1.2; }
+.it-cat-cell { display: flex; align-items: center; justify-content: flex-end; }
+.cat-tag {
+  box-sizing: border-box; width: 88px; height: 32px; border-radius: 9px; background: var(--mint);
+  color: var(--brand-deep); font-size: 13px; font-weight: 700;
+  display: flex; align-items: center; justify-content: center; gap: 5px; white-space: nowrap; flex: none;
+}
+.cat-tag img { width: 19px; height: 19px; flex: none; }
+.it-prod { margin-top: 6px; font-size: 11.5px; color: var(--ink-2); display: flex; align-items: center; gap: 6px; }
+.it-prod::before { content: ""; width: 3px; height: 11px; border-radius: 2px; background: #b9d6cd; }
+
+.load-more { padding: 14px 0; text-align: center; font-size: 11.5px; color: #8a9aa4; }
+
+/* 左滑演示：卡片整体向左平移，按钮在右侧露出（不挤压卡片宽度） */
+.sw-viewport { position: relative; overflow: hidden; margin: 0 -16px; padding: 0 16px; height: 74px; }
+.sw-track { width: calc(100% + 112px); transform: translateX(-16px); background: #f6fbf9; padding: 8px 16px 8px 16px; border-bottom: 1px solid var(--line-soft); }
+.sw-track .it-row { padding: 0; border: 0; }
+.sw-actions { position: absolute; right: 0; top: 0; bottom: 0; display: flex; width: 112px; }
+.sw-act { flex: 1; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 13px; font-weight: 700; }
+.sw-act.edit { background: var(--brand); }
+.sw-act.undo { background: #c63943; }
+
+.stage-a { display: flex; justify-content: center; align-items: flex-start; gap: 26px; }
+.spec-col { width: 320px; flex: none; display: flex; flex-direction: column; gap: 12px; }
+.spec-card { background: var(--paper); border: 1px solid #d5e6df; border-radius: 16px; padding: 14px 16px; box-shadow: 0 8px 20px rgba(16,36,58,.05); }
+.spec-k { display: flex; align-items: center; gap: 8px; font-size: 14px; font-weight: 800; color: var(--brand-deep); margin-bottom: 7px; }
+.spec-no { width: 22px; height: 22px; border-radius: 6px; background: var(--mint); display: inline-flex; align-items: center; justify-content: center; font-size: 12px; }
+.spec-txt { font-size: 12px; color: #4b616f; line-height: 1.6; }
+.size-demo { margin-top: 10px; display: flex; align-items: center; justify-content: space-between; background: #f5f9f7; border-radius: 10px; padding: 10px 12px; }
+.dim-box { text-align: center; font-size: 11px; color: #6a7f88; font-weight: 600; }
+.dim-box b { display: block; color: var(--brand-deep); font-size: 14px; margin-top: 2px; }
+.mini-anatomy { background: #f7faf8; border-radius: 12px; padding: 12px; margin-top: 10px; }
+.mini-anatomy .it-grid { grid-template-columns: 58px minmax(0, 1fr) 88px; column-gap: 6px; }
+.mini-anatomy .it-amt { font-size: 15px; }
+.mini-anatomy .it-time, .mini-anatomy .it-rate { font-size: 10.5px; }
+.mini-anatomy .it-pk { font-size: 10.5px; }
+.mini-anatomy .it-pv { font-size: 14px; }
+.mini-anatomy .cat-tag { height: 28px; font-size: 12px; }
+</style>
+</head>
+<body>
+<script>
+const ICON_BASE = '../../../src/static/category-icons';
+const icon = (key) => `<img src="${ICON_BASE}/${key}.png" alt="">`;
+
+const ITEMS = [
+  { amount: '20.00', time: '21:31', profit: '1.00', rate: '5.00%', cat: '烟', icon: 'cigarettes' },
+  { amount: '22.00', time: '19:57', profit: '3.18', rate: '14.45%', cat: '白酒', icon: 'liquor' },
+  { amount: '13.00', time: '19:05', profit: '3.00', rate: '23.08%', cat: '日用品', icon: 'toiletries' },
+  { amount: '150.00', time: '18:47', profit: '15.00', rate: '10.00%', cat: '烟', icon: 'cigarettes' },
+  { amount: '45.00', time: '18:20', profit: null, rate: '—', cat: '啤酒', icon: 'beer' },
+  { amount: '68.00', time: '17:40', profit: '9.20', rate: '13.53%', cat: '白酒', icon: 'liquor', product: '软中华' }
+];
+
+const statusNav = `<div class="status-nav">
+  <div class="statusbar"><span>23:36</span><span class="sb-icons"><span>5G ▂▄▆</span><span class="battery"><i></i></span></span></div>
+  <div class="navbar"><span>收款台账</span><div class="capsule"><span class="dots">•••</span><span class="div"></span><span class="ring"></span></div></div>
+</div>`;
+
+const bg = `<div class="bg-filter"><div class="bg-tabs"><span class="on">日记录</span><span>月记录</span></div></div><div class="bg-dim"></div>`;
+const tabIcons = {
+  dash: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 15v-3M12 15V8.5M15.5 15v-5"/></svg>`,
+  entry: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5.5h9M5 10h5M5 14.5h4"/><path d="M13.5 18l5.7-5.7a1.7 1.7 0 0 0-2.4-2.4L11 15.6 10.5 19l3-.5z"/></svg>`,
+  ledger: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></svg>`
+};
+const tabbar = `<div class="tabbar">
+  <div class="tab">${tabIcons.dash}<span>看板</span></div>
+  <div class="tab">${tabIcons.entry}<span>录入</span></div>
+  <div class="tab on">${tabIcons.ledger}<span>台账</span></div>
+</div><div class="home-bar"></div>`;
+
+function rowHtml(it) {
+  return `<div class="it-row">
+    <div class="it-grid">
+      <div><div class="it-amt">¥${it.amount}</div><div class="it-time">${it.time}</div></div>
+      <div>
+        ${it.profit == null
+          ? '<div class="it-missing">毛利未填</div>'
+          : `<div class="it-p-line"><span class="it-pk">毛利</span><span class="it-pv">¥${it.profit}</span></div>`}
+        <div class="it-rate">毛利率 ${it.rate}</div>
+      </div>
+      <div class="it-cat-cell"><span class="cat-tag">${icon(it.icon)}${it.cat}</span></div>
+    </div>
+    ${it.product ? `<div class="it-prod">${it.product}</div>` : ''}
+  </div>`;
+}
+
+function shell(listHtml) {
+  return `<div class="phone">${statusNav}${bg}
+    <div class="detail-panel">
+      <div class="dp-head"><div class="dp-title-wrap"><span class="dp-title">逐笔明细</span><span class="dp-ch">微信</span></div><span class="sheet-close">关闭</span></div>
+      <div class="dp-meta">2027-01-01 · 微信</div>
+      <div class="dp-sum">
+        <div><div class="k">收款金额</div><div class="v">¥1,000.00</div></div>
+        <div><div class="k">收款笔数</div><div class="v">12 笔</div></div>
+        <div><div class="k">渠道毛利</div><div class="v">¥118.91</div></div>
+      </div>
+      <div class="dp-tools"><span class="dp-hint">左滑每笔可编辑或撤销</span><span class="dp-rec">核对渠道总额</span></div>
+      ${listHtml}
+      <div class="load-more">已加载 6 / 12 笔 · 上拉加载更多</div>
+    </div>
+    ${tabbar}</div>`;
+}
+
+const body1 = `<div>${ITEMS.map(rowHtml).join('')}</div>`;
+// 屏 2：前 3 条正常（展示普通与 3 字「日用品」、未填毛利），第 4 条左滑展开，后 2 条展示其余
+const body2Items = [ITEMS[2], ITEMS[3], ITEMS[0]];
+const body2 = `<div>
+  ${body2Items.map(rowHtml).join('')}
+  <div class="sw-viewport">
+    <div class="sw-track">${rowHtml({ amount: '22.00', time: '19:57', profit: '3.18', rate: '14.45%', cat: '白酒', icon: 'liquor' })}</div>
+    <div class="sw-actions"><div class="sw-act edit">编辑</div><div class="sw-act undo">撤销</div></div>
+  </div>
+  ${ITEMS[4] ? rowHtml(ITEMS[4]) : ''}
+  ${rowHtml(ITEMS[5])}
+</div>`;
+
+const tag88 = `<span class="cat-tag">${icon('toiletries')}日用品</span>`;
+
+document.body.innerHTML = `<div class="board">
+  <header class="board-head">
+    <div>
+      <div class="eyebrow">逐笔明细 · 方案 A 确认版</div>
+      <div class="title-row"><span class="opt-badge" style="background:#0f625a">确认版</span><h1>品类标签跨两行整体居中 · 宽度加宽 88px</h1></div>
+      <p class="lead">按你的更正调整：品类标签放在右侧列，在「金额+时间 / 毛利+毛利率」两行整体高度内垂直居中，上下留白均匀；宽度加宽到 88px。</p>
+    </div>
+    <div class="head-note"><b>已确认要点</b><br>① 标签跨两行高度垂直居中<br>② 与左侧两行整体居中对齐<br>③ 宽度加宽至 <b>88px</b>（小程序 176rpx）</div>
+  </header>
+  <main class="stage-a">
+    <section class="scene">
+      <div class="scene-label"><span class="scene-num">01</span><b>常规列表效果</b><span class="scene-tag">含 3 字品类「日用品」</span></div>
+      ${shell(body1)}
+      <p class="caption"><b>左侧两行：金额+时间｜毛利+毛利率；右侧品类跨两行居中</b><br>胶囊中心正好落在两行内容的中心线上；所有标签右边缘对齐成一条直线。</p>
+    </section>
+
+    <div class="spec-col" style="margin-top:30px;">
+      <div class="spec-card">
+        <div class="spec-k"><span class="spec-no">1</span>跨两行整体垂直居中</div>
+        <div class="spec-txt">左侧两列各放两行（上：金额/毛利；下：时间/毛利率），右侧品类胶囊在这两行整体高度内垂直居中，与两行内容整体居中对齐。</div>
+        <div class="mini-anatomy">
+          <div class="it-grid">
+            <div><div class="it-amt">¥20.00</div><div class="it-time">21:31</div></div>
+            <div><div class="it-p-line"><span class="it-pk">毛利</span><span class="it-pv" style="font-size:15px">¥1.00</span></div><div class="it-rate">毛利率 5.00%</div></div>
+            <div class="it-cat-cell"><span class="cat-tag">${icon('cigarettes')}烟</span></div>
+          </div>
+        </div>
+      </div>
+      <div class="spec-card">
+        <div class="spec-k"><span class="spec-no">2</span>宽度加宽：68px → 88px</div>
+        <div class="spec-txt">小程序尺寸 <b>176rpx × 64rpx</b>（高 32px），文字 13px 加粗，图标约 19px；「日用品」等 3 字品类也能完整居中显示。</div>
+        <div class="size-demo">
+          ${tag88}
+          <div class="dim-box">宽 <b>88px</b><span style="font-size:10px">（176rpx）</span></div>
+          <div class="dim-box">高 <b>32px</b><span style="font-size:10px">（64rpx）</span></div>
+        </div>
+      </div>
+      <div class="spec-card">
+        <div class="spec-k"><span class="spec-no">3</span>与左侧两行居中对齐</div>
+        <div class="spec-txt">外层三列网格统一设置 <b>align-items: center</b>，右列胶囊自动与左侧「金额+时间、毛利+毛利率」两行总高度居中对齐；每行右列固定 88px 宽，上下左右位置完全固定。</div>
+      </div>
+    </div>
+
+    <section class="scene">
+      <div class="scene-label"><span class="scene-num">02</span><b>左滑与边界状态</b><span class="scene-tag">左滑 / 未填毛利 / 商品名</span></div>
+      ${shell(body2)}
+      <p class="caption"><b>左滑「编辑 / 撤销」功能不变</b><br>左滑为整行平移露出「编辑 / 撤销」，不挤压内容排版；「日用品」3 字在 88px 胶囊内居中宽松；商品名仍在下方单独一行。</p>
+    </section>
+  </main>
+</div>`;
+</script>
+</body>
+</html>

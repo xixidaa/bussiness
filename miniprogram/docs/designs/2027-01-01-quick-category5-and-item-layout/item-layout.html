@@ -1,0 +1,236 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<title>逐笔明细列表 · 排版优化对比设计稿</title>
+<link rel="stylesheet" href="shared-mock.css">
+<style>
+.bg-filter {
+  position: absolute; top: 86px; left: 0; right: 0; height: 110px; background: #eef3f1; padding: 14px 14px 0;
+}
+.bg-tabs { display: flex; gap: 18px; font-size: 14px; font-weight: 700; color: #56706c; }
+.bg-tabs .on { color: var(--brand); border-bottom: 2px solid var(--brand); padding-bottom: 4px; }
+.bg-chips { display: flex; gap: 6px; margin-top: 14px; }
+.bg-chip { padding: 6px 10px; border-radius: 8px; background: #dcebe5; font-size: 11px; color: #2c6a60; }
+
+.detail-panel {
+  position: absolute; left: 0; right: 0; top: 140px; bottom: 68px; z-index: 20; background: var(--paper);
+  border-radius: 20px 20px 0 0; padding: 12px 16px 0; display: flex; flex-direction: column;
+  box-shadow: 0 -6px 24px rgba(8, 24, 40, .16); overflow: hidden;
+}
+.dp-head { display: flex; align-items: center; justify-content: space-between; }
+.dp-title-wrap { display: flex; align-items: center; gap: 8px; }
+.dp-title { font-size: 20px; font-weight: 800; color: var(--ink); }
+.dp-ch-tag { padding: 3px 9px; border-radius: 7px; background: var(--mint); color: var(--brand-deep); font-size: 11.5px; font-weight: 700; }
+.dp-meta { margin-top: 4px; font-size: 12px; color: var(--muted); }
+.dp-sum {
+  display: grid; grid-template-columns: repeat(3, 1fr); margin-top: 8px; padding: 8px 10px;
+  border-radius: 12px; background: var(--mint); border: 1px solid #d0e7de;
+}
+.dp-sum .k { font-size: 11px; color: #355b55; }
+.dp-sum .v { margin-top: 3px; font-size: 16px; font-weight: 800; color: var(--brand-deep); }
+.dp-tools { display: flex; align-items: center; justify-content: space-between; margin: 8px 0 4px; }
+.swipe-hint { background: var(--amber-bg); color: var(--amber); font-size: 11px; font-weight: 600; padding: 4px 8px; border-radius: 7px; }
+.reconcile-btn { background: var(--mint-2); color: var(--brand-deep); font-size: 11.5px; font-weight: 700; padding: 5px 10px; border-radius: 8px; }
+
+.cat-pill {
+  display: inline-flex; align-items: center; justify-content: center; gap: 4px; height: 26px; padding: 0 8px;
+  border-radius: 8px; background: var(--mint); color: var(--brand-deep); font-size: 12px; font-weight: 700; white-space: nowrap;
+}
+.cat-pill img { width: 18px; height: 18px; }
+
+/* ===== 方案 A：三列固定对齐 ===== */
+.a-row { padding: 10px 0; border-bottom: 1px solid var(--line-soft); }
+.a-grid { display: grid; grid-template-columns: 92px 1fr 68px; align-items: center; column-gap: 8px; }
+.a-amt { font-size: 20px; font-weight: 800; color: var(--ink); letter-spacing: -.2px; line-height: 1.2; }
+.a-time { margin-top: 3px; font-size: 12px; color: #7b8b96; line-height: 1.2; }
+.a-profit-line { display: flex; align-items: baseline; gap: 5px; line-height: 1.25; }
+.a-profit-k { font-size: 12px; color: var(--muted); }
+.a-profit-v { font-size: 16.5px; font-weight: 800; color: var(--brand-deep); }
+.a-rate-line { margin-top: 3px; font-size: 12px; color: #7b8b96; line-height: 1.2; }
+.a-missing { font-size: 13px; font-weight: 700; color: #a66a12; }
+.a-right { display: flex; justify-content: flex-end; width: 68px; }
+.a-pill { width: 68px; }
+.a-prod { margin-top: 6px; font-size: 11.5px; color: var(--ink-2); display: flex; align-items: center; gap: 6px; }
+.a-prod::before { content: ""; width: 3px; height: 11px; border-radius: 2px; background: #b9d6cd; }
+
+/* ===== 方案 B：两行横排紧凑 ===== */
+.b-row { padding: 9px 0; border-bottom: 1px solid var(--line-soft); }
+.b-top { display: flex; align-items: baseline; justify-content: space-between; }
+.b-left { display: flex; align-items: baseline; gap: 10px; }
+.b-amt { font-size: 20px; font-weight: 800; color: var(--ink); letter-spacing: -.2px; }
+.b-time { font-size: 12.5px; color: #7b8b96; }
+.b-bottom { margin-top: 4px; display: flex; align-items: center; gap: 12px; font-size: 12.5px; }
+.b-pv { color: var(--brand-deep); font-weight: 800; font-size: 14px; margin-left: 3px; }
+.b-rk { color: #7b8b96; }
+.b-sep { width: 3px; height: 3px; border-radius: 50%; background: #b7c6c1; }
+.b-note { margin-left: auto; font-size: 11.5px; color: #5d737e; background: #f1f5f4; padding: 2px 7px; border-radius: 5px; }
+.b-missing { color: #a66a12; font-weight: 700; }
+
+/* ===== 方案 C：卡片 + 右侧图标徽章 ===== */
+.c-list { display: flex; flex-direction: column; gap: 6px; padding-top: 4px; }
+.c-card {
+  position: relative; display: flex; align-items: center; gap: 8px; height: 64px; padding: 6px 10px 6px 12px;
+  border-radius: 12px; background: #fff; border: 1px solid #e3ece8; box-shadow: 0 2px 8px rgba(16,36,58,.04);
+  overflow: hidden;
+}
+.c-card::before { content: ""; position: absolute; left: 0; top: 10px; bottom: 10px; width: 4px; border-radius: 0 4px 4px 0; background: var(--brand); }
+.c-card.missing::before { background: #d9952e; }
+.c-main { flex: 1; min-width: 0; display: grid; grid-template-columns: 92px 1fr; align-items: center; column-gap: 8px; }
+.c-amt { font-size: 19px; font-weight: 800; color: var(--ink); line-height: 1.2; }
+.c-time { margin-top: 4px; font-size: 11.5px; color: #7b8b96; }
+.c-pl { font-size: 12px; color: var(--muted); }
+.c-pv { font-size: 16px; font-weight: 800; color: var(--brand-deep); margin-left: 4px; }
+.c-rl { margin-top: 4px; font-size: 11.5px; color: #6d808a; }
+.c-badge {
+  flex: none; width: 50px; height: 44px; border-radius: 10px; background: var(--mint-2);
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 1px;
+  color: var(--brand-deep); font-size: 11px; font-weight: 700;
+}
+.c-badge img { width: 22px; height: 22px; }
+.c-prod { grid-column: 1 / -1; margin-top: 3px; font-size: 10.5px; color: var(--muted); }
+.swipe-row { display: flex; align-items: center; gap: 0; height: 64px; }
+.swipe-row .c-card { flex: 1; }
+.swipe-row.is-swiped .c-card { border-radius: 12px 0 0 12px; }
+.swipe-row.is-swiped .c-badge { display: none; }
+.c-rl { white-space: nowrap; }
+.swipe-act { width: 50px; height: 64px; flex: none; display: flex; align-items: center; justify-content: center; color: #fff; font-size: 12px; font-weight: 700; border-radius: 0; }
+.swipe-act.edit { background: var(--brand); }
+.swipe-act.undo { background: #c63943; border-radius: 0 12px 12px 0; }
+</style>
+</head>
+<body>
+<script>
+const ICON_BASE = '../../../src/static/category-icons';
+const icon = (key) => `<img src="${ICON_BASE}/${key}.png" alt="">`;
+
+const ITEMS = [
+  { amount: '20.00', time: '21:31', profit: '1.00', rate: '5.00%', cat: '烟', icon: 'cigarettes' },
+  { amount: '22.00', time: '19:57', profit: '3.18', rate: '14.45%', cat: '烟', icon: 'cigarettes' },
+  { amount: '13.00', time: '19:05', profit: '3.00', rate: '23.08%', cat: '白酒', icon: 'liquor' },
+  { amount: '150.00', time: '18:47', profit: '15.00', rate: '10.00%', cat: '烟', icon: 'cigarettes' },
+  { amount: '45.00', time: '18:20', profit: null, rate: '—', cat: '啤酒', icon: 'beer' },
+  { amount: '68.00', time: '17:40', profit: '9.20', rate: '13.53%', cat: '白酒', icon: 'liquor', product: '软中华' }
+];
+
+const statusNav = `<div class="status-nav">
+  <div class="statusbar"><span>23:36</span><span class="sb-icons"><span>5G ▂▄▆</span><span class="battery"><i></i></span></span></div>
+  <div class="navbar"><span>收款台账</span><div class="capsule"><span class="dots">•••</span><span class="div"></span><span class="ring"></span></div></div>
+</div>`;
+
+const bg = `<div class="bg-filter">
+  <div class="bg-tabs"><span class="on">日记录</span><span>月记录</span></div>
+  <div class="bg-chips"><span class="bg-chip">✓ 微信</span><span class="bg-chip">✓ 支付宝</span><span class="bg-chip">✓ 现金</span><span class="bg-chip">✓ 其他</span></div>
+</div><div class="dim-mask" style="z-index:15;background:rgba(8,20,34,.32)"></div>`;
+
+const tabIcons = {
+  dash: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round"><rect x="4" y="4" width="16" height="16" rx="3"/><path d="M8.5 15v-3M12 15V8.5M15.5 15v-5"/></svg>`,
+  entry: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="M5 5.5h9M5 10h5M5 14.5h4"/><path d="M13.5 18l5.7-5.7a1.7 1.7 0 0 0-2.4-2.4L11 15.6 10.5 19l3-.5z"/></svg>`,
+  ledger: `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><rect x="5" y="3.5" width="14" height="17" rx="2.5"/><path d="M8.5 8.5h7M8.5 12h7M8.5 15.5h4"/></svg>`
+};
+const tabbar = `<div class="tabbar">
+  <div class="tab">${tabIcons.dash}<span>看板</span></div>
+  <div class="tab">${tabIcons.entry}<span>录入</span></div>
+  <div class="tab on">${tabIcons.ledger}<span>台账</span></div>
+</div><div class="home-bar"></div>`;
+
+function shell(bodyHtml) {
+  return `<div class="phone">${statusNav}${bg}
+    <div class="detail-panel">
+      <div class="dp-head">
+        <div class="dp-title-wrap"><span class="dp-title">逐笔明细</span><span class="dp-ch-tag">微信</span></div>
+        <span class="sheet-close">关闭</span>
+      </div>
+      <div class="dp-meta">2027-01-01 · 微信</div>
+      <div class="dp-sum">
+        <div><div class="k">收款金额</div><div class="v">¥1,000.00</div></div>
+        <div><div class="k">收款笔数</div><div class="v">12 笔</div></div>
+        <div><div class="k">渠道毛利</div><div class="v">¥118.91</div></div>
+      </div>
+      <div class="dp-tools"><span class="swipe-hint">左滑每笔可编辑或撤销</span><span class="reconcile-btn">核对渠道总额</span></div>
+      ${bodyHtml}
+    </div>
+    ${tabbar}
+  </div>`;
+}
+
+// 方案 A
+const loadMore = `<div style="padding:16px 0;text-align:center;font-size:11.5px;color:#8a9aa4;">已加载 6 / 12 笔 · 上拉加载更多</div>`;
+const bodyA = `<div>${ITEMS.map(it => `<div class="a-row">
+  <div class="a-grid">
+    <div><div class="a-amt">¥${it.amount}</div><div class="a-time">${it.time}</div></div>
+    <div>
+      ${it.profit == null
+        ? '<div class="a-missing">毛利未填</div>'
+        : `<div class="a-profit-line"><span class="a-profit-k">毛利</span><span class="a-profit-v">¥${it.profit}</span></div>`}
+      <div class="a-rate-line">毛利率 ${it.rate}</div>
+    </div>
+    <div class="a-right"><span class="cat-pill a-pill">${icon(it.icon)}${it.cat}</span></div>
+  </div>
+  ${it.product ? `<div class="a-prod">${it.product}</div>` : ''}
+</div>`).join('')}${loadMore}</div>`;
+
+// 方案 B
+const bodyB = `<div>${ITEMS.map(it => `<div class="b-row">
+  <div class="b-top">
+    <div class="b-left"><span class="b-amt">¥${it.amount}</span><span class="b-time">${it.time}</span></div>
+    <span class="cat-pill a-pill">${icon(it.icon)}${it.cat}</span>
+  </div>
+  <div class="b-bottom">
+    ${it.profit == null
+      ? '<span class="b-missing">毛利未填</span>'
+      : `<span><span class="b-rk">毛利</span><span class="b-pv">¥${it.profit}</span></span>`}
+    <span class="b-sep"></span><span><span class="b-rk">毛利率 </span><span style="color:#4e6473;font-weight:600">${it.rate}</span></span>
+    ${it.product ? `<span class="b-note">${it.product}</span>` : ''}
+  </div>
+</div>`).join('')}${loadMore}</div>`;
+
+// 方案 C（第 2 条展示左滑展开效果）
+const cardC = (it, swiped) => {
+  const inner = `<div class="c-card ${it.profit == null ? 'missing' : ''}">
+    <div class="c-main">
+      <div><div class="c-amt">¥${it.amount}</div><div class="c-time">${it.time}</div></div>
+      <div>
+        ${it.profit == null
+          ? '<span class="b-missing" style="font-size:12.5px">毛利未填</span>'
+          : `<div><span class="c-pl">毛利</span><span class="c-pv">¥${it.profit}</span></div>`}
+        <div class="c-rl">毛利率 ${it.rate}${it.product ? ` · ${it.product}` : ''}</div>
+      </div>
+    </div>
+    <div class="c-badge">${icon(it.icon)}<span>${it.cat}</span></div>
+  </div>`;
+  if (!swiped) return inner;
+  return `<div class="swipe-row is-swiped">${inner}<div class="swipe-act edit">编辑</div><div class="swipe-act undo">撤销</div></div>`;
+};
+const bodyC = `<div class="c-list">${ITEMS.map((it, i) => cardC(it, i === 1)).join('')}${loadMore}</div>`;
+
+document.body.innerHTML = `<div class="board">
+  <header class="board-head">
+    <div>
+      <div class="eyebrow">逐笔明细 · 视觉排版优化对比</div>
+      <div class="title-row"><span class="opt-badge">三方案对比</span><h1>对齐优先 · 让品类标签不再左右漂</h1></div>
+      <p class="lead">现状问题：品类标签紧跟毛利数字后面，因每笔毛利位数不同（¥1.00 / ¥15.00），标签横向位置每笔乱跳；毛利金额与毛利率字号跳跃大。以下 A / B / C 均让品类位置固定对齐。</p>
+    </div>
+    <div class="head-note"><b>统一演示数据</b><br>含普通毛利、¥1.00~¥15.00 长短金额、<br>未填毛利（啤酒）与带商品名（软中华），<br>便于同屏对比边界情况。</div>
+  </header>
+  <main class="stage">
+    <section class="scene">
+      <div class="scene-label"><span class="scene-num">A</span><b>三列固定对齐</b><span class="scene-tag">推荐 · 改动最小</span></div>
+      ${shell(bodyA)}
+      <p class="caption"><b>左：金额+时间｜中：毛利+毛利率｜右：固定宽胶囊</b><br>保留现在三列结构，但品类统一 68px 宽右对齐，所有标签边缘对齐成一条直线；左对齐毛利与毛利率更整齐。</p>
+    </section>
+    <section class="scene">
+      <div class="scene-label"><span class="scene-num">B</span><b>两行横排紧凑</b><span class="scene-tag">一屏看更多笔</span></div>
+      ${shell(bodyB)}
+      <p class="caption"><b>首行：金额+时间｜品类右上；次行：毛利与毛利率同行</b><br>品类在右上角固定不动；毛利与毛利率放在同一行同一基线，视觉跳跃最小，每行更矮、一屏能多看 2~3 笔。</p>
+    </section>
+    <section class="scene">
+      <div class="scene-label"><span class="scene-num">C</span><b>卡片 + 品类徽章</b><span class="scene-tag">单笔更聚焦</span></div>
+      ${shell(bodyC)}
+      <p class="caption"><b>独立小卡片 + 左侧状态色条 + 右侧方形图标徽章</b><br>绿条=已填毛利、橙条=未填毛利；右侧方形徽章固定位置，左滑展开「编辑/撤销」独立成按钮区（第 2 条为示意）。</p>
+    </section>
+  </main>
+</div>`;
+</script>
+</body>
+</html>

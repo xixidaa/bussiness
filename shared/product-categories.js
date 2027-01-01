@@ -44,17 +44,17 @@ export const DEFAULT_PRODUCT_CATEGORIES = [
   { name: '其他', iconKey: 'other' }
 ];
 
-export const DEFAULT_QUICK_CATEGORY_NAMES = ['烟', '白酒', '啤酒'];
+export const DEFAULT_QUICK_CATEGORY_NAMES = ['烟', '白酒', '啤酒', '日用品', '饮料'];
+export const QUICK_CATEGORY_LIMIT = DEFAULT_QUICK_CATEGORY_NAMES.length;
 
-// 快捷栏固定展示 limit 个品类：未使用过时为「烟 / 白酒 / 啤酒」；
-// 使用后按最近使用记录排在前面，不足部分由默认项补齐，逐渐替换为真实最近使用。
-export function resolveQuickCategories(categories, recent, limit = 3) {
+// 最近使用优先，再按默认顺序补齐。默认品类改名后，用商品管理中的其余品类补位。
+export function resolveQuickCategories(categories, recent, limit = QUICK_CATEGORY_LIMIT) {
   const list = Array.isArray(categories) ? categories : [];
   const byId = new Map(list.map((item) => [item.id, item]));
   const result = [];
   const push = (item) => {
     if (item && byId.has(item.id) && result.length < limit && !result.some((entry) => entry.id === item.id)) {
-      result.push(item);
+      result.push(byId.get(item.id));
     }
   };
   (Array.isArray(recent) ? recent : []).forEach(push);

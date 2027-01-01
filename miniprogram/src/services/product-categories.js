@@ -1,4 +1,5 @@
 import { ref } from 'vue';
+import { QUICK_CATEGORY_LIMIT } from '../../../shared/product-categories.js';
 import { productCategoriesApi, requireUser, sessionUser } from './merchant.js';
 
 export const productCategories = ref([]);
@@ -14,7 +15,7 @@ let orderSaveChain = Promise.resolve();
 
 function applyPayload(data) {
   if (Array.isArray(data?.categories)) productCategories.value = data.categories;
-  if (Array.isArray(data?.recent)) recentCategories.value = data.recent.slice(0, 3);
+  if (Array.isArray(data?.recent)) recentCategories.value = data.recent.slice(0, QUICK_CATEGORY_LIMIT);
 }
 
 function resetIfOwnerChanged() {
@@ -117,7 +118,7 @@ export function rememberRecentCategory(categoryId) {
   recentCategories.value = [
     category,
     ...recentCategories.value.filter((item) => item.id !== categoryId)
-  ].slice(0, 3);
+  ].slice(0, QUICK_CATEGORY_LIMIT);
 }
 
 export function findProductCategory(categoryId) {
